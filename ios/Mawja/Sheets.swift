@@ -252,6 +252,7 @@ struct AboutView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var confirmDelete = false
+    @State private var showBlocked = false
 
     private var version: String {
         let info = Bundle.main.infoDictionary
@@ -307,6 +308,12 @@ struct AboutView: View {
                 .font(.tajawal(.subheadline))
                 .foregroundStyle(Brand.glow)
                 .padding(.top, 24)
+                Button { showBlocked = true } label: {
+                    Label(tr("المحظورون", "Blocked") + (model.blocked.isEmpty ? "" : " (\(model.blocked.count))"), systemImage: "hand.raised")
+                }
+                .font(.tajawal(.subheadline))
+                .foregroundStyle(Brand.glow)
+                .padding(.top, 16)
                 Button(tr("حذف بياناتي", "Delete my data")) { confirmDelete = true }
                     .font(.tajawal(.subheadline))
                     .foregroundStyle(Brand.decline)
@@ -314,6 +321,7 @@ struct AboutView: View {
                 Text(version).font(.tajawal(.caption)).foregroundStyle(.white.opacity(0.35)).padding(.top, 18)
             }
             .frame(maxWidth: .infinity)
+            .sheet(isPresented: $showBlocked) { BlockedListView() }
             .confirmationDialog(tr("حذف بياناتي", "Delete my data"), isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button(tr("حذف كل بياناتي", "Delete all my data"), role: .destructive) {
                     dismiss()
@@ -329,6 +337,49 @@ struct AboutView: View {
 
     /// تباعد الحروف يناسب اللاتينية فقط
     private var subtitleTracking: CGFloat { Lang.current == .ar ? 6 : 0 }
+}
+
+/// المحظورون: من حظرتهم، مع زر إلغاء الحظر لكل واحد.
+struct BlockedListView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        SheetScaffold(title: tr("المحظورون", "Blocked")) {
+            VStack(spacing: 10) {
+                Text(tr("المحظور لا تصلك مكالماته ولا إضافاته، ولا يُبلَّغ بالحظر.",
+                        "Blocked people cannot call or add you, and they are not told."))
+                    .font(.tajawal(.footnote))
+                    .foregroundStyle(Brand.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+                if model.blocked.isEmpty {
+                    Text(tr("لا يوجد محظورون", "No one is blocked"))
+                        .font(.tajawal(.headline, weight: .medium))
+                        .foregroundStyle(Brand.secondaryText)
+                        .frame(maxWidth: .infinity)
+                        .padding(26)
+                        .glass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                } else {
+                    ForEach(model.blocked) { person in
+                        HStack(spacing: 12) {
+                            AvatarView(name: person.name, id: person.id)
+                            Text(person.name).font(.tajawal(.headline, weight: .medium)).foregroundStyle(.white).lineLimit(1)
+                            Spacer(minLength: 8)
+                            Button(tr("إلغاء الحظر", "Unblock")) { model.unblock(person) }
+                                .font(.tajawal(.subheadline, weight: .medium))
+                                .foregroundStyle(Brand.glow)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .glass(Capsule())
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .glass(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// شاشة حجب عامة: شعار، عنوان، شرح، وزر اختياري

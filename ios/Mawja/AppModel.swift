@@ -30,6 +30,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var channelState: ChannelState = .connecting
     @Published var contacts: [Contact] = LocalStore.loadContacts() { didSet { LocalStore.save(contacts) } }
     @Published private(set) var calls: [CallRecord] = LocalStore.loadCalls() { didSet { LocalStore.save(calls) } }
+    @Published private(set) var blocked: [BlockedContact] = LocalStore.loadBlocked() { didSet { LocalStore.save(blocked) } }
     @Published var displayName: String = UserDefaults.standard.string(forKey: "displayName") ?? "" {
         didSet { UserDefaults.standard.set(displayName, forKey: "displayName") }
     }
@@ -176,6 +177,7 @@ final class AppModel: ObservableObject {
         case "registered":
             channelState = .online
             sendPushToken()
+            sendBlockedList()
             let queued = pendingMessages
             pendingMessages = []
             queued.forEach { channel?.send($0) }
@@ -187,7 +189,7 @@ final class AppModel: ObservableObject {
         case "invite":
             // دعوة عبر القناة (عندما لا يتوفر إشعار): تُعرض بشاشة النظام مثل الإشعار
             guard let from = message["from"] as? String, let room = message["room"] as? String,
-                  Config.isValidID(from), Config.isValidID(room) else { return }
+                  Config.isValidID(from), Config.isValidID(room), !isBlocked(from) else { return }
             if isBusy {
                 send(["type": "decline", "to": from, "room": room, "reason": "busy"])
             } else {
@@ -195,7 +197,7 @@ final class AppModel: ObservableObject {
             }
         case "hello":
             // من أضافك عبر رابطك يُحفظ عندك تلقائيًا (إضافة متبادلة)
-            guard let from = message["from"] as? String, Config.isValidID(from), from != identity.id,
+            guard let from = message["from"] as? String, Config.isValidID(from), from != identity.id, !isBlocked(from),
                   !contacts.contains(where: { $0.id == from }) else { return }
             let name = Config.cleanName(message["name"] as? String ?? "")
             let contact = Contact(id: from, name: name.isEmpty ? tr("صديق جديد", "New friend") : name, viaLink: true)
@@ -252,8 +254,9 @@ final class AppModel: ObservableObject {
     /// إشعار VoIP: يجب عرض مكالمة عبر CallKit في كل مرة قبل استدعاء completion
     private func incomingPush(_ payload: [AnyHashable: Any], completion: @escaping () -> Void) {
         guard let from = payload["from"] as? String, let room = payload["room"] as? String,
-              Config.isValidID(from), Config.isValidID(room), !isBusy else {
-            // حمولة غير صالحة أو خط مشغول: نعرض مكالمة وننهيها فورًا كما يشترط النظام
+              Config.isValidID(from), Config.isValidID(room), !isBusy, !isBlocked(from) else {
+            // حمولة غير صالحة، خط مشغول، أو متصل محظور لم تصل قائمته للخادم بعد:
+            // نعرض مكالمة وننهيها فورًا كما يشترط النظام
             let uuid = UUID()
             callKit.reportIncoming(uuid: uuid, handle: "mawja", name: AppText.appName) { [weak self] _ in
                 self?.callKit.reportEnded(uuid, reason: .unanswered)
@@ -320,6 +323,11 @@ final class AppModel: ObservableObject {
 
     func call(_ contact: Contact) {
         guard !isBusy, !servicePaused else { return }
+        guard !isBlocked(contact.id) else {
+            notice = tr("هذا الشخص محظور. ألغِ الحظر من «عن التطبيق» ← «المحظورون» لتتمكن من الاتصال به.",
+                        "This person is blocked. Unblock them from About > Blocked to call them.")
+            return
+        }
         guard channelState == .online else { notice = tr("لا يوجد اتصال بالخدمة حاليًا. تحقق من اتصالك بالإنترنت ثم حاول مرة أخرى.", "Not connected to the service right now. Check your internet connection and try again."); return }
         requestMicrophone { [weak self] granted in
             guard let self, !self.isBusy else { return }
@@ -488,6 +496,37 @@ final class AppModel: ObservableObject {
         contacts[index].name = clean
     }
 
+    // MARK: الحظر
+
+    func isBlocked(_ id: String) -> Bool { blocked.contains { $0.id == id } }
+
+    /// يحظر شخصًا: يُحذف من جهات الاتصال، ويمنع الخادم وصول مكالماته وإضافاته
+    func block(id: String, name: String) {
+        guard id != identity.id, !isBlocked(id) else { return }
+        guard blocked.count < 100 else {
+            notice = tr("بلغت الحد الأقصى لقائمة الحظر (100). ألغِ حظر أحدهم أولًا.", "The block list is full (100). Unblock someone first.")
+            return
+        }
+        let wasContact = contacts.contains { $0.id == id }
+        contacts.removeAll { $0.id == id }
+        blocked.append(BlockedContact(id: id, name: name, wasContact: wasContact))
+        sendBlockedList()
+    }
+
+    func unblock(_ person: BlockedContact) {
+        blocked.removeAll { $0.id == person.id }
+        if person.wasContact, !contacts.contains(where: { $0.id == person.id }) {
+            contacts.append(Contact(id: person.id, name: person.name))
+        }
+        sendBlockedList()
+    }
+
+    /// الجوال هو المرجع: تُرسل القائمة كاملة بعد كل تسجيل وكل تغيير. إن لم تكن القناة متصلة تُرسل عند اتصالها.
+    private func sendBlockedList() {
+        guard channelState == .online, let channel else { updateChannel(); return }
+        channel.send(["type": "blocked", "ids": blocked.map(\.id)])
+    }
+
     // MARK: حذف بياناتي
 
     /// يطلب من الخادم حذف المعرّف وبصمة المفتاح ورمز الإشعارات. القناة مسجّلة بالمفتاح، فالملكية مثبتة.
@@ -508,6 +547,7 @@ final class AppModel: ObservableObject {
         pendingMessages = []
         contacts = []
         calls = []
+        blocked = []
         displayName = ""
         identity = Identity.reset()
         updateChannel() // تسجيل الهوية الجديدة ورمز الإشعارات

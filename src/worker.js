@@ -662,6 +662,8 @@ export class Settings extends DurableObject {
 
 // كائن لكل مستخدم: يثبت ملكية المعرّف بمفتاح سري، ويوصل الدعوات لصاحبه ما دام تطبيقه مفتوحًا.
 // لا يمر عبره صوت ولا وصف SDP؛ المكالمة نفسها تتم في غرفة Room ثم مباشرة بين الجهازين.
+const MAX_BLOCKED = 100; // أقصى عدد للمعرّفات المحظورة لكل مستخدم
+
 export class User extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -681,6 +683,12 @@ export class User extends DurableObject {
       const sockets = this.online();
       const body = await request.text();
       const message = JSON.parse(body);
+      // الحظر: دعوة أو إضافة من معرّف محظور لا تُسلَّم ولا يُرسل لها إشعار.
+      // الرد مطابق لحالة «غير متصل»، فلا يعرف المرسل أنه محظور.
+      if (message.type === "invite" || message.type === "hello") {
+        const blocked = (await this.ctx.storage.get("blocked")) || [];
+        if (blocked.includes(message.from)) return Response.json({ claimed, delivered: false });
+      }
       // الدعوة تذهب بإشعار VoIP إن سجّل التطبيق رمزًا: يصل والتطبيق مغلق أو في الخلفية،
       // ولا نعتمد على اتصال قد يكون معلّقًا في تطبيق نائم.
       let pushResult;
@@ -755,6 +763,13 @@ export class User extends DurableObject {
       if (/^[0-9a-f]{64,200}$/.test(token)) await this.ctx.storage.put("push", { token, sandbox: msg.sandbox === true });
       else await this.ctx.storage.delete("push");
       return;
+    }
+    // قائمة الحظر كاملة كما هي في الجوال (معرّفات فقط، بلا أسماء). قائمة فارغة تلغي الحظر كله.
+    if (msg?.type === "blocked") {
+      const ids = Array.isArray(msg.ids) ? [...new Set(msg.ids.filter((id) => typeof id === "string" && ID_RE.test(id) && id !== att.id))].slice(0, MAX_BLOCKED) : [];
+      if (ids.length) await this.ctx.storage.put("blocked", ids);
+      else await this.ctx.storage.delete("blocked");
+      return reply({ type: "blocked-saved", count: ids.length });
     }
     if (!["invite", "decline", "cancel", "hello"].includes(msg?.type)) return;
     if (typeof to !== "string" || !ID_RE.test(to) || to === att.id) return reply({ type: "invite-failed", to, reason: "bad-id" });

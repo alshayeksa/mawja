@@ -80,6 +80,14 @@ struct Contact: Codable, Identifiable, Equatable {
     var viaLink: Bool?
 }
 
+/// شخص محظور. الاسم في الجهاز فقط؛ الخادم يحفظ المعرّف وحده ليمنع وصول مكالماته.
+struct BlockedContact: Codable, Identifiable, Equatable {
+    let id: String
+    var name: String
+    /// كان في جهات الاتصال عند حظره، فيعود إليها عند إلغاء الحظر
+    var wasContact: Bool
+}
+
 /// سجل مكالمة واحدة، محفوظ في الجهاز فقط.
 struct CallRecord: Codable, Identifiable, Equatable {
     var id = UUID()
@@ -100,6 +108,8 @@ enum LocalStore {
     static func save(_ contacts: [Contact]) { store(contacts, contactsKey) }
     static func loadCalls() -> [CallRecord] { load(callsKey) }
     static func save(_ calls: [CallRecord]) { store(calls, callsKey) }
+    static func loadBlocked() -> [BlockedContact] { load("blocked.v1") }
+    static func save(_ blocked: [BlockedContact]) { store(blocked, "blocked.v1") }
 
     private static func load<T: Decodable>(_ key: String) -> [T] {
         guard let data = UserDefaults.standard.data(forKey: key),

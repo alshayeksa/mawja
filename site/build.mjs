@@ -140,8 +140,8 @@ const privacy = {
         "رابط الدعوة الذي تشاركه يحتوي معرّفك واسم العرض. من يحصل عليه يستطيع الاتصال بك.",
       ]],
       ["الاحتفاظ والحذف", [
-        "المعرّف وبصمة المفتاح ورمز الإشعارات تبقى في الخادم إلى أن تحذفها.",
-        "من داخل التطبيق: «عن التطبيق» ثم «حذف بياناتي». يحذف هذا من الخادم معرّفك وبصمة المفتاح ورمز الإشعارات، ويحذف من جوالك المعرّف والمفتاح واسم العرض وجهات الاتصال وسجل المكالمات، ثم يبدأ التطبيق بمعرّف جديد. التطبيق يثبت ملكيتك للمعرّف بالمفتاح المحفوظ في جوالك.",
+        "المعرّف وبصمة المفتاح ورمز الإشعارات وقائمة الحظر تبقى في الخادم إلى أن تحذفها.",
+        "من داخل التطبيق: «عن التطبيق» ثم «حذف بياناتي». يحذف هذا من الخادم معرّفك وبصمة المفتاح ورمز الإشعارات وقائمة الحظر، ويحذف من جوالك المعرّف والمفتاح واسم العرض وجهات الاتصال وسجل المكالمات، ثم يبدأ التطبيق بمعرّف جديد. التطبيق يثبت ملكيتك للمعرّف بالمفتاح المحفوظ في جوالك.",
         "حذف التطبيق من الجوال يحذف جهات الاتصال وسجل المكالمات واسم العرض. أما المعرّف والمفتاح فمحفوظان في سلسلة المفاتيح، وقد يُبقيهما النظام بعد حذف التطبيق فيُستخدمان من جديد عند إعادة التثبيت. لحذفهما نهائيًا استخدم «حذف بياناتي» قبل حذف التطبيق.",
         "الأعداد المجمّعة السابقة تبقى بعد حذف بياناتك، لأنها لا ترتبط بك.",
         "إذا لم يعد التطبيق عندك، تواصل معنا. رابط الدعوة وحده لا يثبت أن المعرّف لك، فسنطلب تأكيدًا إضافيًا قبل الحذف.",
@@ -202,8 +202,8 @@ const privacy = {
         "The invite link you share contains your identifier and display name. Anyone who has it can call you.",
       ]],
       ["Retention and deletion", [
-        "The identifier, key hash, and notification token remain on the server until you delete them.",
-        "Inside the app: “About”, then “Delete my data”. This deletes your identifier, key hash, and notification token from the server, and deletes the identifier, key, display name, contacts, and call history from your phone. The app then starts with a new identifier. The app proves you own the identifier with the key stored on your phone.",
+        "The identifier, key hash, notification token, and block list remain on the server until you delete them.",
+        "Inside the app: “About”, then “Delete my data”. This deletes your identifier, key hash, notification token, and block list from the server, and deletes the identifier, key, display name, contacts, and call history from your phone. The app then starts with a new identifier. The app proves you own the identifier with the key stored on your phone.",
         "Deleting the app from your phone deletes your contacts, call history, and display name. The identifier and key are stored in the Keychain, and the system may keep them after the app is deleted, so they can be used again if you reinstall. To delete them permanently, use “Delete my data” before deleting the app.",
         "Past aggregated counts remain after you delete your data, because they are not linked to you.",
         "If you no longer have the app, contact us. An invite link alone does not prove the identifier is yours, so we will ask for additional confirmation before deleting.",

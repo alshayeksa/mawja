@@ -13,6 +13,7 @@ struct HomeView: View {
     @State private var renaming: Contact?
     @State private var renameText = ""
     @State private var deleting: Contact?
+    @State private var blocking: Contact?
     @State private var confirmClear = false
 
     var body: some View {
@@ -57,6 +58,13 @@ struct HomeView: View {
             } message: { contact in
                 Text(tr("سيُحذف «\(contact.name)» من جهات اتصالك على هذا الجوال، ويبقى سجل المكالمات. لإعادته تحتاج إلى رابط دعوته من جديد.",
                         "“\(contact.name)” will be removed from your contacts on this phone. Call history is kept. To add them back you will need their invite link again."))
+            }
+            .alert(tr("حظر هذا الشخص؟", "Block this person?"), isPresented: blockBinding, presenting: blocking) { person in
+                Button(tr("حظر", "Block"), role: .destructive) { model.block(id: person.id, name: person.name) }
+                Button(tr("إلغاء", "Cancel"), role: .cancel) {}
+            } message: { person in
+                Text(tr("لن تصلك مكالمات «\(person.name)» ولا إضافاته، ولن يُبلَّغ بأنك حظرته. سيُحذف من جهات اتصالك، ويمكنك إلغاء الحظر في أي وقت من «عن التطبيق» ← «المحظورون».",
+                        "You will no longer receive calls or add requests from “\(person.name)”, and they will not be told. They will be removed from your contacts. You can unblock them at any time from About > Blocked."))
             }
             .confirmationDialog(tr("مسح سجل المكالمات؟", "Clear call history?"), isPresented: $confirmClear, titleVisibility: .visible) {
                 Button(tr("مسح السجل", "Clear history"), role: .destructive) { model.clearCalls() }
@@ -168,11 +176,18 @@ struct HomeView: View {
                         Label(tr("تعديل", "Edit"), systemImage: "pencil")
                     }
                     .tint(Brand.mint)
+                    Button { blocking = contact } label: {
+                        Label(tr("حظر", "Block"), systemImage: "hand.raised.fill")
+                    }
+                    .tint(.gray)
                 }
                 // والضغط المطوّل يعرض الخيارين نفسيهما
                 .contextMenu {
                     Button { startRenaming(contact) } label: {
                         Label(tr("تعديل الاسم", "Edit name"), systemImage: "pencil")
+                    }
+                    Button { blocking = contact } label: {
+                        Label(tr("حظر", "Block"), systemImage: "hand.raised")
                     }
                     Button(role: .destructive) { deleting = contact } label: {
                         Label(tr("حذف", "Delete"), systemImage: "trash")
@@ -216,6 +231,22 @@ struct HomeView: View {
                 }
                 .buttonStyle(.plain)
                 .clearRow(horizontal: 14)
+                // حظر المتصل من السجل، وهو الطريق لحظر متصل غير محفوظ
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    if !model.isBlocked(record.contactID) {
+                        Button { blocking = Contact(id: record.contactID, name: record.name) } label: {
+                            Label(tr("حظر", "Block"), systemImage: "hand.raised.fill")
+                        }
+                        .tint(.gray)
+                    }
+                }
+                .contextMenu {
+                    if !model.isBlocked(record.contactID) {
+                        Button(role: .destructive) { blocking = Contact(id: record.contactID, name: record.name) } label: {
+                            Label(tr("حظر", "Block"), systemImage: "hand.raised")
+                        }
+                    }
+                }
             }
         }
     }
@@ -311,6 +342,10 @@ struct HomeView: View {
     /// تحديث إلزامي أو خدمة متوقفة: شاشة تغطي التطبيق ولا تُغلق يدويًا
     private var blockedBinding: Binding<Bool> {
         Binding(get: { model.requiredUpdate != nil || model.servicePaused }, set: { _ in })
+    }
+
+    private var blockBinding: Binding<Bool> {
+        Binding(get: { blocking != nil }, set: { if !$0 { blocking = nil } })
     }
 
     private var deleteBinding: Binding<Bool> {

@@ -175,6 +175,30 @@ async function signalingTests() {
     host.send({ type: "offer", round: 1, sdp: "v=0" }); await guest.next("offer");
     for (const c of [host, guest, m, k]) c.close();
   });
+  await test("الحظر: دعوة المحظور وإضافته لا تصلان، ويرى «غير متاح»، وإلغاء الحظر يعيدهما", async () => {
+    const mId = roomId(), kId = roomId(), otherId = roomId();
+    const m = await app(mId, key()); await m.next("registered");
+    const k = await app(kId, key()); await k.next("registered");
+    const other = await app(otherId, key()); await other.next("registered");
+    k.send({ type: "blocked", ids: [mId, "not-an-id", kId] });
+    assert((await k.next("blocked-saved")).count === 1, "only valid ids of other users are stored");
+    m.send({ type: "invite", to: kId, name: "محمد" });
+    assert((await m.next("invite-failed")).reason === "offline", "a blocked caller sees the same answer as an offline user");
+    m.send({ type: "hello", to: kId, name: "محمد" });
+    other.send({ type: "invite", to: kId, name: "سعد" });
+    assert((await k.next("invite")).from === otherId, "other users still reach the blocker");
+    await other.next("invite-sent");
+    assert(!k.has("hello"), "hello from a blocked user must not be delivered");
+    // الحظر باتجاه واحد: من حظر يستطيع الاتصال بمن حظره
+    k.send({ type: "invite", to: mId, name: "خالد" });
+    assert((await m.next("invite")).from === kId, "blocking is one way");
+    await k.next("invite-sent");
+    k.send({ type: "blocked", ids: [] });
+    assert((await k.next("blocked-saved")).count === 0, "empty list clears the block");
+    m.send({ type: "invite", to: kId, name: "محمد" });
+    await m.next("invite-sent");
+    for (const c of [m, k, other]) c.close();
+  });
   await test("دعوة لمستخدم غير متصل أو غير موجود، والرفض والإلغاء", async () => {
     const mId = roomId(), kId = roomId(), kKey = key();
     const m = await app(mId, key()); await m.next("registered");
