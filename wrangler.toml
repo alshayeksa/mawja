@@ -10,8 +10,11 @@ workers_dev = false
 routes = [{ pattern = "mawja.alshaye.ai", custom_domain = true }]
 
 [vars]
-# رابط زر «تحديث». التفعيل ورقم الإصدار من صفحة /forceupdate (كلمة السر: السر ADMIN_KEY)
+# رابط زر «تحديث». التفعيل ورقم الإصدار من صفحة /forceupdate
 UPDATE_URL = "https://beta.itunes.apple.com/v1/app/6838544206"
+# Cloudflare Access يحمي صفحة /forceupdate. الخادم يتحقق من رمز الدخول بهاتين القيمتين (ليستا سرًّا).
+ACCESS_TEAM_DOMAIN = "khabir-alshayeksa.cloudflareaccess.com"
+ACCESS_AUD = "d65a5d86557fe966e0c9cb29a1f490602869e2d5cfadbafdac0ef482a1d85f95"
 
 [[durable_objects.bindings]]
 name = "ROOM"
