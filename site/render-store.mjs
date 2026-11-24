@@ -1,0 +1,62 @@
+// يرسم صور المتجر (App Store) بمقاس 1290×2796: عنوان تسويقي فوق شاشة من التطبيق (الرئيسية، الإضافة، المكالمة، الدعوة).
+// الشاشات نفسها من site/render-shots.mjs، وهي رسم مطابق لتصميم التطبيق لا لقطات من جهاز حقيقي.
+// التشغيل: node site/render-store.mjs   (يحتاج Chrome؛ المسار في CHROME_PATH إن اختلف)
+import { chromium } from "playwright-core";
+import { mkdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { home, call, add, invite } from "./render-shots.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const out = join(root, "store/app-store/screenshots");
+const font = (w) => readFileSync(join(root, `ios/Mawja/Fonts/Tajawal-${w}.ttf`)).toString("base64");
+const fonts = [["Regular", 400], ["Medium", 500], ["Bold", 700]]
+  .map(([n, w]) => `@font-face{font-family:Tajawal;font-weight:${w};src:url(data:font/ttf;base64,${font(n)})}`).join("");
+
+// مقاس آيفون 6.9 بوصة المقبول في App Store: 430×932 نقطة × 3
+const W = 430, H = 932, SCALE = 3;
+
+const slides = {
+  ar: [
+    ["home", "اتصل بمن تحب\nبضغطة واحدة", "مكالمات صوتية بلا رقم جوال وبلا تسجيل"],
+    ["add", "أضف صديقك برابط", "يضغط رابطك فيُضاف كل منكما عند الآخر"],
+    ["call", "صوتك يصل مباشرة", "من جوالك إلى جوال الطرف الآخر، بلا وسيط"],
+    ["invite", "ادعُ صديقك\nبرابط أو رمز QR", "شاركه بأي تطبيق مراسلة، أو دعه يمسح الرمز"],
+  ],
+  en: [
+    ["home", "Call the people you love\nin one tap", "Voice calls with no phone number and no sign-up"],
+    ["add", "Add a friend with a link", "They tap your link and you are both added"],
+    ["call", "Your voice, delivered directly", "From your phone to theirs, with no middleman"],
+    ["invite", "Invite a friend\nwith a link or QR code", "Share it in any messaging app, or let them scan it"],
+  ],
+};
+
+const screens = { home, call, add, invite };
+
+function slide(lang, [name, title, sub]) {
+  const dir = lang === "ar" ? "rtl" : "ltr";
+  const heading = `
+    <div style="position:relative;padding:74px 30px 0;text-align:center">
+      <div style="font-size:35px;font-weight:700;line-height:1.3;white-space:pre-line">${title}</div>
+      ${sub ? `<div style="font-size:17px;color:rgba(255,255,255,.62);margin-top:10px;line-height:1.5">${sub}</div>` : ""}
+    </div>`;
+  // كل صورة شاشة من التطبيق نفسه تحت العنوان
+  const body = `<div style="position:absolute;top:${sub ? 232 : 200}px;left:0;right:0;display:flex;justify-content:center;filter:drop-shadow(0 0 46px rgba(47,235,160,.22))">${screens[name](lang)}</div>`;
+  return `<div id="slide" dir="${dir}" style="width:${W}px;height:${H}px;position:relative;overflow:hidden;color:#fff;background:radial-gradient(130% 55% at 50% 0%,#0B2A20 0%,#04100C 55%,#020504 100%)">${heading}${body}</div>`;
+}
+
+const exe = process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe";
+const browser = await chromium.launch({ executablePath: exe, headless: true });
+const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: SCALE });
+for (const lang of ["ar", "en"]) {
+  mkdirSync(join(out, lang), { recursive: true });
+  let index = 1;
+  for (const item of slides[lang]) {
+    await page.setContent(`<style>${fonts}body{margin:0;background:#020504;font-family:Tajawal,sans-serif}</style>${slide(lang, item)}`);
+    await page.evaluate(() => document.fonts.ready);
+    await page.locator("#slide").screenshot({ path: join(out, lang, `${index}-${item[0]}.png`) });
+    index++;
+  }
+}
+await browser.close();
+console.log("store screenshots rendered to", out);

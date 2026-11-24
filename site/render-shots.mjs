@@ -20,6 +20,8 @@ const P = {
   clock: "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z",
   globe: "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zm6.93 6h-2.95c-.32-1.25-.78-2.45-1.38-3.56 1.84.63 3.37 1.91 4.33 3.56zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14C4.1 13.36 4 12.69 4 12s.1-1.36.26-2h3.38c-.08.66-.14 1.32-.14 2 0 .68.06 1.34.14 2H4.26zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56-1.84-.63-3.37-1.9-4.33-3.56zm2.95-8H5.08c.96-1.66 2.49-2.93 4.33-3.56C8.81 5.55 8.35 6.75 8.03 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66c-.09-.66-.16-1.32-.16-2 0-.68.07-1.35.16-2h4.68c.09.65.16 1.32.16 2 0 .68-.07 1.34-.16 2zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95c-.96 1.65-2.49 2.93-4.33 3.56zM16.36 14c.08-.66.14-1.32.14-2 0-.68-.06-1.34-.14-2h3.38c.16.64.26 1.31.26 2s-.1 1.36-.26 2h-3.38z",
   mic: "M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z",
+  share: "M16 5l-1.42 1.42-1.59-1.59V16h-1.98V4.83L9.42 6.42 8 5l4-4 4 4zm4 5v11c0 1.1-.9 2-2 2H6c-1.11 0-2-.9-2-2V10c0-1.11.89-2 2-2h3v2H6v11h12V10h-3V8h3c1.1 0 2 .89 2 2z",
+  copy: "M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z",
   speaker: "M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z",
 };
 const ic = (name, size, color, rotate = 0) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" style="flex:none;transform:rotate(${rotate}deg)"><path d="${P[name]}" fill="${color}"/></svg>`;
@@ -57,17 +59,21 @@ const T = {
   ar: { dir: "rtl", other: "English", title: "موجة", ready: "جاهز لاستقبال المكالمات", dev: "شايع الشايع", contacts: "جهات الاتصال", recents: "الأخيرة",
         rows: [["خ", "#1E8E6C", "خالد", "مكالمة صادرة · قبل ٢٥ دقيقة"], ["ن", "#B07A3F", "نورة", "مكالمة فائتة · أمس"], ["ع", "#5B4B8A", "عبدالله", "أضافك عبر رابطك"]],
         peer: "خالد", direct: "اتصال مباشر بين الجوالين", mute: "كتم", speaker: "مكبّر الصوت", end: "إنهاء",
-        inviter: "محمد", invites: "يدعوك للتواصل عبر موجة.", shown: "ستظهر عنده باسمك «خالد».", add: "إضافة", later: "ليس الآن" },
+        inviter: "محمد", invites: "يدعوك للتواصل عبر موجة.", shown: "ستظهر عنده باسمك «خالد».", add: "إضافة", later: "ليس الآن",
+        inviteTitle: "دعوة صديق", done: "تم", nameLabel: "اسمك كما يظهر لأصدقائك", myName: "خالد", share: "مشاركة رابط الدعوة", copy: "نسخ الرابط",
+        inviteNote: "من يضغط الرابط يُضاف عندك وتُضاف عنده، ثم يكون الاتصال بضغطة واحدة.", scan: "أو امسح الرمز بكاميرا الآيفون الآخر" },
   en: { dir: "ltr", other: "العربية", title: "Mawja", ready: "Ready to receive calls", dev: "Shaye Alshaye", contacts: "Contacts", recents: "Recents",
         rows: [["K", "#1E8E6C", "Khalid", "Outgoing call · 25 min ago"], ["N", "#B07A3F", "Noura", "Missed call · Yesterday"], ["A", "#5B4B8A", "Abdullah", "Added you via your link"]],
         peer: "Khalid", direct: "Direct phone-to-phone connection", mute: "Mute", speaker: "Speaker", end: "End",
-        inviter: "Mohammed", invites: "invites you to connect on Mawja.", shown: "You will appear to them as “Khalid”.", add: "Add", later: "Not now" },
+        inviter: "Mohammed", invites: "invites you to connect on Mawja.", shown: "You will appear to them as “Khalid”.", add: "Add", later: "Not now",
+        inviteTitle: "Invite a friend", done: "Done", nameLabel: "Your name as friends will see it", myName: "Khalid", share: "Share invite link", copy: "Copy link",
+        inviteNote: "Whoever taps the link is added to your contacts and you to theirs. After that, calling takes one tap.", scan: "Or scan this code with the other iPhone's camera" },
 };
 
 const statusBar = `<div style="position:relative;height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;font-size:14px;font-weight:500;direction:ltr"><span>9:41</span><span style="letter-spacing:2px">●●● ▮</span></div>`;
 const frame = (t, inner) => `<div id="shot" dir="${t.dir}" style="width:320px;height:680px;border-radius:46px;background:radial-gradient(120% 60% at 50% 0%,#06140F 0%,#020504 60%);overflow:hidden;border:9px solid #1b1f1e;box-sizing:content-box;position:relative;color:#fff">${inner}</div>`;
 
-function home(lang) {
+export function home(lang) {
   const t = T[lang];
   const row = ([letter, bg, name, sub]) => `
     <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:24px;${glass};margin-bottom:10px">
@@ -101,7 +107,7 @@ function home(lang) {
     </div>`);
 }
 
-function call(lang) {
+export function call(lang) {
   const t = T[lang];
   const round = (icon, label, bg, color = "#fff", size = 64, rotate = 0) => `
     <div style="display:flex;flex-direction:column;align-items:center;gap:7px">
@@ -121,7 +127,32 @@ function call(lang) {
     </div>`);
 }
 
-function add(lang) {
+// نافذة «دعوة صديق» (InviteView في التطبيق). رمز QR لرابط تجريبي بمعرّف وهمي، من site/qr-sample-<lang>.svg
+export function invite(lang) {
+  const t = T[lang];
+  const qr = readFileSync(join(root, `site/qr-sample-${lang}.svg`), "utf8").replace("<svg ", '<svg width="150" height="150" style="display:block" ');
+  const label = (text) => `<div style="font-size:13px;color:${SUB};padding:0 4px">${text}</div>`;
+  return frame(t, `
+    ${statusBar}
+    <div style="position:absolute;inset:0;background:rgba(0,0,0,.5)"></div>
+    <div style="position:absolute;top:52px;bottom:0;left:0;right:0;border-radius:30px 30px 0 0;background:radial-gradient(120% 60% at 50% 0%,#06140F 0%,#020504 70%);border-top:1px solid ${EDGE};padding:0 16px">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:20px 4px 12px">
+        <div style="font-size:20px;font-weight:700">${t.inviteTitle}</div>
+        <div style="font-size:17px;font-weight:500;color:${MINT}">${t.done}</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        ${label(t.nameLabel)}
+        <div style="padding:13px 16px;border-radius:18px;${glass};font-size:17px">${t.myName}</div>
+        <div style="margin-top:8px;padding:14px;border-radius:18px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:17px;font-weight:700;color:${INK};background:linear-gradient(180deg,#4FF0B0,#22B085);box-shadow:0 2px 14px rgba(79,240,176,.35)">${ic("share", 19, INK)}${t.share}</div>
+        <div style="padding:13px;border-radius:18px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:17px;font-weight:500;color:${MINT};${glass}">${ic("copy", 18, MINT)}${t.copy}</div>
+        <div style="font-size:13px;color:${SUB};padding:0 4px;line-height:1.5">${t.inviteNote}</div>
+        <div style="margin-top:8px">${label(t.scan)}</div>
+        <div style="align-self:center;padding:12px;border-radius:18px;background:#fff">${qr}</div>
+      </div>
+    </div>`);
+}
+
+export function add(lang) {
   const t = T[lang];
   return frame(t, `
     ${statusBar}

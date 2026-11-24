@@ -261,3 +261,6 @@ ios/Mawja/Mawja.entitlements
 
 # مفاتيح حساب خدمة Firebase (لا تُرفع أبدًا)
 *-firebase-adminsdk-*.json
+
+# بيانات تواصل خاصة لمراجعة المتاجر (لا تُرفع)
+store/**/review-contact.md
