@@ -36,6 +36,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        # التطبيق يستخدم تشفيرًا قياسيًا فقط (HTTPS و WebRTC)، فلا يُسأل عن التصدير مع كل نسخة
+        ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSMicrophoneUsageDescription: يحتاج التطبيق الميكروفون لإجراء المكالمات الصوتية.
