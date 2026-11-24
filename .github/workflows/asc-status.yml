@@ -1,0 +1,53 @@
+# يسأل App Store Connect عن حالة النسخ المرفوعة من تطبيق موجة (تشغيل يدوي فقط).
+name: App Store Connect status
+
+on:
+  workflow_dispatch:
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+    steps:
+      - name: Query builds
+        run: |
+          pip install --quiet pyjwt cryptography requests
+          python3 - <<'PY'
+          import os, re, time, jwt, requests
+
+          body = re.sub(r"-----(BEGIN|END) PRIVATE KEY-----|\s", "", os.environ["ASC_KEY_P8"])
+          pem = "-----BEGIN PRIVATE KEY-----\n" + "\n".join(body[i:i + 64] for i in range(0, len(body), 64)) + "\n-----END PRIVATE KEY-----\n"
+          token = jwt.encode(
+              {"iss": os.environ["ASC_ISSUER_ID"], "iat": int(time.time()), "exp": int(time.time()) + 600, "aud": "appstoreconnect-v1"},
+              pem, algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"]})
+          api = "https://api.appstoreconnect.apple.com/v1"
+          get = lambda path, **params: requests.get(api + path, params=params, headers={"Authorization": "Bearer " + token}, timeout=30).json()
+
+          apps = get("/apps", **{"filter[bundleId]": "ai.alshaye.mawja"})
+          if not apps.get("data"):
+              print("APP NOT FOUND for bundle id ai.alshaye.mawja:", apps.get("errors") or "no app record")
+              raise SystemExit(0)
+          app = apps["data"][0]
+          print("app:", app["attributes"]["name"], "| sku:", app["attributes"]["sku"])
+
+          builds = get("/builds", **{"filter[app]": app["id"], "sort": "-uploadedDate", "limit": 5, "include": "buildBetaDetail"})
+          details = {i["id"]: i["attributes"] for i in builds.get("included", []) if i["type"] == "buildBetaDetails"}
+          if not builds.get("data"):
+              print("NO BUILDS listed for this app:", builds.get("errors") or "empty list")
+          for b in builds.get("data", []):
+              a = b["attributes"]
+              d = details.get(b["relationships"]["buildBetaDetail"]["data"]["id"], {}) if b["relationships"].get("buildBetaDetail", {}).get("data") else {}
+              print(f"build {a['version']} | uploaded {a['uploadedDate']} | processing: {a['processingState']} | expired: {a['expired']}"
+                    f" | encryption declared: {a.get('usesNonExemptEncryption')} | internal: {d.get('internalBuildState')} | external: {d.get('externalBuildState')}")
+
+          groups = get(f"/apps/{app['id']}/betaGroups")
+          for g in groups.get("data", []):
+              ga = g["attributes"]
+              print("beta group:", ga["name"], "| internal:", ga.get("isInternalGroup"))
+          if not groups.get("data"):
+              print("NO beta groups yet (no testers assigned)")
+          PY
