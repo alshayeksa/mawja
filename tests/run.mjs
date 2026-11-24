@@ -262,7 +262,7 @@ async function signalingTests() {
 
 // ---------- وضع Cloudflare Access ----------
 // نحاكي Access: خادم مفاتيح محلي (JWKS) ورموز JWT موقّعة بمفتاح اختبار
-const ACCESS = { team: "test-team.cloudflareaccess.com", aud: "test-aud-tag", certsPort: 8797 };
+const ACCESS = { team: "test-team.cloudflareaccess.com", aud: "test-aud-tag", certsPort: 8797, apnsPort: 8796 };
 async function accessTests() {
   const { generateKeyPairSync, createSign } = await import("node:crypto");
   const { createServer } = await import("node:http");
@@ -323,6 +323,49 @@ async function accessTests() {
       assert((await opens("user")) && (await opens("room")), "connections must work again");
       assert((await info()).minBuild === 0, "service switch must not touch the forced update setting");
     });
+    await test("إشعار VoIP: الدعوة تُرسل عبر Apple لمن سجّل رمزًا، حتى وتطبيقه مغلق", async () => {
+      const calls = [];
+      let status = 200, reason = "";
+      const apns = createServer((req, res) => {
+        let body = ""; req.on("data", (d) => { body += d; });
+        req.on("end", () => { calls.push({ url: req.url, headers: req.headers, body: JSON.parse(body) }); res.statusCode = status; res.end(reason ? JSON.stringify({ reason }) : ""); });
+      });
+      await new Promise((r) => apns.listen(ACCESS.apnsPort, "127.0.0.1", r));
+      try {
+        const reg = async (id, k) => { const c = client(id, null, null); await new Promise((r) => c.ws.addEventListener("open", r)); c.send({ type: "register", key: k }); await c.next("registered"); return c; };
+        const key = () => roomId() + roomId();
+        const mId = roomId(), kId = roomId(), kKey = key(), deviceToken = "ab".repeat(32);
+        const m = await reg(mId, key());
+        let k = await reg(kId, kKey);
+        k.send({ type: "push-token", token: deviceToken, sandbox: false });
+        await sleep(300);
+        k.close(); await k.closed; await sleep(300); // تطبيق خالد مغلق الآن
+        m.send({ type: "invite", to: kId, name: "محمد" });
+        const sent = await m.next("invite-sent");
+        assert(sent.via === "push" && calls.length === 1, "invite should go through the push service: " + JSON.stringify(sent));
+        const call = calls[0];
+        assert(call.url === "/3/device/" + deviceToken, call.url);
+        assert(call.headers["apns-push-type"] === "voip" && call.headers["apns-topic"] === "ai.alshaye.mawja.voip", "apns headers");
+        assert(/^bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(call.headers.authorization), "provider token");
+        assert(call.body.from === mId && call.body.name === "محمد" && call.body.room === sent.room, JSON.stringify(call.body));
+        // المتصل يلغي قبل أن يتصل تطبيق خالد: يصله الإلغاء عند اتصاله
+        m.send({ type: "cancel", to: kId, room: sent.room });
+        await sleep(300);
+        k = await reg(kId, kKey);
+        assert((await k.next("cancelled")).room === sent.room, "stored cancel not delivered on connect");
+        // رمز لم يعد صالحًا: يُحذف وتعود الدعوة إلى الاتصال المفتوح
+        status = 410; reason = "Unregistered";
+        m.send({ type: "invite", to: kId, name: "محمد" });
+        const viaSocket = await m.next("invite-sent");
+        assert(viaSocket.via === "socket" && (await k.next("invite")).room === viaSocket.room, "fallback to socket after token is gone");
+        m.send({ type: "invite", to: kId, name: "محمد" });
+        await m.next("invite-sent");
+        assert(calls.length === 2, "dead token must not be used again, calls: " + calls.length);
+        m.close(); k.close();
+      } finally {
+        apns.close();
+      }
+    });
   } finally {
     certs.close();
   }
@@ -333,8 +376,12 @@ let dev;
 setTimeout(() => { console.error("TIMEOUT: test run exceeded 240s"); stopDev(dev); process.exit(2); }, 240000).unref();
 try {
   // قيم Access الحقيقية تُستبدل بقيم اختبار وخادم مفاتيح محلي
+  // مفتاح اختبار لتوقيع رمز APNs، وخادم محلي يقوم مقام Apple
+  const { generateKeyPairSync } = await import("node:crypto");
+  const apnsKey = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "der" }).toString("base64");
   dev = await startDev(["--var", `ACCESS_TEAM_DOMAIN:${ACCESS.team}`, "--var", `ACCESS_AUD:${ACCESS.aud}`,
-    "--var", `ACCESS_CERTS_URL:http://127.0.0.1:${ACCESS.certsPort}/certs`]);
+    "--var", `ACCESS_CERTS_URL:http://127.0.0.1:${ACCESS.certsPort}/certs`,
+    "--var", `APNS_KEY:${apnsKey}`, "--var", `APNS_URL:http://127.0.0.1:${ACCESS.apnsPort}`]);
   console.log("wrangler dev ready on", BASE);
   await signalingTests();
   await accessTests();

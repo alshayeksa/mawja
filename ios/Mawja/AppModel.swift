@@ -1,9 +1,11 @@
 import AVFoundation
+import CallKit
 import Combine
 import Foundation
 
-/// دعوة واردة تنتظر القبول أو الرفض
+/// دعوة واردة معروضة في شاشة مكالمات النظام، تنتظر القبول أو الرفض
 struct IncomingInvite: Identifiable, Equatable {
+    let uuid: UUID
     let from: String
     let name: String
     let room: String
@@ -17,9 +19,13 @@ struct PendingContact: Identifiable, Equatable {
 }
 
 /// حالة التطبيق: الهوية، جهات الاتصال، سجل المكالمات، قناة الدعوات مع الخادم، والمكالمة الحالية.
+/// المكالمات تمر عبر CallKit: الواردة تصل بإشعار VoIP وتظهر بشاشة النظام حتى والتطبيق مغلق.
 @MainActor
 final class AppModel: ObservableObject {
     enum ChannelState { case connecting, online, offline }
+
+    /// نسخة واحدة تُنشأ عند تشغيل التطبيق (حتى في الخلفية) لتستقبل إشعارات المكالمات
+    static let shared = AppModel()
 
     @Published private(set) var channelState: ChannelState = .connecting
     @Published var contacts: [Contact] = LocalStore.loadContacts() { didSet { LocalStore.save(contacts) } }
@@ -33,13 +39,8 @@ final class AppModel: ObservableObject {
             UserDefaults.standard.set(language.rawValue, forKey: Lang.storageKey)
         }
     }
-    @Published var incoming: IncomingInvite? {
-        didSet {
-            // الرنين يبدأ مع ظهور الدعوة ويتوقف عند القبول أو الرفض أو الإلغاء
-            if incoming != nil { ringer.startIncoming() } else if oldValue != nil { ringer.stop() }
-        }
-    }
-    @Published var call: CallSession?
+    @Published private(set) var incoming: IncomingInvite?
+    @Published private(set) var call: CallSession?
     @Published var notice: String?              // رسالة قصيرة للمستخدم (فشل دعوة، رفض...)
     @Published var pendingContact: PendingContact?
     @Published private(set) var requiredUpdate: URL? // تحديث إلزامي: يغطي التطبيق حتى يُحدَّث
@@ -48,18 +49,43 @@ final class AppModel: ObservableObject {
     let identity = Identity.loadOrCreate()
     var personalLink: String { Config.personalLink(id: identity.id, name: displayName) }
 
-    private var channel: JSONSocket?
-    private var wantsChannel = false
-    private var outgoing: (to: String, name: String)?   // دعوة أُرسلت وننتظر invite-sent
-    private var outgoingRoom: String?
-    private var currentPeer: (id: String, name: String, startedAt: Date)?
-    private var callObserver: AnyCancellable?
-    private var isActive = false
-    private var statusPolling = false
+    private let callKit = CallKitManager()
+    private let push = PushManager()
     private let ringer = Ringer()
 
-    init() {
+    private var channel: JSONSocket?
+    private var pendingMessages: [[String: Any]] = []   // تنتظر اتصال القناة (مثل رفض مكالمة أيقظت التطبيق)
+    private var pushToken: String?
+    private var isActive = false
+    private var statusPolling = false
+
+    private var outgoing: (to: String, name: String, uuid: UUID)?  // دعوة أُرسلت وننتظر invite-sent
+    private var outgoingRoom: String?
+    private var callUUID: UUID?
+    private var currentPeer: (id: String, name: String, startedAt: Date)?
+    private var callObserver: AnyCancellable?
+    private var endReported = false       // أُبلغ النظام بانتهاء المكالمة
+    private var connectedReported = false
+    private var audioActive = false
+    private var ringTimeout: Task<Void, Never>?
+
+    private static let ringSeconds: UInt64 = 45
+
+    private init() {
         Lang.current = language
+        callKit.onAnswer = { [weak self] uuid in self?.answer(uuid) }
+        callKit.onEnd = { [weak self] uuid in self?.endedByCallKit(uuid) }
+        callKit.onMute = { [weak self] muted in self?.call?.setMuted(muted) }
+        callKit.onAudioActive = { [weak self] active in self?.audioChanged(active) }
+        push.onToken = { [weak self] token in
+            self?.pushToken = token
+            self?.sendPushToken()
+        }
+        push.onIncoming = { [weak self] payload, completion in
+            guard let self else { completion(); return }
+            self.incomingPush(payload, completion: completion)
+        }
+        push.start()
     }
 
     func toggleLanguage() {
@@ -68,21 +94,31 @@ final class AppModel: ObservableObject {
 
     // MARK: قناة المستخدم
 
-    /// تُفتح عند دخول التطبيق للواجهة وتُغلق عند خروجه (الرنين في الخلفية مرحلة لاحقة)
+    /// القناة مطلوبة والتطبيق في الواجهة، وأثناء أي مكالمة أو رنين (حتى في الخلفية)
+    private var needsChannel: Bool {
+        isActive || incoming != nil || call != nil || outgoing != nil
+    }
+
     func activate() {
         isActive = true
         checkStatus()
-        wantsChannel = true
-        if channel == nil { connectChannel() }
+        requestMicrophoneIfUndetermined()
+        updateChannel()
     }
 
     func deactivate() {
-        guard call == nil else { return } // أثناء المكالمة نبقي كل شيء
         isActive = false
-        wantsChannel = false
-        channel?.close()
-        channel = nil
-        channelState = .offline
+        updateChannel()
+    }
+
+    private func updateChannel() {
+        if needsChannel {
+            if channel == nil { connectChannel() }
+        } else {
+            channel?.close()
+            channel = nil
+            channelState = .offline
+        }
     }
 
     private func connectChannel() {
@@ -99,15 +135,36 @@ final class AppModel: ObservableObject {
             guard let self, self.channel === socket else { return }
             self.channel = nil
             self.channelState = .offline
-            guard self.wantsChannel else { return }
+            guard self.needsChannel else { return }
             self.checkStatus() // قد يكون الانقطاع بسبب إيقاف الخدمة
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 3_000_000_000) // إعادة الاتصال بعد 3 ثوانٍ
-                guard let self, self.wantsChannel, self.channel == nil else { return }
+                guard let self, self.needsChannel, self.channel == nil else { return }
                 self.connectChannel()
             }
         }
         socket.connect(to: Config.userChannelURL(id: identity.id))
+    }
+
+    /// يرسل الآن إن كانت القناة جاهزة، وإلا عند جاهزيتها
+    private func send(_ message: [String: Any]) {
+        if channelState == .online, let channel {
+            channel.send(message)
+        } else {
+            pendingMessages.append(message)
+            if pendingMessages.count > 8 { pendingMessages.removeFirst() }
+            updateChannel()
+        }
+    }
+
+    private func sendPushToken() {
+        guard channelState == .online, let channel else { return }
+        #if DEBUG
+        let sandbox = true
+        #else
+        let sandbox = false
+        #endif
+        channel.send(["type": "push-token", "token": pushToken ?? "", "sandbox": sandbox])
     }
 
     private func handleChannel(_ message: [String: Any]) {
@@ -115,19 +172,24 @@ final class AppModel: ObservableObject {
         switch type {
         case "registered":
             channelState = .online
+            sendPushToken()
+            let queued = pendingMessages
+            pendingMessages = []
+            queued.forEach { channel?.send($0) }
         case "rejected", "replaced":
             // هوية مستخدمة من جهاز آخر: لا نعيد المحاولة تلقائيًا
-            wantsChannel = false
+            isActive = false
             notice = type == "replaced" ? tr("فُتح حسابك من جهاز آخر.", "Your account was opened on another device.")
                 : tr("تعذّر تسجيل هذا الجهاز لدى الخادم.", "This device could not be registered with the server.")
         case "invite":
+            // دعوة عبر القناة (عندما لا يتوفر إشعار): تُعرض بشاشة النظام مثل الإشعار
             guard let from = message["from"] as? String, let room = message["room"] as? String,
                   Config.isValidID(from), Config.isValidID(room) else { return }
-            if call != nil || incoming != nil {
-                channel?.send(["type": "decline", "to": from, "room": room, "reason": "busy"])
-                return
+            if isBusy {
+                send(["type": "decline", "to": from, "room": room, "reason": "busy"])
+            } else {
+                presentIncoming(from: from, sentName: message["name"] as? String, room: room, completion: nil)
             }
-            incoming = IncomingInvite(from: from, name: resolvedName(for: from, sent: message["name"] as? String), room: room)
         case "hello":
             // من أضافك عبر رابطك يُحفظ عندك تلقائيًا (إضافة متبادلة)
             guard let from = message["from"] as? String, Config.isValidID(from), from != identity.id,
@@ -138,33 +200,80 @@ final class AppModel: ObservableObject {
             notice = tr("أضافك \(contact.name) عبر رابطك، وصار في جهات اتصالك.", "\(contact.name) added you through your link and is now in your contacts.")
         case "cancelled":
             if let invite = incoming, invite.room == message["room"] as? String {
-                incoming = nil
-                log(CallRecord(contactID: invite.from, name: invite.name, date: Date(), outgoing: false, answered: false, duration: 0))
+                callKit.reportEnded(invite.uuid, reason: .remoteEnded)
+                missed(invite)
             }
         case "invite-sent":
-            guard let outgoing, outgoing.to == message["to"] as? String, let room = message["room"] as? String else { return }
+            guard let room = message["room"] as? String, let to = message["to"] as? String else { return }
+            guard let outgoing, outgoing.to == to else {
+                // أنهى المستخدم الاتصال قبل وصول الرد: نلغي الرنين عند الطرف الآخر
+                send(["type": "cancel", "to": to, "room": room])
+                return
+            }
             outgoingRoom = room
+            callUUID = outgoing.uuid
             startCall(role: .host, room: room, peerID: outgoing.to, peerName: outgoing.name)
+            startRingTimeout(for: outgoing.uuid)
         case "invite-failed":
-            guard outgoing != nil else { return }
+            guard let failed = outgoing else { return }
             outgoing = nil
+            callKit.reportEnded(failed.uuid, reason: .failed)
             let reasons = [
-                "offline": tr("الطرف الآخر غير متصل الآن. يجب أن يكون التطبيق مفتوحًا عنده.", "They are not available right now. The app must be open on their phone."),
+                "offline": tr("الطرف الآخر غير متاح الآن.", "They are not available right now."),
                 "not-found": tr("هذا الرابط غير مسجّل. تأكد من الرابط.", "This link is not registered. Check the link."),
                 "rate-limited": tr("دعوات كثيرة خلال دقيقة. انتظر قليلًا.", "Too many calls in one minute. Wait a moment."),
             ]
             notice = reasons[message["reason"] as? String ?? ""] ?? tr("تعذّر إرسال الدعوة.", "The call could not be sent.")
+            updateChannel()
         case "declined":
-            guard let room = message["room"] as? String, room == outgoingRoom else { return }
+            guard let room = message["room"] as? String, room == outgoingRoom, let uuid = callUUID else { return }
             let reason = message["reason"] as? String
+            callKit.reportEnded(uuid, reason: .remoteEnded)
+            endReported = true
             outgoingRoom = nil // رُفضت، فلا نرسل إلغاء
-            endCall()
+            teardown()
             notice = reason == "busy" ? tr("الطرف الآخر في مكالمة أخرى.", "They are on another call.")
                 : reason == "mic" ? tr("لم يسمح الطرف الآخر بالميكروفون.", "They did not allow microphone access.")
                 : tr("رفض الطرف الآخر المكالمة.", "They declined the call.")
         default:
             break
         }
+    }
+
+    // MARK: المكالمات الواردة
+
+    private var isBusy: Bool { call != nil || incoming != nil || outgoing != nil }
+
+    /// إشعار VoIP: يجب عرض مكالمة عبر CallKit في كل مرة قبل استدعاء completion
+    private func incomingPush(_ payload: [AnyHashable: Any], completion: @escaping () -> Void) {
+        guard let from = payload["from"] as? String, let room = payload["room"] as? String,
+              Config.isValidID(from), Config.isValidID(room), !isBusy else {
+            // حمولة غير صالحة أو خط مشغول: نعرض مكالمة وننهيها فورًا كما يشترط النظام
+            let uuid = UUID()
+            callKit.reportIncoming(uuid: uuid, handle: "mawja", name: AppText.appName) { [weak self] _ in
+                self?.callKit.reportEnded(uuid, reason: .unanswered)
+                completion()
+            }
+            if let from = payload["from"] as? String, let room = payload["room"] as? String, Config.isValidID(from), Config.isValidID(room) {
+                send(["type": "decline", "to": from, "room": room, "reason": "busy"])
+            }
+            return
+        }
+        presentIncoming(from: from, sentName: payload["name"] as? String, room: room, completion: completion)
+    }
+
+    private func presentIncoming(from: String, sentName: String?, room: String, completion: (() -> Void)?) {
+        let invite = IncomingInvite(uuid: UUID(), from: from, name: resolvedName(for: from, sent: sentName), room: room)
+        incoming = invite
+        updateChannel() // لاستقبال الإلغاء وإرسال الرفض
+        callKit.reportIncoming(uuid: invite.uuid, handle: from, name: invite.name) { [weak self] error in
+            completion?()
+            guard let self, error != nil, self.incoming == invite else { return }
+            // النظام رفض عرض المكالمة (مثل وضع عدم الإزعاج)
+            self.send(["type": "decline", "to": from, "room": room, "reason": "busy"])
+            self.missed(invite)
+        }
+        startRingTimeout(for: invite.uuid)
     }
 
     /// الاسم المحفوظ عندنا أوثق من الاسم الذي يرسله المتصل
@@ -174,17 +283,46 @@ final class AppModel: ObservableObject {
         return name.isEmpty ? tr("متصل غير محفوظ", "Unknown caller") : name
     }
 
-    // MARK: المكالمات
+    private func missed(_ invite: IncomingInvite) {
+        guard incoming == invite else { return }
+        incoming = nil
+        ringTimeout?.cancel()
+        log(CallRecord(contactID: invite.from, name: invite.name, date: Date(), outgoing: false, answered: false, duration: 0))
+        updateChannel()
+    }
+
+    /// قبول من شاشة النظام
+    private func answer(_ uuid: UUID) {
+        guard let invite = incoming, invite.uuid == uuid else { return }
+        guard AVAudioSession.sharedInstance().recordPermission == .granted else {
+            send(["type": "decline", "to": invite.from, "room": invite.room, "reason": "mic"])
+            callKit.reportEnded(uuid, reason: .failed)
+            missed(invite)
+            notice = Self.micDeniedText
+            return
+        }
+        incoming = nil
+        ringTimeout?.cancel()
+        // من يتصل بك يُحفظ تلقائيًا لتتمكن من معاودة الاتصال به
+        if !contacts.contains(where: { $0.id == invite.from }) {
+            contacts.append(Contact(id: invite.from, name: invite.name))
+        }
+        callUUID = uuid
+        startCall(role: .guest, room: invite.room, peerID: invite.from, peerName: invite.name)
+    }
+
+    // MARK: المكالمات الصادرة
 
     func call(_ contact: Contact) {
-        guard call == nil, outgoing == nil else { return }
-        guard !servicePaused else { return }
+        guard !isBusy, !servicePaused else { return }
         guard channelState == .online else { notice = tr("لا يوجد اتصال بالخادم الآن.", "Not connected to the server right now."); return }
         requestMicrophone { [weak self] granted in
-            guard let self else { return }
+            guard let self, !self.isBusy else { return }
             guard granted else { self.notice = Self.micDeniedText; return }
-            self.outgoing = (contact.id, contact.name)
-            self.channel?.send(["type": "invite", "to": contact.id, "name": Config.cleanName(self.displayName)])
+            let uuid = UUID()
+            self.outgoing = (contact.id, contact.name, uuid)
+            self.callKit.startOutgoing(uuid: uuid, handle: contact.id, name: contact.name)
+            self.send(["type": "invite", "to": contact.id, "name": Config.cleanName(self.displayName)])
         }
     }
 
@@ -193,68 +331,112 @@ final class AppModel: ObservableObject {
         call(contacts.first { $0.id == record.contactID } ?? Contact(id: record.contactID, name: record.name))
     }
 
-    func acceptIncoming() {
-        guard let invite = incoming else { return }
-        requestMicrophone { [weak self] granted in
-            guard let self, self.incoming == invite else { return }
-            self.incoming = nil
-            guard granted else {
-                self.channel?.send(["type": "decline", "to": invite.from, "room": invite.room, "reason": "mic"])
-                self.notice = Self.micDeniedText
-                return
-            }
-            // من يتصل بك يُحفظ تلقائيًا لتتمكن من معاودة الاتصال به
-            if !self.contacts.contains(where: { $0.id == invite.from }) {
-                self.contacts.append(Contact(id: invite.from, name: invite.name))
-            }
-            self.startCall(role: .guest, room: invite.room, peerID: invite.from, peerName: invite.name)
-        }
-    }
-
-    func declineIncoming() {
-        guard let invite = incoming else { return }
-        channel?.send(["type": "decline", "to": invite.from, "room": invite.room])
-        incoming = nil
-    }
-
-    /// إنهاء من المستخدم أو إغلاق شاشة مكالمة منتهية
-    func endCall() {
-        guard let session = call else { return }
-        if session.phase == .ringing, let outgoing, let room = outgoingRoom {
-            channel?.send(["type": "cancel", "to": outgoing.to, "room": room])
-        }
-        session.hangUp()
-        if incoming == nil { ringer.stop() }
-        if let peer = currentPeer {
-            let duration = session.connectedAt.map { Int((session.endedAt ?? Date()).timeIntervalSince($0)) } ?? 0
-            log(CallRecord(contactID: peer.id, name: peer.name, date: peer.startedAt, outgoing: session.role == .host,
-                           answered: session.connectedAt != nil, duration: max(0, duration)))
-        }
-        callObserver = nil
-        call = nil
-        currentPeer = nil
-        outgoing = nil
-        outgoingRoom = nil
-        if !wantsChannel { deactivate() }
-    }
+    // MARK: سير المكالمة
 
     private func startCall(role: CallSession.Role, room: String, peerID: String, peerName: String) {
         let session = CallSession(role: role, room: room, peerName: peerName)
         call = session
         currentPeer = (peerID, peerName, Date())
-        // تغيّر حالة المكالمة يحدّث الواجهات التي تراقب AppModel
+        endReported = false
+        connectedReported = false
+        // تغيّر حالة المكالمة يحدّث الواجهات ويُبلَّغ به النظام
         callObserver = session.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
-            Task { @MainActor [weak self] in self?.syncRingback() } // بعد أن تتغير الحالة فعلًا
+            Task { @MainActor [weak self] in self?.callChanged() } // بعد أن تتغير الحالة فعلًا
         }
-        if role == .host { ringer.startRingback() } // نغمة الانتظار إلى أن يرد الطرف الآخر
+        if role == .host {
+            if let uuid = callUUID { callKit.reportOutgoingConnecting(uuid) }
+            if audioActive { ringer.startRingback() } // نغمة الانتظار إلى أن يرد الطرف الآخر
+        }
         session.start()
     }
 
-    /// نغمة الانتظار تعمل فقط والمكالمة الصادرة في حالة الرنين
-    private func syncRingback() {
-        guard incoming == nil else { return }
-        if call?.phase != .ringing { ringer.stop() }
+    private func callChanged() {
+        guard let session = call, let uuid = callUUID else { return }
+        if session.phase != .ringing { ringer.stop() }
+        if session.phase == .connected, !connectedReported {
+            connectedReported = true
+            ringTimeout?.cancel()
+            if session.role == .host { callKit.reportOutgoingConnected(uuid) }
+        }
+        if case .ended = session.phase {
+            if !endReported {
+                endReported = true
+                callKit.reportEnded(uuid, reason: session.connectedAt != nil ? .remoteEnded : .failed)
+            }
+            // في الخلفية لا توجد شاشة تعرض سبب الانتهاء، فننظف مباشرة
+            if !isActive { teardown() }
+        }
+    }
+
+    private func audioChanged(_ active: Bool) {
+        audioActive = active
+        if active, let session = call, session.role == .host, session.phase == .ringing { ringer.startRingback() }
+        if !active { ringer.stop() }
+    }
+
+    /// لا رد خلال 45 ثانية: ينتهي الرنين عند الطرفين
+    private func startRingTimeout(for uuid: UUID) {
+        ringTimeout?.cancel()
+        ringTimeout = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: Self.ringSeconds * 1_000_000_000)
+            guard let self, !Task.isCancelled else { return }
+            if let invite = self.incoming, invite.uuid == uuid {
+                self.callKit.reportEnded(uuid, reason: .unanswered)
+                self.missed(invite)
+            } else if self.callUUID == uuid, self.call?.phase == .ringing {
+                self.callKit.reportEnded(uuid, reason: .unanswered)
+                self.endReported = true
+                self.teardown()
+                self.notice = tr("لم يرد الطرف الآخر.", "No answer.")
+            }
+        }
+    }
+
+    /// زر الإنهاء أو الإغلاق في واجهتنا. الإنهاء يمر عبر النظام ليبقى متوافقًا مع شاشته.
+    func hangUp() {
+        guard let uuid = callUUID ?? outgoing?.uuid, !endReported else { teardown(); return }
+        callKit.requestEnd(uuid) { [weak self] error in
+            if error != nil { self?.teardown() } // النظام لا يعرف المكالمة، فننظف مباشرة
+        }
+    }
+
+    /// إنهاء أو رفض من شاشة النظام (أو بطلب hangUp)
+    private func endedByCallKit(_ uuid: UUID) {
+        if let invite = incoming, invite.uuid == uuid {
+            send(["type": "decline", "to": invite.from, "room": invite.room])
+            incoming = nil
+            ringTimeout?.cancel()
+            updateChannel()
+        } else if uuid == callUUID || uuid == outgoing?.uuid {
+            endReported = true
+            teardown()
+        }
+    }
+
+    private func teardown() {
+        ringTimeout?.cancel()
+        ringer.stop()
+        callObserver = nil
+        if let session = call {
+            if session.phase == .ringing, let outgoing, let room = outgoingRoom {
+                send(["type": "cancel", "to": outgoing.to, "room": room])
+            }
+            session.hangUp()
+            if let peer = currentPeer {
+                let duration = session.connectedAt.map { Int((session.endedAt ?? Date()).timeIntervalSince($0)) } ?? 0
+                log(CallRecord(contactID: peer.id, name: peer.name, date: peer.startedAt, outgoing: session.role == .host,
+                               answered: session.connectedAt != nil, duration: max(0, duration)))
+            }
+        }
+        call = nil
+        currentPeer = nil
+        outgoing = nil
+        outgoingRoom = nil
+        callUUID = nil
+        endReported = false
+        connectedReported = false
+        updateChannel()
     }
 
     // MARK: سجل المكالمات
@@ -290,7 +472,7 @@ final class AppModel: ObservableObject {
         } else {
             contacts.append(Contact(id: pending.id, name: finalName))
         }
-        channel?.send(["type": "hello", "to": pending.id, "name": Config.cleanName(displayName)])
+        send(["type": "hello", "to": pending.id, "name": Config.cleanName(displayName)])
         pendingContact = nil
     }
 
@@ -321,10 +503,9 @@ final class AppModel: ObservableObject {
             channel?.close()
             channel = nil
             channelState = .offline
-            incoming = nil
             startStatusPolling()
-        } else if wasPaused, wantsChannel, channel == nil {
-            connectChannel()
+        } else if wasPaused {
+            updateChannel()
         }
     }
 
@@ -350,5 +531,11 @@ final class AppModel: ObservableObject {
         AVAudioSession.sharedInstance().requestRecordPermission { granted in
             Task { @MainActor in completion(granted) }
         }
+    }
+
+    /// نطلب الإذن عند أول فتح، لأن قبول مكالمة من شاشة القفل لا يستطيع عرض طلب الإذن
+    private func requestMicrophoneIfUndetermined() {
+        guard AVAudioSession.sharedInstance().recordPermission == .undetermined else { return }
+        AVAudioSession.sharedInstance().requestRecordPermission { _ in }
     }
 }

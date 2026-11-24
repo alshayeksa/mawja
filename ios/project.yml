@@ -18,6 +18,11 @@ targets:
     dependencies:
       - package: WebRTC
     scheme: {} # مخطط مشترك ليجده xcodebuild في GitHub Actions
+    # صلاحية الإشعارات (لإشعارات المكالمات VoIP). عند التوقيع للتوزيع تصير production تلقائيًا.
+    entitlements:
+      path: Mawja/Mawja.entitlements
+      properties:
+        aps-environment: development
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ai.alshaye.mawja
@@ -56,6 +61,7 @@ targets:
         # يبقي الصوت شغّالًا إذا قُفلت الشاشة أثناء المكالمة
         UIBackgroundModes:
           - audio
+          - voip
         # mawja://u/<id> لفتح رابط شخصي داخل التطبيق
         CFBundleURLTypes:
           - CFBundleURLName: ai.alshaye.mawja

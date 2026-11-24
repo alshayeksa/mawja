@@ -253,3 +253,8 @@ ios/build/
 ios/Payload/
 *.ipa
 .admin-key
+
+# مفاتيح الإشعارات (لا تُرفع أبدًا)
+push-notification/
+*.p8
+ios/Mawja/Mawja.entitlements

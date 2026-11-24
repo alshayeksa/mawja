@@ -185,6 +185,47 @@ async function writeSettings(env, value) {
 }
 const paused = () => new Response("Service paused", { status: 503 });
 
+// ---------- إشعارات VoIP عبر Apple (APNs) ----------
+// الخادم يرسل إشعارًا يوقظ تطبيق المدعو ليعرض المكالمة بشاشة النظام. الصوت نفسه يبقى مباشرًا بين الجهازين.
+let apnsAuth = { at: 0, token: "" };
+async function apnsToken(env) {
+  if (apnsAuth.token && Date.now() - apnsAuth.at < 40 * 60000) return apnsAuth.token; // Apple تقبل الرمز ساعة
+  const body = env.APNS_KEY.replace(/-----(BEGIN|END) PRIVATE KEY-----|\s/g, "");
+  const der = Uint8Array.from(atob(body), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey("pkcs8", der, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const b64 = (data) => btoa(typeof data === "string" ? data : String.fromCharCode(...new Uint8Array(data))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const unsigned = `${b64(JSON.stringify({ alg: "ES256", kid: env.APNS_KEY_ID }))}.${b64(JSON.stringify({ iss: env.APNS_TEAM_ID, iat: Math.floor(Date.now() / 1000) }))}`;
+  const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(unsigned));
+  apnsAuth = { at: Date.now(), token: `${unsigned}.${b64(signature)}` };
+  return apnsAuth.token;
+}
+
+/// يعيد "sent" أو "gone" (الرمز لم يعد صالحًا) أو "failed"
+async function sendVoipPush(env, push, payload) {
+  if (!env.APNS_KEY || !env.APNS_KEY_ID || !env.APNS_TEAM_ID) return "failed";
+  const host = env.APNS_URL || (push.sandbox ? "https://api.sandbox.push.apple.com" : "https://api.push.apple.com");
+  try {
+    const response = await fetch(`${host}/3/device/${push.token}`, {
+      method: "POST",
+      headers: {
+        authorization: `bearer ${await apnsToken(env)}`,
+        "apns-topic": `${env.APNS_BUNDLE_ID}.voip`,
+        "apns-push-type": "voip",
+        "apns-priority": "10",
+        "apns-expiration": String(Math.floor(Date.now() / 1000) + 30), // مكالمة قديمة لا تُسلَّم
+      },
+      body: JSON.stringify({ aps: {}, ...payload }),
+    });
+    if (response.ok) return "sent";
+    const reason = (await response.json().catch(() => ({}))).reason || "";
+    if (response.status === 410 || reason === "BadDeviceToken" || reason === "Unregistered" || reason === "DeviceTokenNotForTopic") return "gone";
+    if (reason === "ExpiredProviderToken" || reason === "InvalidProviderToken") apnsAuth = { at: 0, token: "" };
+    return "failed";
+  } catch {
+    return "failed";
+  }
+}
+
 // المتصفحات ترسل Origin دائمًا مع WebSocket وPOST من موقع آخر، فنرفض ما لا يطابق موقعنا.
 // التطبيق الأصلي (iOS) لا يرسل Origin أصلًا، فنقبله. الحماية الفعلية هي معرّف الغرفة العشوائي.
 function originAllowed(request, url) {
@@ -318,8 +359,22 @@ export class User extends DurableObject {
       const claimed = (await this.ctx.storage.get("keyHash")) !== undefined;
       const sockets = this.online();
       const body = await request.text();
+      const message = JSON.parse(body);
+      // الدعوة تذهب بإشعار VoIP إن سجّل التطبيق رمزًا: يصل والتطبيق مغلق أو في الخلفية،
+      // ولا نعتمد على اتصال قد يكون معلّقًا في تطبيق نائم.
+      let pushResult;
+      if (message.type === "invite") {
+        const push = await this.ctx.storage.get("push");
+        if (push) {
+          const result = pushResult = await sendVoipPush(this.env, push, { from: message.from, name: message.name, room: message.room });
+          if (result === "sent") return Response.json({ claimed, delivered: true, via: "push" });
+          if (result === "gone") await this.ctx.storage.delete("push");
+        }
+      }
+      // الإلغاء قد يسبق اتصال التطبيق الذي أيقظه الإشعار، فنحفظه لحظات ليُسلَّم عند اتصاله
+      if (message.type === "cancelled") await this.ctx.storage.put("lastCancelled", { room: message.room, from: message.from, at: Date.now() });
       for (const ws of sockets) { try { ws.send(body); } catch {} }
-      return Response.json({ claimed, delivered: sockets.length > 0 });
+      return Response.json({ claimed, delivered: sockets.length > 0, push: pushResult });
     }
     const id = USER_PATH.exec(url.pathname)[1];
     const [client, server] = Object.values(new WebSocketPair());
@@ -354,10 +409,23 @@ export class User extends DurableObject {
         try { other.send(JSON.stringify({ type: "replaced" })); other.close(4002, "replaced"); } catch {}
       }
       ws.serializeAttachment({ ...att, authed: true });
-      return reply({ type: "registered", id: att.id, created: stored === undefined, protocol: PROTOCOL });
+      reply({ type: "registered", id: att.id, created: stored === undefined, protocol: PROTOCOL });
+      const cancelled = await this.ctx.storage.get("lastCancelled");
+      if (cancelled) {
+        await this.ctx.storage.delete("lastCancelled");
+        if (Date.now() - cancelled.at < 60000) reply({ type: "cancelled", from: cancelled.from, room: cancelled.room });
+      }
+      return;
     }
 
     const to = msg?.to;
+    // رمز إشعارات VoIP لهذا الجهاز. رمز فارغ يلغي التسجيل.
+    if (msg?.type === "push-token") {
+      const token = typeof msg.token === "string" ? msg.token.toLowerCase() : "";
+      if (/^[0-9a-f]{64,200}$/.test(token)) await this.ctx.storage.put("push", { token, sandbox: msg.sandbox === true });
+      else await this.ctx.storage.delete("push");
+      return;
+    }
     if (!["invite", "decline", "cancel", "hello"].includes(msg?.type)) return;
     if (typeof to !== "string" || !ID_RE.test(to) || to === att.id) return reply({ type: "invite-failed", to, reason: "bad-id" });
 
@@ -380,7 +448,8 @@ export class User extends DurableObject {
       const name = typeof msg.name === "string" ? msg.name.slice(0, MAX_NAME) : "";
       const room = randomId();
       const res = await this.deliver(to, { type: "invite", from: att.id, name, room });
-      if (res.delivered) return reply({ type: "invite-sent", to, room });
+      // push: نتيجة محاولة الإشعار إن فشلت ("gone" أو "failed")، للتشخيص
+      if (res.delivered) return reply({ type: "invite-sent", to, room, via: res.via || "socket", push: res.push });
       return reply({ type: "invite-failed", to, reason: res.claimed ? "offline" : "not-found" });
     }
     // رفض من المدعو أو إلغاء من المتصل: يُمرَّر للطرف الآخر إن كان متصلًا

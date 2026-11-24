@@ -65,11 +65,12 @@ jobs:
           path: ios/build-*.log
           retention-days: 7
 
-  # يوقّع التطبيق ويرفعه إلى TestFlight. يعمل فقط على main وبعد إضافة أسرار حساب المطوّر:
-  # ASC_KEY_ID و ASC_ISSUER_ID و ASC_KEY_P8 (مفتاح App Store Connect API) و APPLE_TEAM_ID
+  # يوقّع التطبيق ويتحقق من صلاحية الإشعارات في التوقيع، ثم يرفعه إلى TestFlight من الفرع main فقط.
+  # على الفرع next يتوقف بعد التحقق من التوقيع ولا يرفع شيئًا.
+  # الأسرار المطلوبة: ASC_KEY_ID و ASC_ISSUER_ID و ASC_KEY_P8 (مفتاح App Store Connect API) و APPLE_TEAM_ID
   testflight:
     needs: build
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next'
     runs-on: macos-26
     timeout-minutes: 30
     defaults:
@@ -80,6 +81,7 @@ jobs:
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      BUNDLE_ID: ai.alshaye.mawja
     steps:
       - name: Check signing secrets
         id: secrets
@@ -103,13 +105,39 @@ jobs:
       - name: Write API key
         if: steps.secrets.outputs.ready == 'true'
         run: |
-          mkdir -p "$RUNNER_TEMP/keys"
-          key="$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
+          # altool يبحث عن المفتاح في هذا المجلد
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          key="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
           # اللصق من Windows قد يضيف فواصل أسطر CRLF أو مسافات؛ نعيد بناء ملف PEM سليم من المحتوى
           body=$(printf "%s" "$ASC_KEY_P8" | sed -e "s/-----BEGIN PRIVATE KEY-----//" -e "s/-----END PRIVATE KEY-----//" | tr -d "[:space:]")
           { echo "-----BEGIN PRIVATE KEY-----"; echo "$body" | fold -w 64; echo "-----END PRIVATE KEY-----"; } > "$key"
-          echo "key body length: ${#body} characters (a valid .p8 key is about 200)"
           openssl pkey -in "$key" -noout && echo "key format: valid"
+          echo "ASC_KEY_FILE=$key" >> "$GITHUB_ENV"
+
+      # صلاحية الإشعارات يجب أن تكون مفعّلة على معرّف التطبيق ليحملها ملف التوقيع
+      - name: Enable push capability on the App ID
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pyjwt cryptography requests
+          "$RUNNER_TEMP/venv/bin/python" - <<'PY'
+          import os, time, jwt, requests
+          key = open(os.environ["ASC_KEY_FILE"]).read()
+          token = jwt.encode({"iss": os.environ["ASC_ISSUER_ID"], "iat": int(time.time()), "exp": int(time.time()) + 600, "aud": "appstoreconnect-v1"},
+                             key, algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"]})
+          api = "https://api.appstoreconnect.apple.com/v1"
+          headers = {"Authorization": "Bearer " + token}
+          found = requests.get(api + "/bundleIds", params={"filter[identifier]": os.environ["BUNDLE_ID"]}, headers=headers, timeout=30).json()
+          ids = [b["id"] for b in found.get("data", []) if b["attributes"]["identifier"] == os.environ["BUNDLE_ID"]]
+          if not ids:
+              raise SystemExit("bundle id not found: " + str(found.get("errors")))
+          body = {"data": {"type": "bundleIdCapabilities", "attributes": {"capabilityType": "PUSH_NOTIFICATIONS"},
+                           "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": ids[0]}}}}}
+          r = requests.post(api + "/bundleIdCapabilities", json=body, headers=headers, timeout=30)
+          print("push capability:", "enabled" if r.status_code == 201 else "already enabled" if r.status_code == 409 else f"error {r.status_code} {r.text[:300]}")
+          if r.status_code not in (201, 409):
+              raise SystemExit(1)
+          PY
 
       - name: Archive
         if: steps.secrets.outputs.ready == 'true'
@@ -120,9 +148,17 @@ jobs:
             -archivePath build/Mawja.xcarchive archive \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee build-archive.log | xcbeautify --quiet
+          # الأرشيف غير موقّع، فنوقّعه توقيعًا مؤقتًا يحمل صلاحيات التطبيق (الإشعارات).
+          # خطوة التصدير تقرأ الصلاحيات من هذا التوقيع ثم تعيد التوقيع بشهادة التوزيع.
+          app="build/Mawja.xcarchive/Products/Applications/Mawja.app"
+          for framework in "$app"/Frameworks/*.framework; do
+            [ -e "$framework" ] && codesign --force --sign - --timestamp=none "$framework"
+          done
+          codesign --force --sign - --timestamp=none --entitlements Mawja/Mawja.entitlements "$app"
+          echo "archive entitlements:"; codesign -d --entitlements :- "$app" 2>/dev/null | plutil -p - || true
 
-      # التوقيع بشهادة توزيع تديرها Apple (cloud-managed) ثم الرفع مباشرة إلى App Store Connect
-      - name: Sign and upload to TestFlight
+      # التوقيع بشهادة توزيع تديرها Apple (cloud-managed)
+      - name: Sign for distribution
         if: steps.secrets.outputs.ready == 'true'
         run: |
           set -o pipefail
@@ -131,7 +167,7 @@ jobs:
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
             <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
+            <key>destination</key><string>export</string>
             <key>teamID</key><string>${APPLE_TEAM_ID}</string>
             <key>signingStyle</key><string>automatic</string>
             <key>manageAppVersionAndBuildNumber</key><false/>
@@ -140,13 +176,29 @@ jobs:
           xcodebuild -exportArchive -archivePath build/Mawja.xcarchive \
             -exportOptionsPlist ExportOptions.plist -exportPath build/export \
             -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" \
-            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 | tee build-export.log
+            -authenticationKeyPath "$ASC_KEY_FILE" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 | tee build-export.log | tail -30
+          ls -la build/export
+
+      - name: Verify push entitlement in the signed app
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          rm -rf verify && mkdir verify && unzip -q build/export/*.ipa -d verify
+          codesign -d --entitlements :- verify/Payload/Mawja.app 2>/dev/null > entitlements.plist
+          # نطبع أسماء الصلاحيات وقيمة aps-environment فقط
+          plutil -convert json -o entitlements.json entitlements.plist
+          python3 -c "import json; e=json.load(open('entitlements.json')); print('entitlement keys:', sorted(e)); print('aps-environment:', e.get('aps-environment')); raise SystemExit(0 if e.get('aps-environment') == 'production' else 1)"
+
+      - name: Upload to TestFlight
+        if: steps.secrets.outputs.ready == 'true' && github.ref == 'refs/heads/main'
+        run: |
+          set -o pipefail
+          xcrun altool --upload-app -f build/export/*.ipa -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee build-upload.log | tail -15
 
       - name: Remove API key
         if: always()
         working-directory: .
-        run: rm -rf "$RUNNER_TEMP/keys"
+        run: rm -rf "$HOME/.appstoreconnect/private_keys" entitlements.plist entitlements.json
 
       - name: Upload signing logs
         if: always() && steps.secrets.outputs.ready == 'true'

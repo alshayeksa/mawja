@@ -1,13 +1,22 @@
 import SwiftUI
+import UIKit
+
+/// يُنشئ حالة التطبيق عند التشغيل مباشرة، حتى لو شغّله النظام في الخلفية بسبب إشعار مكالمة،
+/// ليُسجَّل مستقبِل الإشعارات قبل وصول الإشعار.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        Tajawal.applyUIKitFonts()
+        _ = AppModel.shared
+        return true
+    }
+}
 
 @main
 struct MawjaApp: App {
-    @StateObject private var model = AppModel()
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @StateObject private var model = AppModel.shared
     @Environment(\.scenePhase) private var scenePhase
-
-    init() {
-        Tajawal.applyUIKitFonts()
-    }
 
     var body: some Scene {
         WindowGroup {
@@ -21,7 +30,6 @@ struct MawjaApp: App {
                 .preferredColorScheme(.dark)
                 .onOpenURL { model.openLink($0.absoluteString) }
                 .onChange(of: scenePhase) { phase in
-                    // الدعوات تصل والتطبيق في الواجهة فقط (الرنين في الخلفية مرحلة لاحقة)
                     if phase == .active { model.activate() } else if phase == .background { model.deactivate() }
                 }
                 .onAppear { model.activate() }

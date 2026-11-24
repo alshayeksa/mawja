@@ -1,42 +1,6 @@
 import SwiftUI
 
-/// دعوة واردة: خلفية التطبيق الداكنة مع موجة العلامة، رفض وقبول.
-struct IncomingCallView: View {
-    @EnvironmentObject private var model: AppModel
-    let invite: IncomingInvite
-
-    var body: some View {
-        ZStack {
-            AppBackground()
-            VStack(spacing: 0) {
-                Text(tr("مكالمة موجة واردة", "Incoming Mawja call"))
-                    .font(.tajawal(.subheadline))
-                    .foregroundStyle(Brand.glow)
-                    .padding(.top, 64)
-                Text(invite.name)
-                    .font(.tajawal(size: 42, weight: .bold))
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 4)
-                    .padding(.horizontal, 24)
-                WaveRibbon(mirrored: Lang.current == .en)
-                    .frame(height: 130)
-                    .padding(.top, 18)
-                AvatarView(name: invite.name, id: invite.from, size: 110, color: .white.opacity(0.10))
-                    .overlay(Circle().strokeBorder(Brand.glow.opacity(0.3), lineWidth: 1))
-                    .padding(.top, 10)
-                Spacer()
-                HStack(spacing: 82) {
-                    CallButton(title: tr("رفض", "Decline"), systemImage: "phone.down.fill", background: Brand.decline, size: 72) { model.declineIncoming() }
-                    CallButton(title: tr("قبول", "Accept"), systemImage: "phone.fill", background: Brand.accept, size: 72) { model.acceptIncoming() }
-                }
-                .padding(.bottom, 54)
-            }
-        }
-        .environment(\.layoutDirection, Lang.current.direction)
-        .interactiveDismissDisabled()
-    }
-}
+// الدعوة الواردة تعرضها شاشة مكالمات النظام (CallKit)، حتى على شاشة القفل.
 
 /// شاشة المكالمة: الاسم، المدة، كتم، مكبّر الصوت، إنهاء.
 struct CallView: View {
@@ -71,7 +35,7 @@ struct CallView: View {
                     .padding(.top, 22)
                 Spacer()
                 if isEnded {
-                    Button(tr("إغلاق", "Close")) { model.endCall() }
+                    Button(tr("إغلاق", "Close")) { model.hangUp() }
                         .buttonStyle(PrimaryButtonStyle())
                         .padding(.horizontal, 24)
                         .padding(.bottom, 54)
@@ -86,7 +50,7 @@ struct CallView: View {
                                    foreground: call.isSpeakerOn ? Brand.ink : .white) { call.toggleSpeaker() }
                     }
                     .padding(.bottom, 26)
-                    CallButton(title: tr("إنهاء", "End"), systemImage: "phone.down.fill", background: Brand.decline, size: 72) { model.endCall() }
+                    CallButton(title: tr("إنهاء", "End"), systemImage: "phone.down.fill", background: Brand.decline, size: 72) { model.hangUp() }
                         .padding(.bottom, 44)
                 }
             }

@@ -69,8 +69,13 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
     }
 
     func toggleMute() {
-        isMuted.toggle()
-        audioTrack?.isEnabled = !isMuted
+        setMuted(!isMuted)
+    }
+
+    /// يُستدعى أيضًا من زر الكتم في شاشة مكالمات النظام
+    func setMuted(_ muted: Bool) {
+        isMuted = muted
+        audioTrack?.isEnabled = !muted
     }
 
     func toggleSpeaker() {

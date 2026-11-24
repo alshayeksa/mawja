@@ -41,7 +41,6 @@ struct HomeView: View {
         .sheet(isPresented: $showPaste) { PasteLinkView() }
         .sheet(isPresented: $showAbout) { AboutView() }
         .sheet(item: $model.pendingContact) { pending in AddContactCard(pending: pending) }
-        .fullScreenCover(item: $model.incoming) { invite in IncomingCallView(invite: invite) }
         .fullScreenCover(isPresented: callBinding) {
             if let call = model.call { CallView(call: call) }
         }
@@ -247,7 +246,7 @@ struct HomeView: View {
     }
 
     private var callBinding: Binding<Bool> {
-        Binding(get: { model.call != nil }, set: { if !$0 { model.endCall() } })
+        Binding(get: { model.call != nil }, set: { if !$0 { model.hangUp() } })
     }
 
     /// تحديث إلزامي أو خدمة متوقفة: شاشة تغطي التطبيق ولا تُغلق يدويًا
