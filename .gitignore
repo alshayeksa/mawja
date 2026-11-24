@@ -258,3 +258,6 @@ ios/Payload/
 push-notification/
 *.p8
 ios/Mawja/Mawja.entitlements
+
+# مفاتيح حساب خدمة Firebase (لا تُرفع أبدًا)
+*-firebase-adminsdk-*.json

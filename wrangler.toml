@@ -16,10 +16,13 @@ directory = "./public"
 [vars]
 # رابط زر «تحديث». التفعيل ورقم الإصدار من صفحة /forceupdate
 UPDATE_URL = "https://beta.itunes.apple.com/v1/app/6838544206"
+# رابط زر «تحديث» في أندرويد (صفحة التطبيق في Google Play)
+UPDATE_URL_ANDROID = "https://play.google.com/store/apps/details?id=ai.alshaye.mawja"
 # إشعارات VoIP عبر Apple. المفتاح نفسه سرّ: npx wrangler secret put APNS_KEY
 APNS_KEY_ID = "A235585877"
 APNS_TEAM_ID = "K97HX49W39"
 APNS_BUNDLE_ID = "ai.alshaye.mawja"
+# إشعارات أندرويد عبر Firebase (FCM، مجاني). ملف حساب الخدمة سرّ: npx wrangler secret put FCM_SERVICE_ACCOUNT
 # Cloudflare Access يحمي صفحة /forceupdate. الخادم يتحقق من رمز الدخول بهاتين القيمتين (ليستا سرًّا).
 ACCESS_TEAM_DOMAIN = "khabir-alshayeksa.cloudflareaccess.com"
 ACCESS_AUD = "d65a5d86557fe966e0c9cb29a1f490602869e2d5cfadbafdac0ef482a1d85f95"

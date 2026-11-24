@@ -306,7 +306,7 @@ async function signalingTests() {
 
 // ---------- وضع Cloudflare Access ----------
 // نحاكي Access: خادم مفاتيح محلي (JWKS) ورموز JWT موقّعة بمفتاح اختبار
-const ACCESS = { team: "test-team.cloudflareaccess.com", aud: "test-aud-tag", certsPort: 8797, apnsPort: 8796 };
+const ACCESS = { team: "test-team.cloudflareaccess.com", aud: "test-aud-tag", certsPort: 8797, apnsPort: 8796, fcmPort: 8795 };
 async function accessTests() {
   const { generateKeyPairSync, createSign } = await import("node:crypto");
   const { createServer } = await import("node:http");
@@ -352,6 +352,26 @@ async function accessTests() {
       assert(page2.headers.get("referrer-policy") === "same-origin", "admin page must let the browser send its Origin");
       const off = await save(token(), { build: "77" });
       assert(off.ok && (await minBuild()) === 0, "disable via Access");
+    });
+    await test("التحديث الإلزامي لأندرويد مستقل عن الآيفون", async () => {
+      const info = async () => (await fetch(BASE + "/update", { headers: { Accept: "application/json" } })).json();
+      const start = await info();
+      assert(start.minBuildAndroid === 0 && start.urlAndroid.startsWith("https://"), JSON.stringify(start));
+      assert((await save(null, { section: "update-android", enabled: "1", build: "5" })).status === 403, "save without token");
+      const on = await save(token(), { section: "update-android", enabled: "1", build: "5" });
+      const afterOn = await info();
+      assert(on.ok && afterOn.minBuildAndroid === 5 && afterOn.minBuild === 0, "android only: " + JSON.stringify(afterOn));
+      await save(token(), { section: "update", enabled: "1", build: "77" });
+      const both = await info();
+      assert(both.minBuild === 77 && both.minBuildAndroid === 5, "iphone save must keep android: " + JSON.stringify(both));
+      await save(token(), { section: "service", serviceOn: "1" });
+      assert((await info()).minBuildAndroid === 5, "service switch must keep android");
+      await save(token(), { section: "update", build: "77" });
+      const off = await save(token(), { section: "update-android", build: "5" });
+      const end = await info();
+      assert(off.ok && end.minBuildAndroid === 0 && end.minBuild === 0, "disable: " + JSON.stringify(end));
+      const page = await (await fetch(BASE + "/update", { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 15)" } })).text();
+      assert(page.includes("play.google.com"), "android browser should get the Play link");
     });
     await test("إيقاف الخدمة من صفحة التحكم يرفض الاتصالات، وتشغيلها يعيدها", async () => {
       const info = async () => (await fetch(BASE + "/update", { headers: { Accept: "application/json" } })).json();
@@ -408,6 +428,65 @@ async function accessTests() {
         m.close(); k.close();
       } finally {
         apns.close();
+      }
+    });
+    await test("إشعار أندرويد: الدعوة تُرسل عبر FCM لمن سجّل رمزًا، حتى وتطبيقه مغلق", async () => {
+      const calls = [];
+      let tokenRequests = 0, status = 200, error = "";
+      const fcm = createServer((req, res) => {
+        let body = ""; req.on("data", (d) => { body += d; });
+        req.on("end", () => {
+          res.setHeader("content-type", "application/json");
+          if (req.url === "/token") {
+            tokenRequests++;
+            const assertion = new URLSearchParams(body).get("assertion") || "";
+            const claims = JSON.parse(Buffer.from(assertion.split(".")[1] || "", "base64url").toString() || "{}");
+            const good = claims.iss === "push@mawja-test.iam.gserviceaccount.com" && /firebase\.messaging/.test(claims.scope || "");
+            res.statusCode = good ? 200 : 400;
+            return res.end(JSON.stringify(good ? { access_token: "test-access-token", expires_in: 3600 } : { error: "invalid_grant" }));
+          }
+          calls.push({ url: req.url, headers: req.headers, body: JSON.parse(body) });
+          res.statusCode = status;
+          res.end(JSON.stringify(error ? { error: { status: error } } : { name: "ok" }));
+        });
+      });
+      await new Promise((r) => fcm.listen(ACCESS.fcmPort, "127.0.0.1", r));
+      try {
+        const reg = async (id, k) => { const c = client(id, null, null); await new Promise((r) => c.ws.addEventListener("open", r)); c.send({ type: "register", key: k }); await c.next("registered"); return c; };
+        const key = () => roomId() + roomId();
+        const mId = roomId(), kId = roomId(), kKey = key(), deviceToken = "fcm_Token-01:" + "aB3".repeat(50);
+        const m = await reg(mId, key());
+        let k = await reg(kId, kKey);
+        k.send({ type: "push-token", token: deviceToken, platform: "fcm" });
+        await sleep(300);
+        k.close(); await k.closed; await sleep(300); // التطبيق مغلق الآن
+        m.send({ type: "invite", to: kId, name: "محمد" });
+        const sent = await m.next("invite-sent");
+        assert(sent.via === "push" && calls.length === 1, "invite should go through FCM: " + JSON.stringify(sent));
+        const call = calls[0], message = call.body.message;
+        assert(call.url === "/v1/projects/mawja-test/messages:send", call.url);
+        assert(call.headers.authorization === "Bearer test-access-token", "access token");
+        assert(message.token === deviceToken && message.android.priority === "HIGH" && !message.notification, JSON.stringify(message));
+        assert(message.data.caller === mId && message.data.name === "محمد" && message.data.room === sent.room, JSON.stringify(message.data));
+        // Google يرفض مفاتيح محجوزة في data: from و notification و message_type وما يبدأ بـ google أو gcm
+        assert(!Object.keys(message.data).some((k) => /^(from|notification|message_type)$|^(google|gcm)/.test(k)), "reserved FCM data key");
+        // رمز الدخول يُعاد استخدامه ولا يُطلب لكل إشعار
+        k = await reg(kId, kKey); k.close(); await k.closed; await sleep(300);
+        m.send({ type: "invite", to: kId, name: "محمد" });
+        await m.next("invite-sent");
+        assert(calls.length === 2 && tokenRequests === 1, "access token must be cached, requests: " + tokenRequests);
+        // رمز لم يعد صالحًا: يُحذف وتعود الدعوة إلى الاتصال المفتوح
+        k = await reg(kId, kKey);
+        status = 404; error = "UNREGISTERED";
+        m.send({ type: "invite", to: kId, name: "محمد" });
+        const viaSocket = await m.next("invite-sent");
+        assert(viaSocket.via === "socket" && (await k.next("invite")).room === viaSocket.room, "fallback to socket after token is gone");
+        m.send({ type: "invite", to: kId, name: "محمد" });
+        await m.next("invite-sent");
+        assert(calls.length === 3, "dead token must not be used again, calls: " + calls.length);
+        m.close(); k.close();
+      } finally {
+        fcm.close();
       }
     });
     await test("الإحصاءات: أعداد يومية حسب الدولة بلا تكرار، وكل دولة باسمها", async () => {
@@ -498,9 +577,13 @@ try {
   // مفتاح اختبار لتوقيع رمز APNs، وخادم محلي يقوم مقام Apple
   const { generateKeyPairSync } = await import("node:crypto");
   const apnsKey = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "der" }).toString("base64");
+  // حساب خدمة اختباري لـFCM، وخادم محلي يقوم مقام Google
+  const fcmKey = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
+  const fcmAccount = Buffer.from(JSON.stringify({ project_id: "mawja-test", client_email: "push@mawja-test.iam.gserviceaccount.com", private_key: fcmKey })).toString("base64");
   dev = await startDev(["--var", `ACCESS_TEAM_DOMAIN:${ACCESS.team}`, "--var", `ACCESS_AUD:${ACCESS.aud}`,
     "--var", `ACCESS_CERTS_URL:http://127.0.0.1:${ACCESS.certsPort}/certs`,
     "--var", `APNS_KEY:${apnsKey}`, "--var", `APNS_URL:http://127.0.0.1:${ACCESS.apnsPort}`,
+    "--var", `FCM_SERVICE_ACCOUNT:${fcmAccount}`, "--var", `FCM_URL:http://127.0.0.1:${ACCESS.fcmPort}`,
     "--var", "STATS_TEST_HEADER:X-Test-Country"]); // الاختبارات تحدد الدولة بترويسة
   console.log("wrangler dev ready on", BASE);
   await signalingTests();

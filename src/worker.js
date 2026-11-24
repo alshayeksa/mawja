@@ -95,11 +95,24 @@ function landingPage(id, name) {
   `<meta http-equiv="refresh" content="0;url=${escapeHtml(target)}">\n`);
 }
 
+// قسم التحديث الإلزامي لنظام واحد. أرقام بناء الآيفون وأندرويد مستقلة، فلكل نظام تفعيله ورقمه.
+function updateSection(title, section, enabled, build, hint) {
+  const status = enabled
+    ? `<div class="state on">التحديث الإلزامي <b>مفعّل</b>: كل تطبيق رقم بنائه أقل من <b>${build}</b> تظهر له شاشة التحديث.</div>`
+    : `<div class="state">التحديث الإلزامي <b>متوقف</b>: لا أحد محجوب.</div>`;
+  return `<div class="tagline" style="margin-top:2.2rem">${title}</div>
+  ${status}
+  <form method="post" action="/forceupdate">
+    <input type="hidden" name="section" value="${section}">
+    <label class="switch"><input type="checkbox" name="enabled" value="1"${enabled ? " checked" : ""}> تفعيل التحديث الإلزامي</label>
+    <label for="build-${section}">${hint}</label>
+    <input id="build-${section}" name="build" type="number" inputmode="numeric" min="1" max="100000" value="${build || ""}" required>
+    <button class="btn" type="submit">حفظ</button>
+  </form>`;
+}
+
 // صفحة التحكم بالتحديث الإلزامي. نموذج HTML عادي بلا JavaScript، محمي بـ Cloudflare Access.
 function forceUpdatePage(state, message, ok, accessUser, stats) {
-  const status = state.enabled
-    ? `<div class="state on">التحديث الإلزامي <b>مفعّل</b>: كل تطبيق رقم بنائه أقل من <b>${state.build}</b> تظهر له شاشة التحديث.</div>`
-    : `<div class="state">التحديث الإلزامي <b>متوقف</b>: لا أحد محجوب.</div>`;
   const service = state.serviceOn
     ? `<div class="state">الخدمة <b>تعمل</b>.</div>
   <form method="post" action="/forceupdate">
@@ -115,15 +128,8 @@ function forceUpdatePage(state, message, ok, accessUser, stats) {
   <div class="tagline" style="margin-top:1.6rem">حالة الخدمة</div>
   ${service}
   ${message ? `<div class="msg ${ok ? "ok" : "err"}">${escapeHtml(message)}</div>` : ""}
-  <div class="tagline" style="margin-top:2.2rem">التحديث الإلزامي</div>
-  ${status}
-  <form method="post" action="/forceupdate">
-    <input type="hidden" name="section" value="update">
-    <label class="switch"><input type="checkbox" name="enabled" value="1"${state.enabled ? " checked" : ""}> تفعيل التحديث الإلزامي</label>
-    <label for="build">رقم آخر إصدار (رقم البناء بين القوسين في TestFlight، مثل 10)</label>
-    <input id="build" name="build" type="number" inputmode="numeric" min="1" max="100000" value="${state.build || ""}" required>
-    <button class="btn" type="submit">حفظ</button>
-  </form>
+  ${updateSection("التحديث الإلزامي: الآيفون", "update", state.enabled, state.build, "رقم آخر إصدار (رقم البناء بين القوسين في TestFlight، مثل 10)")}
+  ${updateSection("التحديث الإلزامي: أندرويد", "update-android", state.androidEnabled, state.androidBuild, "رقم آخر إصدار (الرقم بين القوسين في «عن التطبيق»، وهو رقم الإصدار في Google Play)")}
   <p>دخلت عبر Cloudflare Access باسم <b dir="ltr">${escapeHtml(accessUser)}</b>.</p>
   <p>فعّله فقط بعد أن يكون هذا الإصدار متاحًا للتحميل، وإلا يُحجب المستخدمون بلا تحديث.</p>`);
 }
@@ -445,6 +451,58 @@ async function sendVoipPush(env, push, payload) {
   }
 }
 
+// ---------- إشعارات أندرويد عبر Firebase (FCM) ----------
+// رسالة بيانات عالية الأولوية توقظ تطبيق المدعو ليعرض المكالمة. الخطة المجانية، والصوت يبقى مباشرًا بين الجهازين.
+// FCM_SERVICE_ACCOUNT سرّ: ملف حساب الخدمة (JSON كما هو أو بترميز base64).
+let fcmAuth = { at: 0, token: "", project: "" };
+async function fcmAccess(env) {
+  if (fcmAuth.token && Date.now() - fcmAuth.at < 45 * 60000) return fcmAuth; // Google تقبل الرمز ساعة
+  const raw = env.FCM_SERVICE_ACCOUNT.trim();
+  const account = JSON.parse(raw.startsWith("{") ? raw : new TextDecoder().decode(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))));
+  const der = Uint8Array.from(atob(account.private_key.replace(/-----(BEGIN|END) PRIVATE KEY-----|\s/g, "")), (c) => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey("pkcs8", der, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const b64 = (data) => btoa(typeof data === "string" ? data : String.fromCharCode(...new Uint8Array(data))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const tokenUrl = env.FCM_URL ? `${env.FCM_URL}/token` : "https://oauth2.googleapis.com/token";
+  const now = Math.floor(Date.now() / 1000);
+  const claims = { iss: account.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging", aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 };
+  const unsigned = `${b64(JSON.stringify({ alg: "RS256", typ: "JWT" }))}.${b64(JSON.stringify(claims))}`;
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned));
+  const response = await fetch(tokenUrl, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${unsigned}.${b64(signature)}` }) });
+  const token = (await response.json()).access_token;
+  if (!token) throw new Error("no access token");
+  fcmAuth = { at: Date.now(), token, project: account.project_id };
+  return fcmAuth;
+}
+
+/// يعيد "sent" أو "gone" (الرمز لم يعد صالحًا) أو "failed"
+async function sendFcmPush(env, push, payload) {
+  if (!env.FCM_SERVICE_ACCOUNT) return "failed";
+  try {
+    const auth = await fcmAccess(env);
+    const response = await fetch(`${env.FCM_URL || "https://fcm.googleapis.com"}/v1/projects/${auth.project}/messages:send`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${auth.token}`, "content-type": "application/json" },
+      // ttl: مكالمة قديمة لا تُسلَّم. القيم في data نصوص فقط.
+      // المتصل في المفتاح caller: الاسم from محجوز في FCM، ووجوده يجعل Google يرفض الرسالة (400).
+      body: JSON.stringify({ message: { token: push.token, android: { priority: "HIGH", ttl: "30s" },
+        data: { type: "invite", caller: payload.from, name: payload.name || "", room: payload.room } } }),
+    });
+    if (response.ok) return "sent";
+    const status = (await response.json().catch(() => ({}))).error?.status || "";
+    if (response.status === 404 || status === "UNREGISTERED" || status === "NOT_FOUND") return "gone";
+    if (response.status === 401) fcmAuth = { at: 0, token: "", project: "" };
+    return "failed";
+  } catch {
+    return "failed";
+  }
+}
+
+/// يرسل الإشعار بخدمة نظام الجهاز: FCM لأندرويد، وAPNs للآيفون
+function sendPush(env, push, payload) {
+  return push.platform === "fcm" ? sendFcmPush(env, push, payload) : sendVoipPush(env, push, payload);
+}
+
 // المتصفحات ترسل Origin دائمًا مع WebSocket وPOST من موقع آخر، فنرفض ما لا يطابق موقعنا.
 // التطبيق الأصلي (iOS) لا يرسل Origin أصلًا، فنقبله. الحماية الفعلية هي معرّف الغرفة العشوائي.
 function originAllowed(request, url) {
@@ -497,7 +555,8 @@ export default {
       if (!Number.isInteger(build) || build < 1 || build > 100000) {
         return adminHtml(forceUpdatePage(current, "رقم الإصدار غير صالح.", false, accessUser, stats), 400);
       }
-      const next = { ...current, enabled: form.get("enabled") === "1", build };
+      const on = form.get("enabled") === "1";
+      const next = form.get("section") === "update-android" ? { ...current, androidEnabled: on, androidBuild: build } : { ...current, enabled: on, build };
       await writeSettings(env, next);
       return adminHtml(forceUpdatePage(next, "تم الحفظ، والتغيير يسري الآن.", true, accessUser, stats));
     }
@@ -505,11 +564,14 @@ export default {
     // التحديث الإلزامي: التطبيق يسأل عن أقل رقم بناء مسموح. من يفتح العنوان في المتصفح يرى صفحة التحديث.
     if (request.method === "GET" && url.pathname === "/update") {
       const state = await readSettings(env);
-      const info = { minBuild: state.enabled ? state.build : 0, url: env.UPDATE_URL || "", serviceOn: state.serviceOn };
+      // minBuild و url للآيفون (النسخ المنشورة تقرؤهما)، ولأندرويد حقلان مستقلان
+      const info = { minBuild: state.enabled ? state.build : 0, url: env.UPDATE_URL || "",
+        minBuildAndroid: state.androidEnabled ? state.androidBuild : 0, urlAndroid: env.UPDATE_URL_ANDROID || "", serviceOn: state.serviceOn };
       if ((request.headers.get("Accept") || "").includes("application/json")) {
         return Response.json(info, { headers: { "Cache-Control": "no-store" } });
       }
-      return html(updatePage(info.url));
+      const android = /Android/i.test(request.headers.get("User-Agent") || "");
+      return html(updatePage((android && info.urlAndroid) || info.url));
     }
 
     // الرابط الشخصي: يفتح التطبيق على بطاقة الإضافة. الاسم اختياري ويُعرض بعد تنظيفه.
@@ -651,12 +713,14 @@ export class Stats extends DurableObject {
 export class Settings extends DurableObject {
   async fetch(request) {
     if (new URL(request.url).pathname === "/set") {
-      const { enabled, build, serviceOn } = await request.json();
-      await this.ctx.storage.put("forceUpdate", { enabled: Boolean(enabled), build: Number(build) || 0, serviceOn: serviceOn !== false });
+      const { enabled, build, androidEnabled, androidBuild, serviceOn } = await request.json();
+      await this.ctx.storage.put("forceUpdate", { enabled: Boolean(enabled), build: Number(build) || 0,
+        androidEnabled: Boolean(androidEnabled), androidBuild: Number(androidBuild) || 0, serviceOn: serviceOn !== false });
       return new Response(null, { status: 204 });
     }
     const saved = (await this.ctx.storage.get("forceUpdate")) || {};
-    return Response.json({ enabled: Boolean(saved.enabled), build: Number(saved.build) || 0, serviceOn: saved.serviceOn !== false });
+    return Response.json({ enabled: Boolean(saved.enabled), build: Number(saved.build) || 0,
+      androidEnabled: Boolean(saved.androidEnabled), androidBuild: Number(saved.androidBuild) || 0, serviceOn: saved.serviceOn !== false });
   }
 }
 
@@ -689,13 +753,13 @@ export class User extends DurableObject {
         const blocked = (await this.ctx.storage.get("blocked")) || [];
         if (blocked.includes(message.from)) return Response.json({ claimed, delivered: false });
       }
-      // الدعوة تذهب بإشعار VoIP إن سجّل التطبيق رمزًا: يصل والتطبيق مغلق أو في الخلفية،
+      // الدعوة تذهب بإشعار (APNs للآيفون، FCM لأندرويد) إن سجّل التطبيق رمزًا: يصل والتطبيق مغلق أو في الخلفية،
       // ولا نعتمد على اتصال قد يكون معلّقًا في تطبيق نائم.
       let pushResult;
       if (message.type === "invite") {
         const push = await this.ctx.storage.get("push");
         if (push) {
-          const result = pushResult = await sendVoipPush(this.env, push, { from: message.from, name: message.name, room: message.room });
+          const result = pushResult = await sendPush(this.env, push, { from: message.from, name: message.name, room: message.room });
           if (result === "sent") return Response.json({ claimed, delivered: true, via: "push" });
           if (result === "gone") await this.ctx.storage.delete("push");
         }
@@ -757,9 +821,15 @@ export class User extends DurableObject {
       for (const socket of this.ctx.getWebSockets()) { try { socket.close(4003, "deleted"); } catch {} }
       return;
     }
-    // رمز إشعارات VoIP لهذا الجهاز. رمز فارغ يلغي التسجيل.
+    // رمز إشعارات هذا الجهاز: VoIP من Apple، أو FCM لأندرويد (platform: "fcm"). رمز فارغ يلغي التسجيل.
     if (msg?.type === "push-token") {
-      const token = typeof msg.token === "string" ? msg.token.toLowerCase() : "";
+      const raw = typeof msg.token === "string" ? msg.token : "";
+      if (msg.platform === "fcm") {
+        if (/^[\w:-]{100,512}$/.test(raw)) await this.ctx.storage.put("push", { token: raw, platform: "fcm" });
+        else await this.ctx.storage.delete("push");
+        return;
+      }
+      const token = raw.toLowerCase();
       if (/^[0-9a-f]{64,200}$/.test(token)) await this.ctx.storage.put("push", { token, sandbox: msg.sandbox === true });
       else await this.ctx.storage.delete("push");
       return;
