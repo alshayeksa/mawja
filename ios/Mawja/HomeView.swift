@@ -16,9 +16,11 @@ struct HomeView: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             AppBackground()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+            // قائمة iOS الأصلية بصفوف شفافة، لتعمل حركة السحب على جهة الاتصال كما في تطبيق جهات الاتصال
+            List {
+                Group {
                     topBar.padding(.horizontal, 14).padding(.top, 6)
+                        .buttonStyle(.borderless) // حتى لا يُفعَّل كل أزرار الصف بضغطة واحدة
                     header.padding(.horizontal, 20).padding(.top, 8)
                     WaveRibbon(mirrored: model.language == .en)
                         .frame(height: 150)
@@ -27,23 +29,24 @@ struct HomeView: View {
                         .font(.tajawal(.title2, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .overlay(alignment: .trailing) { clearButton }
+                        .overlay(alignment: .trailing) { clearButton.buttonStyle(.borderless) }
                         .padding(.horizontal, 20)
                         .padding(.bottom, 10)
-                    Group {
-                        if tab == .contacts { contactsList } else { recentsList }
-                    }
-                    .padding(.horizontal, 14)
-                    .alert(tr("تعديل الاسم", "Edit name"), isPresented: renameBinding) {
-                        TextField(tr("الاسم", "Name"), text: $renameText)
-                        Button(tr("حفظ", "Save")) {
-                            if let contact = renaming { model.rename(contact, to: renameText) }
-                            renaming = nil
-                        }
-                        Button(tr("إلغاء", "Cancel"), role: .cancel) { renaming = nil }
-                    }
                 }
-                .padding(.bottom, 120)
+                .clearRow()
+                if tab == .contacts { contactsList } else { recentsList }
+                Color.clear.frame(height: 110).clearRow() // مساحة للشريط السفلي العائم
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .environment(\.defaultMinListRowHeight, 1)
+            .alert(tr("تعديل الاسم", "Edit name"), isPresented: renameBinding) {
+                TextField(tr("الاسم", "Name"), text: $renameText)
+                Button(tr("حفظ", "Save")) {
+                    if let contact = renaming { model.rename(contact, to: renameText) }
+                    renaming = nil
+                }
+                Button(tr("إلغاء", "Cancel"), role: .cancel) { renaming = nil }
             }
             bottomBar.padding(.bottom, 10)
         }
@@ -124,6 +127,7 @@ struct HomeView: View {
             .padding(22)
             .frame(maxWidth: .infinity)
             .glass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .clearRow(horizontal: 14)
         } else {
             ForEach(model.contacts) { contact in
                 Button { model.call(contact) } label: {
@@ -135,23 +139,39 @@ struct HomeView: View {
                             .glass(Circle())
                     }
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel(tr("اتصال بـ \(contact.name)", "Call \(contact.name)"))
+                .clearRow(horizontal: 14)
+                // سحب جهة الاتصال (لليسار في العربية) يُظهر الخيارين، مثل تطبيق جهات الاتصال في الآيفون
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    Button(role: .destructive) { delete(contact) } label: {
+                        Label(tr("حذف", "Delete"), systemImage: "trash")
+                    }
+                    Button { startRenaming(contact) } label: {
+                        Label(tr("تعديل", "Edit"), systemImage: "pencil")
+                    }
+                    .tint(Brand.mint)
+                }
+                // والضغط المطوّل يعرض الخيارين نفسيهما
                 .contextMenu {
-                    // ضغط مطوّل على جهة الاتصال: تعديل الاسم أو الحذف
-                    Button {
-                        renameText = contact.name
-                        renaming = contact
-                    } label: {
+                    Button { startRenaming(contact) } label: {
                         Label(tr("تعديل الاسم", "Edit name"), systemImage: "pencil")
                     }
-                    Button(role: .destructive) {
-                        model.contacts.removeAll { $0.id == contact.id }
-                    } label: {
+                    Button(role: .destructive) { delete(contact) } label: {
                         Label(tr("حذف", "Delete"), systemImage: "trash")
                     }
                 }
             }
         }
+    }
+
+    private func startRenaming(_ contact: Contact) {
+        renameText = contact.name
+        renaming = contact
+    }
+
+    private func delete(_ contact: Contact) {
+        model.contacts.removeAll { $0.id == contact.id }
     }
 
     @ViewBuilder
@@ -163,6 +183,7 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity)
                 .padding(26)
                 .glass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                .clearRow(horizontal: 14)
         } else {
             ForEach(model.calls) { record in
                 Button { model.call(record) } label: {
@@ -176,6 +197,8 @@ struct HomeView: View {
                         }
                     }
                 }
+                .buttonStyle(.plain)
+                .clearRow(horizontal: 14)
             }
         }
     }
@@ -279,6 +302,15 @@ struct HomeView: View {
 
     private var noticeBinding: Binding<Bool> {
         Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })
+    }
+}
+
+private extension View {
+    /// صف قائمة شفاف بلا فواصل، ليظهر تصميمنا فوق خلفية التطبيق
+    func clearRow(horizontal: CGFloat = 0) -> some View {
+        listRowInsets(EdgeInsets(top: 0, leading: horizontal, bottom: 0, trailing: horizontal))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
     }
 }
 
