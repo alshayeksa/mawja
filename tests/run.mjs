@@ -49,10 +49,11 @@ function stopDev(proc) {
 }
 
 // ---------- عميل WebSocket بسيط ----------
-function client(room, role, origin = BASE) {
+function client(room, role, origin = BASE, country = null) {
   // origin = null يحاكي التطبيق الأصلي الذي لا يرسل ترويسة Origin
   const path = role ? `/room/${room}?role=${role}` : `/user/${room}`; // role = null ← قناة مستخدم
-  const ws = new WebSocket(WS_BASE + path, origin ? { headers: { Origin: origin } } : undefined);
+  const headers = { ...(origin ? { Origin: origin } : {}), ...(country ? { "X-Test-Country": country } : {}) };
+  const ws = new WebSocket(WS_BASE + path, Object.keys(headers).length ? { headers } : undefined);
   const inbox = [];
   const waiters = [];
   ws.addEventListener("message", (e) => {
@@ -385,6 +386,53 @@ async function accessTests() {
         apns.close();
       }
     });
+    await test("الإحصاءات: أعداد يومية حسب الدولة بلا تكرار، وحجب الدول الصغيرة", async () => {
+      // دولتان وهميتان خاصتان بهذا الاختبار حتى لا تتأثر الأرقام ببقية الاختبارات
+      const reg = async (id, k, country) => { const c = client(id, null, null, country); await new Promise((r) => c.ws.addEventListener("open", r)); c.send({ type: "register", key: k }); await c.next("registered"); return c; };
+      const key = () => roomId() + roomId();
+      const table = async () => {
+        const html = await (await get(token())).text();
+        const row = (code) => { const m = html.match(new RegExp(`<tr data-country="${code}">(.*?)</tr>`)); if (!m) return null;
+          return Object.fromEntries([...m[1].matchAll(/data-m="(\w+)">(\d+)</g)].map((x) => [x[1], Number(x[2])])); };
+        return { html, qa: row("QA"), kw: row("KW"), other: row("OTHER") };
+      };
+      const before = (await table()).other || { active: 0, new: 0, attempts: 0, accepted: 0 };
+      // خمسة أجهزة من QA (تحقق العتبة)، وجهاز واحد من KW (يبقى تحت «أخرى»)
+      const qa = [];
+      for (let i = 0; i < 5; i++) qa.push({ id: roomId(), key: key() });
+      const sockets = [];
+      for (const d of qa) sockets.push(await reg(d.id, d.key, "QA"));
+      const kwId = roomId(), kwKey = key();
+      const kw = await reg(kwId, kwKey, "KW");
+      // إعادة اتصال نفس الجهاز، ومن دولة أخرى: لا يُعدّ مرة ثانية ولا ينتقل لدولة أخرى
+      sockets[0].close(); await sockets[0].closed; await sleep(200);
+      sockets[0] = await reg(qa[0].id, qa[0].key, "KW");
+      // خالد (أول جهاز QA) يتصل بجهاز KW ثلاث مرات، ويُقبل اتصالان
+      const caller = await reg(qa[1].id, qa[1].key, "QA"); await sockets[1].next("replaced");
+      for (let i = 0; i < 3; i++) {
+        caller.send({ type: "invite", to: kwId, name: "خالد" });
+        const inv = await kw.next("invite"); const sent = await caller.next("invite-sent");
+        if (i < 2) {
+          const host = client(sent.room, "host", null, "QA"); await host.next("joined");
+          const guest = client(inv.room, "guest", null, "KW"); await guest.next("joined");
+          guest.send({ type: "accept" }); await host.next("accept");
+          guest.send({ type: "accept" }); await sleep(100); // قبول مكرر لنفس المكالمة لا يُعدّ
+          host.close(); guest.close();
+        } else {
+          caller.send({ type: "cancel", to: kwId, room: sent.room });
+        }
+      }
+      await sleep(600);
+      const t = await table();
+      assert(t.qa, "QA row should be shown (5 active devices)");
+      assert(t.qa.active === 5 && t.qa.new === 5, "QA devices: " + JSON.stringify(t.qa));
+      assert(t.qa.attempts === 3 && t.qa.accepted === 2, "calls are attributed to the caller's country: " + JSON.stringify(t.qa));
+      assert(t.kw === null, "KW has one device and must not be listed by name");
+      assert(t.other && t.other.active - before.active === 1 && t.other.new - before.new === 1, "KW should be folded into the other-countries row: " + JSON.stringify([before, t.other]));
+      assert(t.html.includes("بتوقيت الرياض") && !t.html.includes(qa[0].id), "dashboard must show the time zone and no identifiers");
+      assert((await get()).status === 403, "stats need Access");
+      for (const c of [...sockets, kw, caller]) c.close();
+    });
   } finally {
     certs.close();
   }
@@ -400,7 +448,8 @@ try {
   const apnsKey = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "der" }).toString("base64");
   dev = await startDev(["--var", `ACCESS_TEAM_DOMAIN:${ACCESS.team}`, "--var", `ACCESS_AUD:${ACCESS.aud}`,
     "--var", `ACCESS_CERTS_URL:http://127.0.0.1:${ACCESS.certsPort}/certs`,
-    "--var", `APNS_KEY:${apnsKey}`, "--var", `APNS_URL:http://127.0.0.1:${ACCESS.apnsPort}`]);
+    "--var", `APNS_KEY:${apnsKey}`, "--var", `APNS_URL:http://127.0.0.1:${ACCESS.apnsPort}`,
+    "--var", "STATS_TEST_HEADER:X-Test-Country"]); // الاختبارات تحدد الدولة بترويسة
   console.log("wrangler dev ready on", BASE);
   await signalingTests();
   await accessTests();

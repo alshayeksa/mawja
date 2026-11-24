@@ -50,6 +50,11 @@ ${extraHead}<style>
   .switch input { width: 1.4rem; height: 1.4rem; accent-color: #13684f; }
   button.btn { display: block; width: 100%; margin: 1.4rem 0 .6rem; padding: .95rem; border: 0; border-radius: 16px; background: #13684f; color: #fff; font: inherit; font-weight: 600; }
   button.btn.danger { background: #b3261e; color: #fff; }
+  .stats { overflow-x: auto; margin: .4rem 0 1rem; }
+  .stats table { width: 100%; border-collapse: collapse; font-size: .85rem; direction: rtl; }
+  .stats th, .stats td { padding: .45rem .4rem; border-bottom: 1px solid #c9d6d133; text-align: center; white-space: nowrap; }
+  .stats tr > th:first-child { text-align: right; }
+  .stats-title { font-size: 1rem; margin: 1.2rem 0 0; text-align: right; }
   .state { margin-top: 1.2rem; padding: .8rem 1rem; border-radius: 14px; background: #e6efeb; color: #12261f; }
   .state.on { background: #fde8e8; color: #8a1c1c; }
   .msg { font-weight: 600; margin-top: 1rem; }
@@ -90,7 +95,7 @@ function landingPage(id, name) {
 }
 
 // صفحة التحكم بالتحديث الإلزامي. نموذج HTML عادي بلا JavaScript، محمي بـ Cloudflare Access.
-function forceUpdatePage(state, message, ok, accessUser) {
+function forceUpdatePage(state, message, ok, accessUser, stats) {
   const status = state.enabled
     ? `<div class="state on">التحديث الإلزامي <b>مفعّل</b>: كل تطبيق رقم بنائه أقل من <b>${state.build}</b> تظهر له شاشة التحديث.</div>`
     : `<div class="state">التحديث الإلزامي <b>متوقف</b>: لا أحد محجوب.</div>`;
@@ -117,6 +122,7 @@ function forceUpdatePage(state, message, ok, accessUser) {
     <input id="build" name="build" type="number" inputmode="numeric" min="1" max="100000" value="${state.build || ""}" required>
     <button class="btn" type="submit">حفظ</button>
   </form>
+  ${stats || ""}
   <p>دخلت عبر Cloudflare Access باسم <b dir="ltr">${escapeHtml(accessUser)}</b>.</p>
   <p>فعّله فقط بعد أن يكون هذا الإصدار متاحًا للتحميل، وإلا يُحجب المستخدمون بلا تحديث.</p>`);
 }
@@ -184,6 +190,62 @@ async function writeSettings(env, value) {
   settingsCache = { at: Date.now(), value };
 }
 const paused = () => new Response("Service paused", { status: 503 });
+
+// ---------- إحصاءات الاستخدام المجمّعة ----------
+// أعداد يومية حسب الدولة لكل المستخدمين. لا نقرأ عنوان IP: نأخذ رمز الدولة الذي توفّره Cloudflare للطلب.
+// رمز الدولة يبقى مع الاتصال المفتوح أو غرفة المكالمة فقط، ولا يُخزَّن مع المعرّف.
+const STAT_METRICS = ["active", "new", "attempts", "accepted"];
+const SMALL_CELL = 5; // لا تُعرض دولة فيها أقل من خمسة أجهزة نشطة ذلك اليوم
+
+function countryOf(request, env) {
+  const test = env.STATS_TEST_HEADER ? request.headers.get(env.STATS_TEST_HEADER) : null; // للاختبارات المحلية فقط
+  const code = test || request.cf?.country || "";
+  return /^[A-Z]{2}$/.test(code) && code !== "XX" ? code : "ZZ"; // ZZ = غير محدد
+}
+
+// اليوم بتوقيت الرياض (UTC+3)
+const riyadhDay = (time = Date.now()) => new Date(time + 3 * 3600000).toISOString().slice(0, 10);
+
+function withCountry(request, country) {
+  const forwarded = new Request(request);
+  forwarded.headers.set("X-Mawja-Country", country);
+  return forwarded;
+}
+
+// عطل الإحصاءات لا يعطّل أي مكالمة: لا ننتظر النتيجة ونتجاهل الخطأ
+function bumpStat(env, ctx, event) {
+  try {
+    ctx.waitUntil(env.STATS.get(env.STATS.idFromName("global"))
+      .fetch("https://stats/event", { method: "POST", body: JSON.stringify(event) }).catch(() => {}));
+  } catch {}
+}
+
+async function readStats(env, day) {
+  try {
+    const query = /^\d{4}-\d{2}-\d{2}$/.test(day || "") ? `?day=${day}` : "";
+    return await (await env.STATS.get(env.STATS.idFromName("global")).fetch("https://stats/summary" + query)).json();
+  } catch {
+    return null;
+  }
+}
+
+function statsHtml(stats) {
+  if (!stats) return `<div class="tagline" style="margin-top:2.2rem">الإحصاءات</div><p>تعذّر قراءة الإحصاءات الآن.</p>`;
+  const rate = (r) => (r.attempts > 0 ? Math.round((r.accepted / r.attempts) * 100) + "%" : "—");
+  const cells = (r) => `<td data-m="active">${r.active}</td><td data-m="new">${r.new}</td><td data-m="attempts">${r.attempts}</td><td data-m="accepted">${r.accepted}</td><td>${rate(r)}</td>`;
+  const head = `<tr><th></th><th>أجهزة نشطة</th><th>أجهزة جديدة</th><th>محاولات اتصال</th><th>مكالمات مقبولة</th><th>نسبة القبول</th></tr>`;
+  const countries = stats.countries.length
+    ? stats.countries.map((r) => `<tr data-country="${r.country}"><th>${r.country === "OTHER" ? "دول أخرى" : r.country === "ZZ" ? "غير محدد" : r.country}</th>${cells(r)}</tr>`).join("")
+    : `<tr><td colspan="6">لا توجد بيانات لهذا اليوم.</td></tr>`;
+  const days = stats.days.map((r) => `<tr data-day="${r.day}"><th><a href="/forceupdate?day=${r.day}">${r.day}</a></th>${cells(r)}</tr>`).join("");
+  return `<div class="tagline" style="margin-top:2.2rem">الإحصاءات</div>
+  <p>الأيام بتوقيت الرياض. «دول أخرى» تجمع كل دولة فيها أقل من ${SMALL_CELL} أجهزة نشطة ذلك اليوم.</p>
+  <h2 class="stats-title">حسب الدولة · ${stats.day}</h2>
+  <div class="stats"><table id="by-country">${head}${countries}</table></div>
+  <h2 class="stats-title">آخر 14 يومًا · كل الدول</h2>
+  <div class="stats"><table id="by-day">${head}${days}</table></div>
+  <p>الجهاز النشط: معرّف اتصل تطبيقه بالخادم ذلك اليوم. المكالمة المقبولة: قبِلها الطرف الآخر، ولا تعني بالضرورة نجاح الصوت. المحاولة والقبول يُنسبان إلى دولة المتصل.</p>`;
+}
 
 // ---------- إشعارات VoIP عبر Apple (APNs) ----------
 // الخادم يرسل إشعارًا يوقظ تطبيق المدعو ليعرض المكالمة بشاشة النظام. الصوت نفسه يبقى مباشرًا بين الجهازين.
@@ -253,26 +315,28 @@ export default {
       if (accessUser === null) {
         return adminHtml(page(`<div class="tagline">صفحة محمية</div><p>هذه الصفحة محمية بـ Cloudflare Access. سجّل الدخول بحساب مصرّح له.</p>`), 403);
       }
+      // (الإحصاءات تُقرأ بعد التحقق من الدخول فقط)
       settingsCache = { at: 0, value: null }; // صفحة التحكم تقرأ الحالة الفعلية دائمًا
       const current = await readSettings(env);
-      if (request.method === "GET") return adminHtml(forceUpdatePage(current, "", true, accessUser));
+      const stats = statsHtml(await readStats(env, url.searchParams.get("day")));
+      if (request.method === "GET") return adminHtml(forceUpdatePage(current, "", true, accessUser, stats));
       // الحفظ يجب أن يأتي من الصفحة نفسها (حماية من نموذج في موقع آخر يستغل دخولك)
       if (request.headers.get("Origin") !== url.origin) {
-        return adminHtml(forceUpdatePage(current, "رُفض الحفظ: الطلب لم يأتِ من هذه الصفحة. حدّث الصفحة وحاول مرة ثانية.", false, accessUser), 403);
+        return adminHtml(forceUpdatePage(current, "رُفض الحفظ: الطلب لم يأتِ من هذه الصفحة. حدّث الصفحة وحاول مرة ثانية.", false, accessUser, stats), 403);
       }
       const form = await request.formData();
       if (form.get("section") === "service") {
         const next = { ...current, serviceOn: form.get("serviceOn") === "1" };
         await writeSettings(env, next);
-        return adminHtml(forceUpdatePage(next, next.serviceOn ? "الخدمة تعمل الآن." : "أُوقفت الخدمة. المستخدمون يرون شاشة التوقف.", true, accessUser));
+        return adminHtml(forceUpdatePage(next, next.serviceOn ? "الخدمة تعمل الآن." : "أُوقفت الخدمة. المستخدمون يرون شاشة التوقف.", true, accessUser, stats));
       }
       const build = Number(form.get("build"));
       if (!Number.isInteger(build) || build < 1 || build > 100000) {
-        return adminHtml(forceUpdatePage(current, "رقم الإصدار غير صالح.", false, accessUser), 400);
+        return adminHtml(forceUpdatePage(current, "رقم الإصدار غير صالح.", false, accessUser, stats), 400);
       }
       const next = { ...current, enabled: form.get("enabled") === "1", build };
       await writeSettings(env, next);
-      return adminHtml(forceUpdatePage(next, "تم الحفظ، والتغيير يسري الآن.", true, accessUser));
+      return adminHtml(forceUpdatePage(next, "تم الحفظ، والتغيير يسري الآن.", true, accessUser, stats));
     }
 
     // التحديث الإلزامي: التطبيق يسأل عن أقل رقم بناء مسموح. من يفتح العنوان في المتصفح يرى صفحة التحديث.
@@ -297,7 +361,7 @@ export default {
       if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("WebSocket required", { status: 426 });
       if (!originAllowed(request, url)) return new Response("Forbidden", { status: 403 });
       if (!(await readSettings(env)).serviceOn) return paused();
-      return env.USER.get(env.USER.idFromName(user[1])).fetch(request);
+      return env.USER.get(env.USER.idFromName(user[1])).fetch(withCountry(request, countryOf(request, env)));
     }
     // تقارير التشخيص: POST من الصفحة نفسها، وقراءتها بمفتاح سري (REPORT_KEY)
     if (url.pathname === "/report" && request.method === "POST") {
@@ -322,9 +386,81 @@ export default {
     const role = url.searchParams.get("role");
     if (role !== "host" && role !== "guest") return new Response("Bad role", { status: 400 });
     if (!(await readSettings(env)).serviceOn) return paused();
-    return env.ROOM.get(env.ROOM.idFromName(match[1])).fetch(request);
+    return env.ROOM.get(env.ROOM.idFromName(match[1])).fetch(withCountry(request, countryOf(request, env)));
   },
 };
+
+// عدّادات يومية مجمّعة حسب الدولة. لا تخزّن معرّفات ولا عناوين.
+// لمنع عدّ الجهاز مرتين في اليوم: بصمة للمعرّف بمفتاح سري يتغير كل يوم، تُحذف مع انتهاء اليوم.
+export class Stats extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    const sql = ctx.storage.sql;
+    sql.exec("CREATE TABLE IF NOT EXISTS counts (day TEXT, country TEXT, metric TEXT, n INTEGER NOT NULL, PRIMARY KEY (day, country, metric))");
+    sql.exec("CREATE TABLE IF NOT EXISTS seen (day TEXT, h TEXT, PRIMARY KEY (day, h))");
+    sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)");
+  }
+
+  async daySecret(day) {
+    const sql = this.ctx.storage.sql;
+    const row = sql.exec("SELECT v FROM meta WHERE k = ?", "secret:" + day).toArray()[0];
+    if (row) return row.v;
+    // يوم جديد: نحذف بصمات ومفاتيح الأيام السابقة
+    sql.exec("DELETE FROM seen WHERE day <> ?", day);
+    sql.exec("DELETE FROM meta WHERE k LIKE 'secret:%'");
+    const secret = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    sql.exec("INSERT INTO meta (k, v) VALUES (?, ?)", "secret:" + day, secret);
+    return secret;
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const sql = this.ctx.storage.sql;
+    if (url.pathname === "/event") {
+      const event = await request.json();
+      if (!STAT_METRICS.includes(event.metric)) return new Response(null, { status: 400 });
+      const country = /^[A-Z]{2}$/.test(event.country || "") ? event.country : "ZZ";
+      const today = riyadhDay();
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(event.day || "") ? event.day : today;
+      if (event.metric === "active") {
+        if (typeof event.uid !== "string") return new Response(null, { status: 400 });
+        const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(await this.daySecret(today)), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+        const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(event.uid));
+        const h = [...new Uint8Array(mac)].slice(0, 16).map((b) => b.toString(16).padStart(2, "0")).join("");
+        if (sql.exec("SELECT 1 FROM seen WHERE day = ? AND h = ?", today, h).toArray().length) return new Response(null, { status: 204 });
+        sql.exec("INSERT INTO seen (day, h) VALUES (?, ?)", today, h); // أول نشاط اليوم: يُنسب لدولته ولا يُعدّ ثانية
+      }
+      sql.exec("INSERT INTO counts (day, country, metric, n) VALUES (?, ?, ?, 1) ON CONFLICT (day, country, metric) DO UPDATE SET n = n + 1",
+        event.metric === "active" ? today : day, country, event.metric);
+      return new Response(null, { status: 204 });
+    }
+
+    const empty = () => ({ active: 0, new: 0, attempts: 0, accepted: 0 });
+    const today = riyadhDay();
+    const day = url.searchParams.get("day") || today;
+    // آخر 14 يومًا لكل الدول
+    const days = [];
+    for (let i = 0; i < 14; i++) days.push({ day: riyadhDay(Date.now() - i * 86400000), ...empty() });
+    const index = Object.fromEntries(days.map((d) => [d.day, d]));
+    for (const row of sql.exec("SELECT day, metric, SUM(n) AS n FROM counts WHERE day >= ? GROUP BY day, metric", days[days.length - 1].day)) {
+      if (index[row.day]) index[row.day][row.metric] = row.n;
+    }
+    // اليوم المطلوب حسب الدولة، مع جمع الدول الصغيرة تحت «أخرى»
+    const byCountry = {};
+    for (const row of sql.exec("SELECT country, metric, n FROM counts WHERE day = ?", day)) {
+      (byCountry[row.country] ||= { country: row.country, ...empty() })[row.metric] = row.n;
+    }
+    const shown = [], other = { country: "OTHER", ...empty() };
+    let hidden = 0;
+    for (const row of Object.values(byCountry)) {
+      if (row.active >= SMALL_CELL) shown.push(row);
+      else { hidden++; for (const m of STAT_METRICS) other[m] += row[m]; }
+    }
+    shown.sort((a, b) => b.active - a.active);
+    if (hidden) shown.push(other);
+    return Response.json({ day, days, countries: shown });
+  }
+}
 
 // إعدادات عامة يغيّرها صاحب التطبيق من صفحة /forceupdate
 export class Settings extends DurableObject {
@@ -379,7 +515,7 @@ export class User extends DurableObject {
     const id = USER_PATH.exec(url.pathname)[1];
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ id, authed: false });
+    server.serializeAttachment({ id, authed: false, country: request.headers.get("X-Mawja-Country") || "ZZ" });
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -410,6 +546,8 @@ export class User extends DurableObject {
       }
       ws.serializeAttachment({ ...att, authed: true });
       reply({ type: "registered", id: att.id, created: stored === undefined, protocol: PROTOCOL });
+      bumpStat(this.env, this.ctx, { metric: "active", country: att.country, uid: att.id });
+      if (stored === undefined) bumpStat(this.env, this.ctx, { metric: "new", country: att.country });
       const cancelled = await this.ctx.storage.get("lastCancelled");
       if (cancelled) {
         await this.ctx.storage.delete("lastCancelled");
@@ -456,7 +594,10 @@ export class User extends DurableObject {
       const room = randomId();
       const res = await this.deliver(to, { type: "invite", from: att.id, name, room });
       // push: نتيجة محاولة الإشعار إن فشلت ("gone" أو "failed")، للتشخيص
-      if (res.delivered) return reply({ type: "invite-sent", to, room, via: res.via || "socket", push: res.push });
+      if (res.delivered) {
+        bumpStat(this.env, this.ctx, { metric: "attempts", country: att.country }); // كل مكالمة جديدة قبلها الخادم
+        return reply({ type: "invite-sent", to, room, via: res.via || "socket", push: res.push });
+      }
       return reply({ type: "invite-failed", to, reason: res.claimed ? "offline" : "not-found" });
     }
     // رفض من المدعو أو إلغاء من المتصل: يُمرَّر للطرف الآخر إن كان متصلًا
@@ -525,7 +666,7 @@ export class Room extends DurableObject {
 
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server); // Hibernation API: لا رسوم مدة أثناء الخمول
-    server.serializeAttachment({ role });
+    server.serializeAttachment({ role, country: request.headers.get("X-Mawja-Country") || "ZZ", day: riyadhDay() });
     server.send(JSON.stringify({ type: "joined", role, protocol: PROTOCOL }));
     if (role === "guest") this.broadcast(server, { type: "peer-joined" });
     return new Response(null, { status: 101, webSocket: client });
@@ -545,6 +686,14 @@ export class Room extends DurableObject {
     let msg;
     try { msg = JSON.parse(raw); } catch { return sender.close(1008, "Invalid"); }
     if (!RELAYED.has(msg?.type)) return;
+    if (msg.type === "accept" && this.roleOf(sender) === "guest") {
+      const host = this.peers().find((ws) => this.roleOf(ws) === "host");
+      const info = host?.deserializeAttachment();
+      if (host && info && !info.accepted) {
+        host.serializeAttachment({ ...info, accepted: true });
+        bumpStat(this.env, this.ctx, { metric: "accepted", country: info.country, day: info.day });
+      }
+    }
     this.broadcast(sender, raw);
   }
 

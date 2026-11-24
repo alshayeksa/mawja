@@ -102,7 +102,7 @@ const privacy = {
         "لا حساب ولا تسجيل: لا نطلب رقم جوال ولا بريدًا ولا كلمة سر.",
         "لا نقرأ جهات الاتصال في جوالك ولا موقعك ولا صورك.",
         "لا نسجّل المكالمات ولا نحتفظ بمحتواها. الصوت لا يمر بخادمنا.",
-        "لا إعلانات، ولا أدوات تحليل أو تتبّع، ولا نبيع أي بيانات.",
+        "لا إعلانات، ولا تتبّع إعلاني، ولا أدوات تحليل من أطراف أخرى، ولا نبيع أي بيانات. نحتفظ بإحصاءات استخدام مجمّعة نشرحها أدناه.",
       ]],
       ["ما يبقى في جوالك فقط", [
         "جهات الاتصال التي تضيفها داخل التطبيق وأسماؤها، وسجل مكالماتك، واللغة المختارة.",
@@ -115,6 +115,13 @@ const privacy = {
         "رسائل إعداد المكالمة بين الجهازين تمر عبر الخادم ولا تُخزَّن.",
         "رمز إشعارات المكالمات لجهازك، ليصلك الاتصال والتطبيق مغلق. عند ورود اتصال نرسل إشعارًا عبر خدمة Apple للإشعارات يحمل معرّف المتصل واسمه. نحتفظ بآخر رمز فقط، ويُستبدل أو يُحذف عند تغيّره.",
         "يسأل التطبيق الخادم عند فتحه عن حالة الخدمة وأحدث إصدار مطلوب.",
+      ]],
+      ["إحصاءات الاستخدام", [
+        "نعدّ يوميًا لكل دولة: الأجهزة التي اتصل تطبيقها بالخادم، والأجهزة الجديدة، ومحاولات الاتصال، والمكالمات التي قبلها الطرف الآخر. هذا العدّ تلقائي لكل المستخدمين، وغرضه معرفة حجم الاستخدام وتوزيعه.",
+        "نعرف الدولة من رمز دولة توفّره Cloudflare مع كل اتصال، وهي تستنتجه من عنوان IP. نظام الإحصاءات عندنا لا يقرأ عنوان IP ولا يخزّنه. الدولة تقريبية وقد لا تطابق مكانك الفعلي، مثلًا عند استخدام VPN أو التجوال.",
+        "رمز الدولة يبقى مع اتصال تطبيقك المفتوح بالخادم ومع غرفة المكالمة ما داما نشطين، ثم يزول. لا نخزّنه مع معرّفك.",
+        "حتى لا يُعدّ جهازك مرتين في اليوم نحتفظ ببصمة مشفّرة لمعرّفك بمفتاح يتغير كل يوم، وتُحذف مع بداية اليوم التالي.",
+        "ما يبقى بعد ذلك أعداد مجمّعة فقط، بلا معرّفات ولا عناوين. لا نعرض دولة فيها أقل من خمسة أجهزة في اليوم إلا مجمّعة مع غيرها.",
       ]],
       ["المكالمات والاتصال المباشر", [
         "الصوت ينتقل مباشرة بين الجهازين ومشفّرًا بينهما (DTLS-SRTP)، ولا يمر بخادمنا.",
@@ -136,6 +143,7 @@ const privacy = {
         "المعرّف وبصمة المفتاح ورمز الإشعارات تبقى في الخادم إلى أن تحذفها.",
         "من داخل التطبيق: «عن التطبيق» ثم «حذف بياناتي». يحذف هذا من الخادم معرّفك وبصمة المفتاح ورمز الإشعارات، ويحذف من جوالك المعرّف والمفتاح واسم العرض وجهات الاتصال وسجل المكالمات، ثم يبدأ التطبيق بمعرّف جديد. التطبيق يثبت ملكيتك للمعرّف بالمفتاح المحفوظ في جوالك.",
         "حذف التطبيق من الجوال يحذف جهات الاتصال وسجل المكالمات واسم العرض. أما المعرّف والمفتاح فمحفوظان في سلسلة المفاتيح، وقد يُبقيهما النظام بعد حذف التطبيق فيُستخدمان من جديد عند إعادة التثبيت. لحذفهما نهائيًا استخدم «حذف بياناتي» قبل حذف التطبيق.",
+        "الأعداد المجمّعة السابقة تبقى بعد حذف بياناتك، لأنها لا ترتبط بك.",
         "إذا لم يعد التطبيق عندك، تواصل معنا. رابط الدعوة وحده لا يثبت أن المعرّف لك، فسنطلب تأكيدًا إضافيًا قبل الحذف.",
       ]],
       ["الأطفال", [
@@ -156,7 +164,7 @@ const privacy = {
         "No account and no sign-up: we do not ask for a phone number, an email address, or a password.",
         "We do not read your phone's contacts, your location, or your photos.",
         "We do not record calls or keep their content. Audio does not pass through our server.",
-        "No ads, no analytics or tracking tools, and we do not sell any data.",
+        "No ads, no advertising tracking, no third-party analytics tools, and we do not sell any data. We keep aggregated usage statistics, described below.",
       ]],
       ["What stays on your phone only", [
         "The contacts you add inside the app and their names, your call history, and your chosen language.",
@@ -169,6 +177,13 @@ const privacy = {
         "Call setup messages between the two devices pass through the server and are not stored.",
         "Your device's call notification token, so calls can reach you when the app is closed. When someone calls you, we send a notification through Apple's push service containing the caller's identifier and name. We keep only the latest token, and it is replaced or deleted when it changes.",
         "When the app opens, it asks the server for the service status and the minimum required version.",
+      ]],
+      ["Usage statistics", [
+        "Each day, per country, we count: devices whose app connected to the server, new devices, call attempts, and calls the other person accepted. This counting is automatic for all users, and its purpose is to understand how much the app is used and where.",
+        "We learn the country from a country code that Cloudflare provides with each connection, which it derives from the IP address. Our statistics system does not read or store IP addresses. The country is approximate and may not match where you actually are, for example when you use a VPN or are roaming.",
+        "The country code stays with your app's open connection to the server and with the call room while they are active, then it is gone. We do not store it with your identifier.",
+        "So that your device is not counted twice in a day, we keep a hash of your identifier made with a key that changes every day. It is deleted at the start of the next day.",
+        "What remains afterwards is aggregated counts only, with no identifiers and no addresses. We do not show a country with fewer than five devices in a day except combined with others.",
       ]],
       ["Calls and direct connection", [
         "Audio travels directly between the two devices, encrypted between them (DTLS-SRTP). It does not pass through our server.",
@@ -190,6 +205,7 @@ const privacy = {
         "The identifier, key hash, and notification token remain on the server until you delete them.",
         "Inside the app: “About”, then “Delete my data”. This deletes your identifier, key hash, and notification token from the server, and deletes the identifier, key, display name, contacts, and call history from your phone. The app then starts with a new identifier. The app proves you own the identifier with the key stored on your phone.",
         "Deleting the app from your phone deletes your contacts, call history, and display name. The identifier and key are stored in the Keychain, and the system may keep them after the app is deleted, so they can be used again if you reinstall. To delete them permanently, use “Delete my data” before deleting the app.",
+        "Past aggregated counts remain after you delete your data, because they are not linked to you.",
         "If you no longer have the app, contact us. An invite link alone does not prove the identifier is yours, so we will ask for additional confirmation before deleting.",
       ]],
       ["Children", [
