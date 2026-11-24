@@ -388,13 +388,16 @@ async function accessTests() {
     });
     await test("الإحصاءات: أعداد يومية حسب الدولة بلا تكرار، وحجب الدول الصغيرة", async () => {
       // دولتان وهميتان خاصتان بهذا الاختبار حتى لا تتأثر الأرقام ببقية الاختبارات
+      // دولة صغيرة برمز عشوائي من الرموز غير المخصصة لدول، حتى لا تتراكم أجهزتها بين مرات التشغيل
+      const letters = "ABCDEFGHIJKLMNOPQRSTUVWYZ";
+      const SMALL = "X" + letters[Math.floor(Math.random() * letters.length)];
       const reg = async (id, k, country) => { const c = client(id, null, null, country); await new Promise((r) => c.ws.addEventListener("open", r)); c.send({ type: "register", key: k }); await c.next("registered"); return c; };
       const key = () => roomId() + roomId();
       const table = async () => {
         const html = await (await get(token())).text();
         const row = (code) => { const m = html.match(new RegExp(`<tr data-country="${code}">(.*?)</tr>`)); if (!m) return null;
           return Object.fromEntries([...m[1].matchAll(/data-m="(\w+)">(\d+)</g)].map((x) => [x[1], Number(x[2])])); };
-        return { html, qa: row("QA"), kw: row("KW"), other: row("OTHER") };
+        return { html, qa: row("QA"), kw: row(SMALL), other: row("OTHER") };
       };
       // البيانات المحلية تبقى بين مرات التشغيل، فنقارن الزيادة لا الرقم المطلق
       const zero = { active: 0, new: 0, attempts: 0, accepted: 0 };
@@ -407,10 +410,10 @@ async function accessTests() {
       const sockets = [];
       for (const d of qa) sockets.push(await reg(d.id, d.key, "QA"));
       const kwId = roomId(), kwKey = key();
-      const kw = await reg(kwId, kwKey, "KW");
+      const kw = await reg(kwId, kwKey, SMALL);
       // إعادة اتصال نفس الجهاز، ومن دولة أخرى: لا يُعدّ مرة ثانية ولا ينتقل لدولة أخرى
       sockets[0].close(); await sockets[0].closed; await sleep(200);
-      sockets[0] = await reg(qa[0].id, qa[0].key, "KW");
+      sockets[0] = await reg(qa[0].id, qa[0].key, SMALL);
       // خالد (أول جهاز QA) يتصل بجهاز KW ثلاث مرات، ويُقبل اتصالان
       const caller = await reg(qa[1].id, qa[1].key, "QA"); await sockets[1].next("replaced");
       for (let i = 0; i < 3; i++) {
@@ -418,7 +421,7 @@ async function accessTests() {
         const inv = await kw.next("invite"); const sent = await caller.next("invite-sent");
         if (i < 2) {
           const host = client(sent.room, "host", null, "QA"); await host.next("joined");
-          const guest = client(inv.room, "guest", null, "KW"); await guest.next("joined");
+          const guest = client(inv.room, "guest", null, SMALL); await guest.next("joined");
           guest.send({ type: "accept" }); await host.next("accept");
           guest.send({ type: "accept" }); await sleep(100); // قبول مكرر لنفس المكالمة لا يُعدّ
           host.close(); guest.close();
@@ -432,8 +435,8 @@ async function accessTests() {
       const qaDelta = delta(t.qa, qaBefore);
       assert(qaDelta.active === 5 && qaDelta.new === 5, "QA devices: " + JSON.stringify(qaDelta));
       assert(qaDelta.attempts === 3 && qaDelta.accepted === 2, "calls are attributed to the caller's country: " + JSON.stringify(qaDelta));
-      assert(t.kw === null, "KW has one device and must not be listed by name");
-      assert(t.other && t.other.active - before.active === 1 && t.other.new - before.new === 1, "KW should be folded into the other-countries row: " + JSON.stringify([before, t.other]));
+      assert(t.kw === null, SMALL + " has one device and must not be listed by name");
+      assert(t.other && t.other.active - before.active === 1 && t.other.new - before.new === 1, "the small country should be folded into the other-countries row: " + JSON.stringify([before, t.other]));
       assert(t.html.includes("بتوقيت الرياض") && !t.html.includes(qa[0].id), "dashboard must show the time zone and no identifiers");
       assert((await get()).status === 403, "stats need Access");
       for (const c of [...sockets, kw, caller]) c.close();
