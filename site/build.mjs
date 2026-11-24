@@ -121,7 +121,7 @@ const privacy = {
         "نعرف الدولة من رمز دولة توفّره Cloudflare مع كل اتصال، وهي تستنتجه من عنوان IP. نظام الإحصاءات عندنا لا يقرأ عنوان IP ولا يخزّنه. الدولة تقريبية وقد لا تطابق مكانك الفعلي، مثلًا عند استخدام VPN أو التجوال.",
         "رمز الدولة يبقى مع اتصال تطبيقك المفتوح بالخادم ومع غرفة المكالمة ما داما نشطين، ثم يزول. لا نخزّنه مع معرّفك.",
         "حتى لا يُعدّ جهازك مرتين في اليوم نحتفظ ببصمة مشفّرة لمعرّفك بمفتاح يتغير كل يوم، وتُحذف مع بداية اليوم التالي.",
-        "ما يبقى بعد ذلك أعداد مجمّعة فقط، بلا معرّفات ولا عناوين. لا نعرض دولة فيها أقل من خمسة أجهزة في اليوم إلا مجمّعة مع غيرها.",
+        "ما يبقى بعد ذلك أعداد مجمّعة لكل دولة فقط، بلا معرّفات ولا عناوين.",
       ]],
       ["المكالمات والاتصال المباشر", [
         "الصوت ينتقل مباشرة بين الجهازين ومشفّرًا بينهما (DTLS-SRTP)، ولا يمر بخادمنا.",
@@ -183,7 +183,7 @@ const privacy = {
         "We learn the country from a country code that Cloudflare provides with each connection, which it derives from the IP address. Our statistics system does not read or store IP addresses. The country is approximate and may not match where you actually are, for example when you use a VPN or are roaming.",
         "The country code stays with your app's open connection to the server and with the call room while they are active, then it is gone. We do not store it with your identifier.",
         "So that your device is not counted twice in a day, we keep a hash of your identifier made with a key that changes every day. It is deleted at the start of the next day.",
-        "What remains afterwards is aggregated counts only, with no identifiers and no addresses. We do not show a country with fewer than five devices in a day except combined with others.",
+        "What remains afterwards is aggregated counts per country only, with no identifiers and no addresses.",
       ]],
       ["Calls and direct connection", [
         "Audio travels directly between the two devices, encrypted between them (DTLS-SRTP). It does not pass through our server.",

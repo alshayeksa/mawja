@@ -196,7 +196,6 @@ const paused = () => new Response("Service paused", { status: 503 });
 // أعداد يومية حسب الدولة لكل المستخدمين. لا نقرأ عنوان IP: نأخذ رمز الدولة الذي توفّره Cloudflare للطلب.
 // رمز الدولة يبقى مع الاتصال المفتوح أو غرفة المكالمة فقط، ولا يُخزَّن مع المعرّف.
 const STAT_METRICS = ["active", "new", "attempts", "accepted"];
-const SMALL_CELL = 5; // لا تُعرض دولة فيها أقل من خمسة أجهزة نشطة ذلك اليوم
 
 function countryOf(request, env) {
   const test = env.STATS_TEST_HEADER ? request.headers.get(env.STATS_TEST_HEADER) : null; // للاختبارات المحلية فقط
@@ -317,7 +316,7 @@ async function statsPage(env, url) {
   </header>
   <nav class="chips">${RANGES.map(([v, label]) => `<a href="${link({ range: v })}" class="${v === range ? "on" : ""}">${label}</a>`).join("")}</nav>
   ${country ? `<p class="filter">الأرقام اليومية والبطاقات لـ <b>${escapeHtml(selected)}</b> فقط. <a href="${link({ country: "" })}">إلغاء الفلتر</a></p>` : ""}
-  ${country && !report.filterAvailable ? `<p class="filter">هذه الدولة لا تُعرض منفردة لأن أجهزتها أقل من ${SMALL_CELL} في اليوم. تظهر ضمن «دول أخرى».</p>` : ""}
+  ${country && !report.filterAvailable ? `<p class="filter">لا توجد بيانات لهذه الدولة في المدة المختارة.</p>` : ""}
   <section class="kpis">
     ${kpi("محاولات الاتصال", fmt(total.attempts))}
     ${kpi("مكالمات مقبولة", fmt(total.accepted), "نسبة القبول " + pct(total.accepted, total.attempts))}
@@ -350,7 +349,7 @@ async function statsPage(env, url) {
       ${[...report.days].reverse().map((d) => `<tr data-day="${d.day}"><th>${d.day}</th><td>${d.active}</td><td>${d.new}</td><td>${d.attempts}</td><td>${d.accepted}</td><td>${pct(d.accepted, d.attempts)}</td></tr>`).join("")}
     </table></div>
   </section>
-  <p class="note">الدولة من رمز توفّره Cloudflare مع الاتصال، وهي تقريبية (VPN والتجوال يغيّرانها). الدولة التي لم تبلغ ${SMALL_CELL} أجهزة نشطة في أي يوم من المدة تُجمع في «دول أخرى». المحاولة والقبول يُنسبان إلى دولة المتصل، والمكالمة المقبولة لا تعني بالضرورة نجاح الصوت. لا تُحفظ معرّفات ولا عناوين IP.</p>`);
+  <p class="note">الدولة من رمز توفّره Cloudflare مع الاتصال، وهي تقريبية (VPN والتجوال يغيّرانها). المحاولة والقبول يُنسبان إلى دولة المتصل، والمكالمة المقبولة لا تعني بالضرورة نجاح الصوت. لا تُحفظ معرّفات ولا عناوين IP.</p>`);
 }
 
 function dashboardShell(body) {
@@ -602,21 +601,15 @@ export class Stats extends DurableObject {
     const empty = () => ({ active: 0, new: 0, attempts: 0, accepted: 0 });
     const today = riyadhDay();
 
-    // تصدير كل الأيام: الدولة التي أجهزتها النشطة أقل من العتبة في يومٍ تُجمع في OTHER لذلك اليوم
+    // تصدير كل الأيام وكل الدول
     if (url.pathname === "/export") {
       const table = {};
-      for (const row of sql.exec("SELECT day, country, metric, n FROM counts ORDER BY day")) {
+      for (const row of sql.exec("SELECT day, country, metric, n FROM counts ORDER BY day, country")) {
         ((table[row.day] ||= {})[row.country] ||= empty())[row.metric] = row.n;
       }
       const lines = ["day,country,active_devices,new_devices,call_attempts,accepted_calls"];
       for (const [dayKey, countries] of Object.entries(table)) {
-        const other = empty();
-        let folded = false;
-        for (const [code, r] of Object.entries(countries)) {
-          if (r.active >= SMALL_CELL) lines.push([dayKey, code, r.active, r.new, r.attempts, r.accepted].join(","));
-          else { folded = true; for (const m of STAT_METRICS) other[m] += r[m]; }
-        }
-        if (folded) lines.push([dayKey, "OTHER", other.active, other.new, other.attempts, other.accepted].join(","));
+        for (const [code, r] of Object.entries(countries)) lines.push([dayKey, code, r.active, r.new, r.attempts, r.accepted].join(","));
       }
       return new Response(lines.join("\n") + "\n");
     }
@@ -632,10 +625,6 @@ export class Stats extends DurableObject {
       for (const row of sql.exec("SELECT day, country, metric, n FROM counts WHERE day >= ? AND day <= ?", from, today)) {
         ((table[row.day] ||= {})[row.country] ||= empty())[row.metric] = row.n;
       }
-      // الدولة تُعرض باسمها إن بلغت العتبة في يوم واحد على الأقل من المدة
-      const named = new Set();
-      for (const countries of Object.values(table)) for (const [code, r] of Object.entries(countries)) if (r.active >= SMALL_CELL) named.add(code);
-      const bucket = (code) => (named.has(code) ? code : "OTHER");
       const totals = {};
       const dayList = [];
       for (let time = Date.parse(from + "T00:00:00Z"), guard = 0; guard < 400; time += 86400000, guard++) {
@@ -643,7 +632,7 @@ export class Stats extends DurableObject {
         if (dayKey > today) break;
         const entry = { day: dayKey, ...empty() };
         for (const [code, r] of Object.entries(table[dayKey] || {})) {
-          const key = bucket(code);
+          const key = code; // كل دولة تظهر باسمها
           const sum = (totals[key] ||= { country: key, ...empty() });
           for (const m of STAT_METRICS) sum[m] += r[m];
           if (!filter || filter === key) for (const m of STAT_METRICS) entry[m] += r[m];
@@ -654,28 +643,7 @@ export class Stats extends DurableObject {
       return Response.json({ from, to: today, days: dayList, countries, filterAvailable: !filter || Boolean(totals[filter]) });
     }
 
-    const day = url.searchParams.get("day") || today;
-    // آخر 14 يومًا لكل الدول
-    const days = [];
-    for (let i = 0; i < 14; i++) days.push({ day: riyadhDay(Date.now() - i * 86400000), ...empty() });
-    const index = Object.fromEntries(days.map((d) => [d.day, d]));
-    for (const row of sql.exec("SELECT day, metric, SUM(n) AS n FROM counts WHERE day >= ? GROUP BY day, metric", days[days.length - 1].day)) {
-      if (index[row.day]) index[row.day][row.metric] = row.n;
-    }
-    // اليوم المطلوب حسب الدولة، مع جمع الدول الصغيرة تحت «أخرى»
-    const byCountry = {};
-    for (const row of sql.exec("SELECT country, metric, n FROM counts WHERE day = ?", day)) {
-      (byCountry[row.country] ||= { country: row.country, ...empty() })[row.metric] = row.n;
-    }
-    const shown = [], other = { country: "OTHER", ...empty() };
-    let hidden = 0;
-    for (const row of Object.values(byCountry)) {
-      if (row.active >= SMALL_CELL) shown.push(row);
-      else { hidden++; for (const m of STAT_METRICS) other[m] += row[m]; }
-    }
-    shown.sort((a, b) => b.active - a.active);
-    if (hidden) shown.push(other);
-    return Response.json({ day, days, countries: shown });
+    return new Response(null, { status: 404 });
   }
 }
 
