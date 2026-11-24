@@ -10,7 +10,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "public");
 
 // بريد التواصل الذي يظهر في صفحتي الخصوصية والدعم. اتركه فارغًا لعرض رابط الموقع فقط.
-const CONTACT_EMAIL = "";
+const CONTACT_EMAIL = "support@alshaye.ai";
 const DEV_SITE = "https://alshaye.ai";
 const UPDATED = { ar: "24 نوفمبر 2026", en: "November 24, 2026" };
 
