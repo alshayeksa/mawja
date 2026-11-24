@@ -24,9 +24,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const roomId = () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
 
 // ---------- wrangler dev ----------
-function startDev() {
+function startDev(extraArgs = []) {
   return new Promise((resolve, reject) => {
-    const proc = spawn("npx", ["wrangler", "dev", "--ip", "127.0.0.1", "--port", String(PORT)], {
+    const proc = spawn("npx", ["wrangler", "dev", "--ip", "127.0.0.1", "--port", String(PORT), ...extraArgs], {
       shell: true, env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
     });
     let out = "";
@@ -267,6 +267,52 @@ async function signalingTests() {
   });
 }
 
+// ---------- وضع Cloudflare Access ----------
+// نحاكي Access: خادم مفاتيح محلي (JWKS) ورموز JWT موقّعة بمفتاح اختبار
+const ACCESS = { team: "test-team.cloudflareaccess.com", aud: "test-aud-tag", certsPort: 8797 };
+async function accessTests() {
+  const { generateKeyPairSync, createSign } = await import("node:crypto");
+  const { createServer } = await import("node:http");
+  const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const jwk = { ...publicKey.export({ format: "jwk" }), kid: "test-key", alg: "RS256", use: "sig" };
+  const other = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const certs = createServer((req, res) => { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify({ keys: [jwk] })); });
+  await new Promise((r) => certs.listen(ACCESS.certsPort, "127.0.0.1", r));
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const token = (claims = {}, key = privateKey) => {
+    const body = `${b64({ alg: "RS256", kid: "test-key", typ: "JWT" })}.${b64({
+      aud: [ACCESS.aud], iss: `https://${ACCESS.team}`, email: "owner@example.com", exp: Math.floor(Date.now() / 1000) + 300, ...claims })}`;
+    return `${body}.${createSign("RSA-SHA256").update(body).sign(key).toString("base64url")}`;
+  };
+  const get = (jwt) => fetch(BASE + "/forceupdate", { headers: jwt ? { "Cf-Access-Jwt-Assertion": jwt } : {} });
+  const save = (jwt, fields) => fetch(BASE + "/forceupdate", { method: "POST", body: new URLSearchParams(fields), headers: jwt ? { "Cf-Access-Jwt-Assertion": jwt } : {} });
+  const minBuild = async () => (await (await fetch(BASE + "/update", { headers: { Accept: "application/json" } })).json()).minBuild;
+  try {
+    await test("Access: بدون دخول أو برمز غير صالح تُرفض الصفحة والحفظ", async () => {
+      assert((await get()).status === 403, "no token");
+      assert((await get(token({ aud: ["another-app"] }))).status === 403, "wrong audience");
+      assert((await get(token({ exp: Math.floor(Date.now() / 1000) - 10 }))).status === 403, "expired");
+      assert((await get(token({ iss: "https://evil.cloudflareaccess.com" }))).status === 403, "wrong issuer");
+      assert((await get(token({}, other.privateKey))).status === 403, "forged signature");
+      const before = await minBuild();
+      assert((await save(null, { enabled: "1", build: "77" })).status === 403, "save without token");
+      assert((await save(null, { key: "local-admin-key", enabled: "1", build: "77" })).status === 403, "password must not bypass Access");
+      assert((await minBuild()) === before, "state changed without Access");
+    });
+    await test("Access: دخول صالح يعرض الصفحة بلا كلمة سر ويحفظ", async () => {
+      const page = await get(token());
+      const html = await page.text();
+      assert(page.ok && html.includes("owner@example.com") && !html.includes('type="password"'), "page for signed-in user");
+      const on = await save(token(), { enabled: "1", build: "77" });
+      assert(on.ok && (await minBuild()) === 77, "enable via Access");
+      const off = await save(token(), { build: "77" });
+      assert(off.ok && (await minBuild()) === 0, "disable via Access");
+    });
+  } finally {
+    certs.close();
+  }
+}
+
 let dev;
 // حارس: إذا علق أي اختبار نوقف wrangler dev ونخرج بدل ترك عمليات معلّقة
 setTimeout(() => { console.error("TIMEOUT: test run exceeded 240s"); stopDev(dev); process.exit(2); }, 240000).unref();
@@ -274,6 +320,12 @@ try {
   dev = await startDev();
   console.log("wrangler dev ready on", BASE);
   await signalingTests();
+  stopDev(dev);
+  await sleep(1500);
+  dev = await startDev(["--var", `ACCESS_TEAM_DOMAIN:${ACCESS.team}`, "--var", `ACCESS_AUD:${ACCESS.aud}`,
+    "--var", `ACCESS_CERTS_URL:http://127.0.0.1:${ACCESS.certsPort}/certs`]);
+  console.log("wrangler dev restarted in Cloudflare Access mode");
+  await accessTests();
 } catch (e) {
   console.error(e);
   failures++;

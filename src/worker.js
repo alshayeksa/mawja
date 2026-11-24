@@ -89,7 +89,7 @@ function landingPage(id, name) {
 }
 
 // صفحة التحكم بالتحديث الإلزامي. نموذج HTML عادي بلا JavaScript، والحفظ بكلمة سر.
-function forceUpdatePage(state, message = "", ok = true) {
+function forceUpdatePage(state, message = "", ok = true, accessUser = null) {
   const status = state.enabled
     ? `<div class="state on">التحديث الإلزامي <b>مفعّل</b>: كل تطبيق رقم بنائه أقل من <b>${state.build}</b> تظهر له شاشة التحديث.</div>`
     : `<div class="state">التحديث الإلزامي <b>متوقف</b>: لا أحد محجوب.</div>`;
@@ -100,10 +100,11 @@ function forceUpdatePage(state, message = "", ok = true) {
     <label class="switch"><input type="checkbox" name="enabled" value="1"${state.enabled ? " checked" : ""}> تفعيل التحديث الإلزامي</label>
     <label for="build">رقم آخر إصدار (رقم البناء بين القوسين في TestFlight، مثل 10)</label>
     <input id="build" name="build" type="number" inputmode="numeric" min="1" max="100000" value="${state.build || ""}" required>
-    <label for="key">كلمة السر</label>
-    <input id="key" name="key" type="password" autocomplete="current-password" required>
+    ${accessUser === null ? `<label for="key">كلمة السر</label>
+    <input id="key" name="key" type="password" autocomplete="current-password" required>` : ""}
     <button class="btn" type="submit">حفظ</button>
   </form>
+  ${accessUser === null ? "" : `<p>دخلت عبر Cloudflare Access باسم <b dir="ltr">${escapeHtml(accessUser)}</b>.</p>`}
   <p>فعّله فقط بعد أن يكون هذا الإصدار متاحًا للتحميل، وإلا يُحجب المستخدمون بلا تحديث.</p>`);
 }
 
@@ -122,6 +123,37 @@ function randomId() {
 async function sha256(text) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// Cloudflare Access: يضع أمام الصفحة تسجيل دخول، ويرسل للخادم رمزًا موقّعًا (JWT) في ترويسة.
+// نتحقق من التوقيع والجمهور (AUD) والمُصدر حتى لا يُقبل طلب لم يمر عبر Access. يعيد بريد المستخدم أو null.
+let accessKeys = { at: 0, keys: [] };
+async function verifyAccess(request, env) {
+  const token = request.headers.get("Cf-Access-Jwt-Assertion");
+  const [h, p, s] = (token || "").split(".");
+  if (!h || !p || !s) return null;
+  const bytes = (part) => Uint8Array.from(atob(part.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  let header, payload;
+  try {
+    header = JSON.parse(new TextDecoder().decode(bytes(h)));
+    payload = JSON.parse(new TextDecoder().decode(bytes(p)));
+  } catch { return null; }
+  if (header.alg !== "RS256") return null;
+  const audience = [].concat(payload.aud || []);
+  if (!audience.includes(env.ACCESS_AUD)) return null;
+  if (!(payload.exp > Date.now() / 1000)) return null;
+  if (payload.iss !== `https://${env.ACCESS_TEAM_DOMAIN}`) return null;
+  if (Date.now() - accessKeys.at > 3600000 || !accessKeys.keys.some((k) => k.kid === header.kid)) {
+    const certsUrl = env.ACCESS_CERTS_URL || `https://${env.ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs`;
+    try { accessKeys = { at: Date.now(), keys: (await (await fetch(certsUrl)).json()).keys || [] }; } catch { return null; }
+  }
+  const jwk = accessKeys.keys.find((k) => k.kid === header.kid);
+  if (!jwk) return null;
+  try {
+    const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+    const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, bytes(s), new TextEncoder().encode(`${h}.${p}`));
+    return valid ? (payload.email || "مستخدم Access") : null;
+  } catch { return null; }
 }
 
 // المتصفحات ترسل Origin دائمًا مع WebSocket وPOST من موقع آخر، فنرفض ما لا يطابق موقعنا.
@@ -144,20 +176,27 @@ export default {
         status,
         headers: { ...PAGE_HEADERS, "Cache-Control": "no-store", "Content-Security-Policy": CSP.replace("form-action 'none'", "form-action 'self'") },
       });
+      // إذا ضُبط Cloudflare Access فهو الحماية الوحيدة: لا تُعرض الصفحة ولا يُحفظ شيء بلا دخول صالح.
+      // قبل ضبطه تبقى الحماية بكلمة السر.
+      const accessOn = Boolean(env.ACCESS_AUD && env.ACCESS_TEAM_DOMAIN);
+      const accessUser = accessOn ? await verifyAccess(request, env) : null;
+      if (accessOn && accessUser === null) {
+        return adminHtml(page(`<div class="tagline">صفحة محمية</div><p>هذه الصفحة محمية بـ Cloudflare Access. سجّل الدخول بحساب مصرّح له.</p>`), 403);
+      }
       const current = await (await settings.fetch("https://settings/get")).json();
-      if (request.method === "GET") return adminHtml(forceUpdatePage(current));
+      if (request.method === "GET") return adminHtml(forceUpdatePage(current, "", true, accessUser));
       if (!originAllowed(request, url)) return new Response("Forbidden", { status: 403 });
       const form = await request.formData();
-      if (!env.ADMIN_KEY || form.get("key") !== env.ADMIN_KEY) {
+      if (!accessOn && (!env.ADMIN_KEY || form.get("key") !== env.ADMIN_KEY)) {
         return adminHtml(forceUpdatePage(current, "كلمة السر غير صحيحة. لم يتغير شيء.", false), 401);
       }
       const build = Number(form.get("build"));
       if (!Number.isInteger(build) || build < 1 || build > 100000) {
-        return adminHtml(forceUpdatePage(current, "رقم الإصدار غير صالح.", false), 400);
+        return adminHtml(forceUpdatePage(current, "رقم الإصدار غير صالح.", false, accessUser), 400);
       }
       const next = { enabled: form.get("enabled") === "1", build };
       await settings.fetch("https://settings/set", { method: "POST", body: JSON.stringify(next) });
-      return adminHtml(forceUpdatePage(next, "تم الحفظ، والتغيير يسري الآن."));
+      return adminHtml(forceUpdatePage(next, "تم الحفظ، والتغيير يسري الآن.", true, accessUser));
     }
 
     // التحديث الإلزامي: التطبيق يسأل عن أقل رقم بناء مسموح. من يفتح العنوان في المتصفح يرى صفحة التحديث.
