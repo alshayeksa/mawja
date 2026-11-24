@@ -51,6 +51,8 @@ struct InviteView: View {
     @EnvironmentObject private var model: AppModel
     @State private var nameDraft = ""
     @State private var copied = false
+    @State private var nameRequired = false
+    @FocusState private var nameFocused: Bool
 
     /// الدعوة لا تُرسل إلا باسم صالح
     private var nameValid: Bool { AppModel.isValidName(nameDraft) }
@@ -60,28 +62,30 @@ struct InviteView: View {
             VStack(alignment: .leading, spacing: 10) {
                 label(tr("اسمك كما يظهر لأصدقائك", "Your name as friends will see it"))
                 GlassField(placeholder: tr("اسمك", "Your name"), text: $nameDraft)
+                    .focused($nameFocused)
                     .onAppear { nameDraft = model.displayName }
                     .onChange(of: nameDraft) { value in
                         // نحفظ الاسم فقط إذا كان صالحًا
                         if AppModel.isValidName(value) { model.displayName = Config.cleanName(value) }
                     }
-                if !nameValid {
-                    Text(tr("أدخل اسمك لتفعيل رابط الدعوة (3 أحرف على الأقل).",
-                            "Enter your name to enable your invite link (at least 3 characters)."))
-                        .font(.tajawal(.footnote))
-                        .foregroundStyle(Brand.glow)
-                        .padding(.horizontal, 4)
-                }
 
-                ShareLink(item: model.personalLink) {
-                    Label(tr("مشاركة رابط الدعوة", "Share invite link"), systemImage: "square.and.arrow.up")
+                // الزر ظاهر دائمًا؛ بلا اسم صالح يعرض رسالة بدل فتح المشاركة
+                Group {
+                    if nameValid {
+                        ShareLink(item: model.personalLink) {
+                            Label(tr("مشاركة رابط الدعوة", "Share invite link"), systemImage: "square.and.arrow.up")
+                        }
+                    } else {
+                        Button { nameRequired = true } label: {
+                            Label(tr("مشاركة رابط الدعوة", "Share invite link"), systemImage: "square.and.arrow.up")
+                        }
+                    }
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .padding(.top, 10)
-                .disabled(!nameValid)
-                .opacity(nameValid ? 1 : 0.45)
 
                 Button {
+                    guard nameValid else { nameRequired = true; return }
                     UIPasteboard.general.string = model.personalLink
                     copied = true
                     Task { @MainActor in
@@ -97,18 +101,14 @@ struct InviteView: View {
                         .padding(.vertical, 14)
                         .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
-                .disabled(!nameValid)
-                .opacity(nameValid ? 1 : 0.45)
 
                 Text(tr("من يضغط الرابط يُضاف عندك وتُضاف عنده، ثم يكون الاتصال بضغطة واحدة.",
                         "Whoever taps the link is added to your contacts and you to theirs. After that, calling takes one tap."))
                     .font(.tajawal(.footnote))
                     .foregroundStyle(Brand.secondaryText)
 
-                if nameValid {
-                    label(tr("أو امسح الرمز بكاميرا الآيفون الآخر", "Or scan this code with the other iPhone's camera")).padding(.top, 12)
-                }
-                if nameValid, let image = qrImage(model.personalLink) {
+                label(tr("أو امسح الرمز بكاميرا الآيفون الآخر", "Or scan this code with the other iPhone's camera")).padding(.top, 12)
+                if let image = qrImage(model.personalLink) {
                     Image(uiImage: image)
                         .interpolation(.none)
                         .resizable()
@@ -119,6 +119,12 @@ struct InviteView: View {
                         .frame(maxWidth: .infinity)
                         .accessibilityLabel(tr("رمز QR لرابط الدعوة", "QR code for the invite link"))
                 }
+            }
+            .alert(tr("الاسم مطلوب", "Name required"), isPresented: $nameRequired) {
+                Button(tr("حسنًا", "OK"), role: .cancel) { nameFocused = true }
+            } message: {
+                Text(tr("يُرجى إدخال اسمك (3 أحرف على الأقل) قبل إرسال الدعوة، ليعرف صديقك من يدعوه.",
+                        "Please enter your name (at least 3 characters) before sending the invite, so your friend knows who is inviting them."))
             }
         }
     }
