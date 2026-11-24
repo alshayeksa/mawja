@@ -1,0 +1,41 @@
+# Cloudflare Workers: صفحة التجربة + خادم التنسيق (Durable Object لكل غرفة).
+# يعمل على خطة Workers Free (Durable Objects من نوع SQLite). لا شيء هنا يفعّل خدمة مدفوعة.
+name = "voice-chat-demo"
+main = "src/worker.js"
+compatibility_date = "2026-06-01"
+
+workers_dev = false
+
+# نطاق مخصص (مجاني): Cloudflare ينشئ سجل DNS وشهادة HTTPS تلقائيًا
+routes = [{ pattern = "call.alshaye.ai", custom_domain = true }]
+
+[assets]
+directory = "./public"
+
+[[durable_objects.bindings]]
+name = "ROOM"
+class_name = "Room"
+
+[[durable_objects.bindings]]
+name = "REPORTS"
+class_name = "Reports"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
+[[durable_objects.bindings]]
+name = "USER"
+class_name = "User"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Reports"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["User"]
+# مفتاح قراءة التقارير: npx wrangler secret put REPORT_KEY (محليًا في .dev.vars)
+
+[observability]
+enabled = false

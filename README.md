@@ -1,60 +1,149 @@
-# WebRTC Voice Chat Sample
+# محادثة صوتية مباشرة: Cloudflare Workers + WebRTC
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-Click%20Here-green?logo=web)](https://web-production-afa0b.up.railway.app/)
+مبني على [aozk/voice-chat-demo](https://github.com/aozk/voice-chat-demo). التنسيق نُقل من Express وSocket.IO إلى **Cloudflare Workers + Durable Objects**. **الصوت مباشر بين الجوالين** عبر WebRTC باستخدام STUN فقط، **بدون TURN** وبدون أي خادم يمرّر الصوت.
 
-This is a simple example of a voice chat application using **WebRTC**, **Node.js**, and **Socket.IO**.  
-It demonstrates peer-to-peer audio communication with basic signaling.  
-The project is intended for educational and experimental purposes.
+- رابط دعوة خاص لشخصين. المعرّف عشوائي بطول 128 بت ويأتي بعد `#` في الرابط، فلا يصل للخادم ضمن طلب الصفحة.
+- الواجهة عربية RTL ومهيأة لـSafari على الآيفون.
+- إذا تعذّر المسار المباشر تُعاد المحاولة مرة واحدة تلقائيًا، ثم تظهر للطرفين «تعذّر الاتصال المباشر، جرّب شبكة ثانية.» مع السبب المرجّح.
 
-## 📦 Features
+## ما تغيّر عن المستودع الأصلي
 
-- ✅ Peer-to-peer voice communication via WebRTC
-- ✅ Signaling server using Socket.IO
-- ✅ Basic mute/unmute toggle with UI feedback
-- ✅ Ready for deployment on Railway or other Node.js hosting services
+| المستودع الأصلي | هنا |
+|---|---|
+| `server.js`: Express وSocket.IO على Railway، و`Procfile` | `src/worker.js`: Worker وDurable Object «Room» لكل غرفة عبر WebSocket |
+| بث `offer`/`answer`/`ice-candidate` لكل من فتح الموقع، بلا غرف | غرفة خاصة لكل دعوة، بحد أقصى جهازين، وتُرفض الأنواع غير المعروفة والطلبات من مواقع أخرى |
+| الجهاز الثاني يفتح الميكروفون تلقائيًا عند وصول offer، وSafari يمنع ذلك بدون لمسة | الضيف يضغط «قبول المكالمة» أولًا، فيُطلب الإذن بلمسة من المستخدم |
+| `new Audio()` للتشغيل، وiOS يمنعه غالبًا | عنصر `<audio playsinline>` في الصفحة، وزر «تشغيل الصوت» احتياطي |
+| `addIceCandidate` قبل ضبط الوصف البعيد يسبب أخطاء | المرشحات تُحفظ حتى يُضبط الوصف، وكل رسالة مرقّمة بالمحاولة |
+| لا إنهاء ولا تنظيف | «إنهاء المكالمة» أو مغادرة الصفحة: يتوقف الميكروفون، ويُغلق الاتصال، ويُبلَّغ الطرف الآخر |
+| زر كتم بنص ياباني | زر «كتم الميكروفون» وسطر `micStatus` بالعربي |
+| — | قسم «مراحل الاتصال» و«تفاصيل الاتصال» (نوع مرشّح ICE، حزم الصوت، سبب الفشل) بدون عرض أي IP |
+| — | إبقاء الشاشة مضاءة أثناء المكالمة (Wake Lock)، لأن Safari يوقف الصوت عند قفل الشاشة |
 
-## 🛠️ Tech Stack
+حُذفت ملفات `server.js` و`Procfile` و`package-lock.json` و`README_ja.md` لأنها تخص خادم Node القديم.
 
-- Node.js + Express
-- Socket.IO (WebSocket signaling)
-- WebRTC (P2P audio communication)
-- HTML + Vanilla JavaScript (client UI)
+## الملفات
 
-## 🚀 Getting Started
-
-### 1. Clone the repository
-
-```bash
-git clone https://github.com/your-username/webrtc-voice-chat-sample.git
-cd webrtc-voice-chat-sample
+```
+src/worker.js       الـWorker والـDurable Object (التنسيق فقط، لا صوت)
+wrangler.toml       إعداد Cloudflare
+public/index.html   الواجهة
+public/style.css
+public/main.js      الميكروفون وWebRTC وإعادة المحاولة والتشخيص
+public/_headers     ترويسات أمان (CSP، إذن الميكروفون، no-referrer)
+tests/run.mjs       اختبارات محلية آلية
 ```
 
-### 2. Install dependencies
+### بروتوكول التنسيق
+
+رسائل JSON عبر `wss://<host>/room/<id>?role=host|guest`:
+
+- من الخادم: `joined`، `rejected` (`no-host` | `full` | `in-use`)، `peer-joined`، `peer-left`.
+- بين الطرفين: `accept`، `mic-denied`، `offer`/`answer` (مع `round` و`sdp`)، `ice-candidate` (مع `round` و`candidate`)، `failed`، `no-path`، `stats`، `end`.
+
+## التشغيل المحلي
 
 ```bash
 npm install
+npm run dev      # http://localhost:8787 — جرّب في تبويبين على الكمبيوتر، مع سماعات
+npm test         # يشغّل wrangler dev ثم اختبارات التنسيق ومكالمات حقيقية في Chrome أو Edge
+npm run check    # فحص إعداد النشر بدون رفع
 ```
 
-### 3. Run the development server
+الجوال يشترط HTTPS للميكروفون، فلا يعمل `http://<ip>:8787` على الآيفون. انشر لتختبر على الجوال.
+
+## النشر على Cloudflare
 
 ```bash
-node server.js
+npx wrangler login
+npm run deploy
 ```
 
-Open your browser at [http://localhost:3000](http://localhost:3000)  
-Open two tabs or devices to test the voice chat.
+ينشر على `https://voice-chat-demo.<subdomain>.workers.dev`. لنطاقك الخاص، فعّل سطر `routes` في `wrangler.toml`. النطاق يجب أن يكون في حسابك على Cloudflare، والنطاق المخصص مجاني.
 
-## 🌍 Deployment
+النشر لا يفعّل أي خدمة مدفوعة. لا يوجد KV ولا R2 ولا D1، ولا يُخزَّن شيء، والسجلات معطلة. للحذف: `npx wrangler delete`.
 
-This app can be deployed to platforms like **[Railway](https://railway.app/)** or **Render**.  
-A simple `Procfile` is already included for that purpose.
+## الاختبار في Safari: آيفون على واي فاي وآيفون على بيانات الجوال
 
-## 🧪 Usage Notes
+**قبل البدء:**
+- الآيفون الأول على **واي فاي**. الآيفون الثاني على **بيانات الجوال**، مع **إطفاء الواي فاي** فعليًا من الإعدادات، لا من مركز التحكم فقط.
+- أطفئوا أي **VPN** أو «Private Relay» إن وُجد. «Private Relay» من iCloud لا يؤثر عادة على WebRTC، لكن VPN قد يحجب UDP.
+- iOS 16.4 أو أحدث (لإبقاء الشاشة مضاءة).
+- الجهازان في غرفتين مختلفتين أو مع سماعات، لتجنب الصدى والصفير.
 
-- The app uses Google STUN server: `stun:stun.l.google.com:19302`
-- The same browser may not clearly differentiate incoming/outgoing audio if tested on one device
-- For best results, test on **two separate devices or browsers**
+**الخطوات:**
+1. **الآيفون الأول:** افتح الرابط في Safari، ثم «إنشاء دعوة»، ثم «سماح» للميكروفون. تظهر «الغرفة جاهزة».
+2. اضغط «مشاركة الرابط» وأرسله عبر واتساب أو الرسائل. **أبقِ الصفحة مفتوحة والشاشة مضاءة.**
+3. **الآيفون الثاني:** افتح الرابط. إذا فُتح داخل تطبيق، اختر «فتح في Safari». تظهر «وصلتك دعوة لمكالمة صوتية»، ويظهر عند الأول «الطرف الآخر فتح الدعوة».
+4. **الآيفون الثاني:** «قبول المكالمة»، ثم «سماح». يجب أن تصير مرحلة «التنسيق» خضراء عند الطرفين.
+5. خلال ثوانٍ تظهر «متصل مباشرة…»، ومرحلتا «المسار المباشر» و«حزم الصوت» خضراوان.
+6. **معيار النجاح:** كل طرف يسمع الآخر. استخدموا «كتم الميكروفون» للتأكد من كل اتجاه على حدة.
+7. سجّلوا من «تفاصيل الاتصال» عند الطرفين:
+   - نوع المرشّح المستخدم (المتوقع `srflx` أو `prflx`).
+   - أن عدادات الحزم تزيد.
+   - رقم المحاولة.
+8. «إنهاء المكالمة» من طرف: يجب أن يظهر عند الآخر «أنهى الطرف الآخر المكالمة»، وأن يختفي مؤشر الميكروفون البرتقالي عند الطرفين.
 
-## 📄 License
+**إذا ظهر «تعذّر الاتصال المباشر»:** تفتح «تفاصيل الاتصال» تلقائيًا ومعها «السبب المرجّح». صوّروا من الجوالين هذه الأسطر: «مرشّحات هذا الجهاز»، «مرشّحات وصلت من الطرف الآخر»، «أزواج مسارات مجرّبة».
 
-This project is available under the MIT License.
+الأسباب الشائعة:
+- UDP محجوب.
+- جهاز على IPv6 فقط والآخر على IPv4 فقط، وهذا شائع بين 5G وواي فاي البيت.
+- NAT متماثل (CGNAT) عند شركة الجوال. علامته في التفاصيل `srflx IPv4 ×2` (أو أكثر) لجهاز واحد، ويظهر في سطر «سلوك NAT» «متماثل». هذا ما ظهر في أول تجربة فعلية بين واي فاي و5G (23 نوفمبر 2026): جهاز الواي فاي «عادي» وجهاز الجوال «متماثل»، والفحوص بقيت `in-progress` بلا نجاح.
+
+بدون TURN ستبقى بعض تركيبات الشبكات غير قابلة للاتصال المباشر. هذا حد متوقع وليس عطلًا في الكود. جرّبوا شبكة أو شركة أخرى وسجّلوا النتائج.
+
+**إذا لم يُسمع الصوت مع أن «حزم الصوت» خضراء:** تأكدوا من رفع الصوت وأن مفتاح الصامت مغلق، واضغطوا «تشغيل الصوت» إن ظهر. قد يخرج الصوت من سماعة الأذن.
+
+## تقارير التشخيص التلقائية
+
+عند نهاية كل مكالمة بدأت فيها محاولة اتصال، ترسل الصفحة تقريرًا نصيًا إلى `POST /report`. يحتوي التقرير على:
+- الحالة ومراحل الاتصال.
+- أنواع المرشحات.
+- عدادات فحوص الاتصال لكل زوج مسارات (أرسل، ردود، وصل).
+- المتصفح وسلسلة user agent.
+
+**لا يحتوي التقرير على عناوين IP.** يُحفظ آخر 100 تقرير في Durable Object «Reports» (SQLite، ضمن الخطة المجانية).
+
+القراءة بمفتاح سري فقط:
+
+```bash
+curl -H "Authorization: Bearer $(cat .report-key)" https://call.alshaye.ai/reports
+```
+
+- المفتاح محفوظ كسر في Cloudflare (`REPORT_KEY`)، ونسخته المحلية في `.report-key`، وهو مستبعد من git.
+- لتغييره: `npx wrangler secret put REPORT_KEY`.
+- محليًا يُقرأ من `.dev.vars`.
+- لإيقاف التقارير: احذف استدعاء `sendReport` في `public/main.js`.
+
+## ما تحققت منه الاختبارات الآلية
+
+`npm test` على جهاز واحد (Chrome و`wrangler dev`): **12/12 ناجحة**. تشمل:
+- رفض الطلب من مواقع أخرى، والجهاز الثالث، والضيف بدون صاحب دعوة.
+- تمرير `offer` و`ice-candidate`، وإبلاغ الطرف الآخر عند المغادرة.
+- مكالمة كاملة بحزم صوت بالاتجاهين وبدون relay، وإنهاء يصل للطرف الآخر.
+- محاكاة فشل المسار: محاولتان بالضبط ثم رسالة للطرفين مع السبب.
+- رفض الميكروفون عند كل طرف، والروابط القديمة أو المشوّهة.
+- عدم ظهور أي عنوان IP في الصفحة.
+
+**لا تتحقق منها الاختبارات الآلية:**
+- عبور NAT بين شبكتين حقيقيتين.
+- سلوك Safari على iOS: الإذن، والتشغيل، ومخرج الصوت، وWake Lock، و`pagehide`.
+- سماع الصوت فعليًا.
+
+هذه تحتاج تجربة على الجهازين.
+
+## حدود الخطة المجانية (Workers Free)
+
+من صفحات Cloudflare الرسمية (نوفمبر 2026، [Workers](https://developers.cloudflare.com/workers/platform/pricing/) و[Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/)):
+
+- **الملفات الثابتة:** مجانية وبلا حد.
+- **طلبات Workers:** 100,000 يوميًا، وكل اتصال WebSocket طلب واحد.
+- **طلبات Durable Objects:** 100,000 يوميًا. الرسائل الواردة تُحتسب بنسبة 20 رسالة = طلب واحد، والصادرة مجانية.
+- **مدة Durable Objects:** 13,000 GB-s يوميًا. مشاركة الإحصاءات كل 3 ثوانٍ تُبقي الغرفة مستيقظة، أي نحو 75 GB-s لمكالمة 10 دقائق. الحد يكفي لنحو 170 مكالمة من هذا الطول يوميًا. ارفع `shareStatsMs` في `public/main.js` لتقليل الاستهلاك.
+- **عند تجاوز الحد:** تفشل العمليات برسالة خطأ ولا تُحتسب رسوم. الحصص تُصفَّر يوميًا 00:00 UTC.
+- **ترحيل الصوت:** صفر، لأنه لا يوجد TURN أو SFU.
+
+## الترخيص
+
+ملف README في المستودع الأصلي يذكر رخصة MIT، بينما `package.json` الأصلي يذكر ISC، ولا يوجد ملف LICENSE. تأكد من صاحب المستودع إن كنت ستنشر هذا العمل علنًا.

@@ -1,0 +1,55 @@
+# مشروع Xcode يُولَّد بأداة XcodeGen:  brew install xcodegen && xcodegen
+name: Mawja
+options:
+  bundleIdPrefix: ai.alshaye
+  deploymentTarget:
+    iOS: "16.0"
+  developmentLanguage: ar
+packages:
+  WebRTC:
+    url: https://github.com/stasel/WebRTC.git
+    from: 125.0.0
+targets:
+  Mawja:
+    type: application
+    platform: iOS
+    sources:
+      - Mawja
+    dependencies:
+      - package: WebRTC
+    scheme: {} # مخطط مشترك ليجده xcodebuild في GitHub Actions
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ai.alshaye.mawja
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_BITCODE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: Mawja/Info.plist
+      properties:
+        CFBundleDisplayName: موجة
+        CFBundleDevelopmentRegion: ar
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSMicrophoneUsageDescription: يحتاج التطبيق الميكروفون لإجراء المكالمات الصوتية.
+        # خط تجوال (الملفات في Mawja/Fonts)
+        UIAppFonts:
+          - Tajawal-Light.ttf
+          - Tajawal-Regular.ttf
+          - Tajawal-Medium.ttf
+          - Tajawal-Bold.ttf
+        # يبقي الصوت شغّالًا إذا قُفلت الشاشة أثناء المكالمة
+        UIBackgroundModes:
+          - audio
+        # mawja://u/<id> لفتح رابط شخصي داخل التطبيق
+        CFBundleURLTypes:
+          - CFBundleURLName: ai.alshaye.mawja
+            CFBundleURLSchemes:
+              - mawja

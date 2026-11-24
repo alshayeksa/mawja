@@ -1,0 +1,66 @@
+# يبني تطبيق «موجة» على Mac من GitHub، لأن البناء يحتاج Xcode.
+# 1) بناء للمحاكي: يكشف أخطاء الكود.
+# 2) أرشفة غير موقّعة للآيفون تُرفع كملف IPA، يُوقَّع ويُثبَّت من Windows بأداة مثل Sideloadly.
+name: iOS build
+
+on:
+  push:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build for simulator (compile check)
+        run: |
+          set -o pipefail
+          xcodebuild -project Mawja.xcodeproj -scheme Mawja \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build-simulator.log | xcbeautify --quiet
+
+      - name: Archive for iPhone (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild -project Mawja.xcodeproj -scheme Mawja \
+            -sdk iphoneos -destination 'generic/platform=iOS' -configuration Release \
+            -archivePath build/Mawja.xcarchive archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 | tee build-device.log | xcbeautify --quiet
+          mkdir Payload
+          cp -R build/Mawja.xcarchive/Products/Applications/Mawja.app Payload/
+          zip -qr Mawja-unsigned.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mawja-unsigned-ipa
+          path: ios/Mawja-unsigned.ipa
+          retention-days: 14
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: ios/build-*.log
+          retention-days: 7

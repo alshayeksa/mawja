@@ -241,3 +241,14 @@ $RECYCLE.BIN/
 *.lnk
 
 # End of https://www.toptal.com/developers/gitignore/api/node,visualstudiocode,vim,windows,macos
+### Cloudflare Wrangler ###
+.wrangler/
+.dev.vars
+.report-key
+
+### Xcode (generated) ###
+ios/*.xcodeproj/
+ios/Mawja/Info.plist
+ios/build/
+ios/Payload/
+*.ipa

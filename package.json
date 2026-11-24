@@ -1,16 +1,17 @@
 {
-  "name": "voice-chat",
-  "version": "1.0.0",
-  "main": "index.js",
+  "name": "voice-chat-demo",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "WebRTC voice chat: Cloudflare Workers + Durable Objects signaling, direct P2P audio (STUN only, no TURN).",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "check": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
+    "test": "node tests/run.mjs"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "description": "",
-  "dependencies": {
-    "express": "^5.1.0",
-    "socket.io": "^4.8.1"
+  "devDependencies": {
+    "playwright-core": "^1.50.0",
+    "wrangler": "^4.166.0"
   }
 }
