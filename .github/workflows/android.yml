@@ -1,0 +1,57 @@
+# يبني تطبيق «موجة» للأندرويد ويرفع ملف APK للتثبيت المباشر على الجوال.
+# يعمل عند تغيّر android/** فقط، ولا علاقة له ببناء الآيفون.
+# لا يرفع شيئًا إلى Google Play.
+name: Android build
+
+on:
+  push:
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # إعداد Firebase للإشعارات: محفوظ كسرّ GOOGLE_SERVICES_JSON لأن الملف خارج git.
+      # بدونه يُبنى التطبيق ويعمل، لكن بلا إشعار للمكالمة الواردة والتطبيق مغلق.
+      - name: Write Firebase config
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          else
+            echo "::notice::GOOGLE_SERVICES_JSON is not set: building without push notifications."
+          fi
+
+      # رقم البناء هو رقم تشغيل GitHub
+      - name: Build debug APK
+        env:
+          MAWJA_BUILD_NUMBER: ${{ github.run_number }}
+        run: bash ./gradlew assembleDebug --console=plain
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mawja-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
