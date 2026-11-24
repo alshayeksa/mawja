@@ -394,7 +394,7 @@ async function accessTests() {
       const reg = async (id, k, country) => { const c = client(id, null, null, country); await new Promise((r) => c.ws.addEventListener("open", r)); c.send({ type: "register", key: k }); await c.next("registered"); return c; };
       const key = () => roomId() + roomId();
       const table = async () => {
-        const html = await (await get(token())).text();
+        const html = await (await fetch(BASE + "/forceupdate?view=stats&range=1", { headers: { "Cf-Access-Jwt-Assertion": token() } })).text();
         const row = (code) => { const m = html.match(new RegExp(`<tr data-country="${code}">(.*?)</tr>`)); if (!m) return null;
           return Object.fromEntries([...m[1].matchAll(/data-m="(\w+)">(\d+)</g)].map((x) => [x[1], Number(x[2])])); };
         return { html, qa: row("QA"), kw: row(SMALL), other: row("OTHER") };
@@ -439,6 +439,26 @@ async function accessTests() {
       assert(t.other && t.other.active - before.active === 1 && t.other.new - before.new === 1, "the small country should be folded into the other-countries row: " + JSON.stringify([before, t.other]));
       assert(t.html.includes("بتوقيت الرياض") && !t.html.includes(qa[0].id), "dashboard must show the time zone and no identifiers");
       assert((await get()).status === 403, "stats need Access");
+      const admin = (path) => fetch(BASE + path, { headers: { "Cf-Access-Jwt-Assertion": token() } });
+      assert((await fetch(BASE + "/forceupdate?view=stats")).status === 403 && (await fetch(BASE + "/forceupdate?export=csv")).status === 403, "dashboard and export need Access");
+      assert((await (await get(token())).text()).includes("/forceupdate?view=stats"), "control page should link to the dashboard");
+      // لوحة الإحصاءات: مخطط دائري، مدد، بحث، وفلترة بدولة
+      const week = await (await admin("/forceupdate?view=stats&range=7&metric=attempts")).text();
+      assert(week.includes("<svg") && week.includes("التوزيع حسب الدولة") && week.includes("تصدير CSV"), "dashboard charts");
+      for (const range of ["1", "30", "90", "all"]) assert((await admin("/forceupdate?view=stats&range=" + range)).ok, "range " + range);
+      const found = await (await admin("/forceupdate?view=stats&range=1&q=" + encodeURIComponent("قطر"))).text();
+      assert(found.includes('data-country="QA"') && !found.includes('data-country="OTHER"'), "search by Arabic country name");
+      const none = await (await admin("/forceupdate?view=stats&range=1&q=zzzz")).text();
+      assert(none.includes("لا توجد دولة مطابقة"), "search with no match");
+      const filtered = await (await admin("/forceupdate?view=stats&range=1&country=QA")).text();
+      assert(filtered.includes("إلغاء الفلتر"), "country filter");
+      const hiddenCountry = await (await admin("/forceupdate?view=stats&range=1&country=" + SMALL)).text();
+      assert(hiddenCountry.includes("لا تُعرض منفردة"), "a small country must not be viewable on its own");
+      // التصدير: كل الأيام، بلا معرّفات، والدولة الصغيرة مطوية
+      const exported = await admin("/forceupdate?export=csv");
+      const csv = await exported.text();
+      assert(exported.headers.get("content-type").includes("text/csv") && csv.startsWith("day,country,active_devices"), "csv export");
+      assert(/,QA,\d+,/.test(csv) && !csv.includes("," + SMALL + ",") && !csv.includes(qa[0].id), "csv content: " + csv.slice(0, 200));
       for (const c of [...sockets, kw, caller]) c.close();
     });
   } finally {

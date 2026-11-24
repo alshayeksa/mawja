@@ -50,6 +50,7 @@ ${extraHead}<style>
   .switch input { width: 1.4rem; height: 1.4rem; accent-color: #13684f; }
   button.btn { display: block; width: 100%; margin: 1.4rem 0 .6rem; padding: .95rem; border: 0; border-radius: 16px; background: #13684f; color: #fff; font: inherit; font-weight: 600; }
   button.btn.danger { background: #b3261e; color: #fff; }
+  a.btn.stats-link { background: #0d1a16; color: #4FF0B0; border: 1px solid #22B085; font-size: 1.1rem; }
   .stats { overflow-x: auto; margin: .4rem 0 1rem; }
   .stats table { width: 100%; border-collapse: collapse; font-size: .8rem; direction: rtl; }
   .stats th, .stats td { padding: .45rem .15rem; border-bottom: 1px solid #c9d6d133; text-align: center; white-space: nowrap; }
@@ -110,7 +111,8 @@ function forceUpdatePage(state, message, ok, accessUser, stats) {
     <input type="hidden" name="section" value="service"><input type="hidden" name="serviceOn" value="1">
     <button class="btn" type="submit">تشغيل الخدمة</button>
   </form>`;
-  return page(`<div class="tagline">حالة الخدمة</div>
+  return page(`${stats || ""}
+  <div class="tagline" style="margin-top:1.6rem">حالة الخدمة</div>
   ${service}
   ${message ? `<div class="msg ${ok ? "ok" : "err"}">${escapeHtml(message)}</div>` : ""}
   <div class="tagline" style="margin-top:2.2rem">التحديث الإلزامي</div>
@@ -122,7 +124,6 @@ function forceUpdatePage(state, message, ok, accessUser, stats) {
     <input id="build" name="build" type="number" inputmode="numeric" min="1" max="100000" value="${state.build || ""}" required>
     <button class="btn" type="submit">حفظ</button>
   </form>
-  ${stats || ""}
   <p>دخلت عبر Cloudflare Access باسم <b dir="ltr">${escapeHtml(accessUser)}</b>.</p>
   <p>فعّله فقط بعد أن يكون هذا الإصدار متاحًا للتحميل، وإلا يُحجب المستخدمون بلا تحديث.</p>`);
 }
@@ -220,32 +221,188 @@ function bumpStat(env, ctx, event) {
   } catch {}
 }
 
-async function readStats(env, day) {
-  try {
-    const query = /^\d{4}-\d{2}-\d{2}$/.test(day || "") ? `?day=${day}` : "";
-    return await (await env.STATS.get(env.STATS.idFromName("global")).fetch("https://stats/summary" + query)).json();
-  } catch {
-    return null;
-  }
+const statsStub = (env) => env.STATS.get(env.STATS.idFromName("global"));
+
+// زر واضح في صفحة التحكم يفتح لوحة الإحصاءات
+const STATS_BUTTON = `<a class="btn stats-link" href="/forceupdate?view=stats">📊 لوحة الإحصاءات</a>`;
+
+const METRIC_LABEL = { active: "نشاط الأجهزة", new: "أجهزة جديدة", attempts: "محاولات الاتصال", accepted: "مكالمات مقبولة" };
+const RANGES = [["1", "اليوم"], ["7", "7 أيام"], ["30", "30 يومًا"], ["90", "90 يومًا"], ["all", "الكل"]];
+const CHART_COLORS = ["#4FF0B0", "#5B8DEF", "#F2B84B", "#E5687A", "#A78BFA", "#38BDF8", "#F472B6", "#94A3B8"];
+
+function countryName(code, locale = "ar") {
+  if (code === "OTHER") return locale === "ar" ? "دول أخرى" : "Other countries";
+  if (code === "ZZ") return locale === "ar" ? "غير محدد" : "Unknown";
+  try { return new Intl.DisplayNames([locale], { type: "region" }).of(code) || code; } catch { return code; }
 }
 
-function statsHtml(stats) {
-  if (!stats) return `<div class="tagline" style="margin-top:2.2rem">الإحصاءات</div><p>تعذّر قراءة الإحصاءات الآن.</p>`;
-  const rate = (r) => (r.attempts > 0 ? Math.round((r.accepted / r.attempts) * 100) + "%" : "—");
-  const cells = (r) => `<td data-m="active">${r.active}</td><td data-m="new">${r.new}</td><td data-m="attempts">${r.attempts}</td><td data-m="accepted">${r.accepted}</td><td>${rate(r)}</td>`;
-  const head = `<tr><th></th><th>نشطة</th><th>جديدة</th><th>محاولات</th><th>مقبولة</th><th>القبول</th></tr>`;
-  const countries = stats.countries.length
-    ? stats.countries.map((r) => `<tr data-country="${r.country}"><th>${r.country === "OTHER" ? "دول أخرى" : r.country === "ZZ" ? "غير محدد" : r.country}</th>${cells(r)}</tr>`).join("")
-    : `<tr><td colspan="6">لا توجد بيانات لهذا اليوم.</td></tr>`;
-  const days = stats.days.map((r) => `<tr data-day="${r.day}"><th><a href="/forceupdate?day=${r.day}">${r.day}</a></th>${cells(r)}</tr>`).join("");
-  return `<div class="tagline" style="margin-top:2.2rem">الإحصاءات</div>
-  <p>الأيام بتوقيت الرياض. «دول أخرى» تجمع كل دولة فيها أقل من ${SMALL_CELL} أجهزة نشطة ذلك اليوم.</p>
-  <h2 class="stats-title">حسب الدولة · ${stats.day}</h2>
-  <div class="stats"><table id="by-country">${head}${countries}</table></div>
-  <h2 class="stats-title">آخر 14 يومًا · كل الدول</h2>
-  <div class="stats"><table id="by-day">${head}${days}</table></div>
-  <p>الأعمدة: أجهزة نشطة، أجهزة جديدة، محاولات اتصال، مكالمات مقبولة، نسبة القبول.</p>
-  <p>الجهاز النشط: معرّف اتصل تطبيقه بالخادم ذلك اليوم. المكالمة المقبولة: قبِلها الطرف الآخر، ولا تعني بالضرورة نجاح الصوت. المحاولة والقبول يُنسبان إلى دولة المتصل.</p>`;
+const fmt = (n) => Number(n).toLocaleString("en-US");
+const pct = (part, whole) => (whole > 0 ? Math.round((part / whole) * 100) + "%" : "—");
+
+// مخطط دائري (SVG) لتوزيع مؤشر على الدول
+function donutChart(items, total) {
+  if (!total) return `<div class="empty">لا توجد بيانات لهذه المدة.</div>`;
+  const R = 80, C = 100, W = 34;
+  let angle = -Math.PI / 2;
+  const arcs = items.filter((i) => i.value > 0).map((item, index) => {
+    const share = item.value / total;
+    const color = CHART_COLORS[index % CHART_COLORS.length];
+    if (share >= 0.9999) return `<circle cx="${C}" cy="${C}" r="${R}" fill="none" stroke="${color}" stroke-width="${W}"/>`;
+    const start = angle, end = angle + share * 2 * Math.PI;
+    angle = end;
+    const point = (a) => `${(C + R * Math.cos(a)).toFixed(2)} ${(C + R * Math.sin(a)).toFixed(2)}`;
+    return `<path d="M ${point(start)} A ${R} ${R} 0 ${share > 0.5 ? 1 : 0} 1 ${point(end)}" fill="none" stroke="${color}" stroke-width="${W}"/>`;
+  }).join("");
+  const legend = items.filter((i) => i.value > 0).map((item, index) =>
+    `<li><span class="dot" style="background:${CHART_COLORS[index % CHART_COLORS.length]}"></span><span class="name">${escapeHtml(item.label)}</span><b>${fmt(item.value)}</b><em>${pct(item.value, total)}</em></li>`).join("");
+  return `<div class="donut"><svg viewBox="0 0 200 200" role="img" aria-label="التوزيع حسب الدولة">${arcs}<text x="100" y="96" text-anchor="middle" class="donut-total">${fmt(total)}</text><text x="100" y="116" text-anchor="middle" class="donut-label">الإجمالي</text></svg><ul class="legend">${legend}</ul></div>`;
+}
+
+// أعمدة يومية: المحاولات والمقبولة
+function dailyBars(days) {
+  const max = Math.max(1, ...days.map((d) => d.attempts));
+  if (!days.some((d) => d.attempts || d.accepted || d.active)) return `<div class="empty">لا توجد بيانات لهذه المدة.</div>`;
+  const W = 720, H = 180, slot = W / days.length, bar = Math.max(1.5, Math.min(18, slot * 0.36));
+  const bars = days.map((d, i) => {
+    const x = i * slot + slot / 2;
+    const h1 = (d.attempts / max) * (H - 10), h2 = (d.accepted / max) * (H - 10);
+    return `<rect x="${(x - bar).toFixed(1)}" y="${(H - h1).toFixed(1)}" width="${bar.toFixed(1)}" height="${h1.toFixed(1)}" fill="#5B8DEF" rx="2"><title>${d.day} · محاولات ${d.attempts}</title></rect>` +
+           `<rect x="${x.toFixed(1)}" y="${(H - h2).toFixed(1)}" width="${bar.toFixed(1)}" height="${h2.toFixed(1)}" fill="#4FF0B0" rx="2"><title>${d.day} · مقبولة ${d.accepted}</title></rect>`;
+  }).join("");
+  return `<svg class="bars" viewBox="0 0 ${W} ${H + 4}" preserveAspectRatio="none" role="img" aria-label="المكالمات يوميًا">${bars}<line x1="0" y1="${H}" x2="${W}" y2="${H}" stroke="#ffffff33"/></svg>
+  <div class="bars-axis"><span>${days[0].day}</span><span class="keys" dir="rtl"><i class="k1"></i>محاولات <i class="k2"></i>مقبولة</span><span>${days[days.length - 1].day}</span></div>`;
+}
+
+async function statsPage(env, url) {
+  const range = RANGES.some(([v]) => v === url.searchParams.get("range")) ? url.searchParams.get("range") : "7";
+  const metric = STAT_METRICS.includes(url.searchParams.get("metric")) ? url.searchParams.get("metric") : "attempts";
+  const country = /^[A-Z]{2,5}$/.test(url.searchParams.get("country") || "") ? url.searchParams.get("country") : "";
+  const q = (url.searchParams.get("q") || "").trim().slice(0, 40);
+  const sort = STAT_METRICS.includes(url.searchParams.get("sort")) ? url.searchParams.get("sort") : "active";
+  let report;
+  try {
+    report = await (await statsStub(env).fetch(`https://stats/report?range=${range}&country=${country}`)).json();
+  } catch {
+    return dashboardShell(`<div class="card"><div class="empty">تعذّر قراءة الإحصاءات الآن.</div></div>`);
+  }
+  const link = (changes) => {
+    const params = { view: "stats", range, metric, country, q, sort, ...changes };
+    return "/forceupdate?" + Object.entries(params).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+  };
+  const total = report.days.reduce((t, d) => { for (const m of STAT_METRICS) t[m] += d[m]; return t; }, { active: 0, new: 0, attempts: 0, accepted: 0 });
+  const peak = report.days.reduce((best, d) => (d.active > best.active ? d : best), report.days[0]);
+  const average = report.days.length ? Math.round((total.active / report.days.length) * 10) / 10 : 0;
+  const kpi = (label, value, note = "") => `<div class="kpi"><span>${label}</span><b>${value}</b>${note ? `<em>${note}</em>` : ""}</div>`;
+
+  // جدول الدول: بحث وفرز
+  const needle = q.toLowerCase();
+  const rows = report.countries
+    .map((r) => ({ ...r, nameAr: countryName(r.country, "ar"), nameEn: countryName(r.country, "en") }))
+    .filter((r) => !needle || r.country.toLowerCase().includes(needle) || r.nameAr.includes(q) || r.nameEn.toLowerCase().includes(needle))
+    .sort((x, y) => y[sort] - x[sort]);
+  const th = (m, label) => `<th><a href="${link({ sort: m })}" class="${sort === m ? "on" : ""}">${label}</a></th>`;
+  const table = rows.length
+    ? rows.map((r) => `<tr data-country="${r.country}"><th><a href="${link({ country: r.country === country ? "" : r.country })}" class="${r.country === country ? "on" : ""}">${escapeHtml(r.nameAr)}</a> <small>${r.country === "OTHER" ? "" : r.country}</small></th><td data-m="active">${r.active}</td><td data-m="new">${r.new}</td><td data-m="attempts">${r.attempts}</td><td data-m="accepted">${r.accepted}</td><td>${pct(r.accepted, r.attempts)}</td></tr>`).join("")
+    : `<tr><td colspan="6" class="empty">لا توجد دولة مطابقة.</td></tr>`;
+
+  const selected = country ? countryName(country, "ar") : "كل الدول";
+  const donutItems = report.countries.map((r) => ({ label: countryName(r.country, "ar"), value: r[metric] })).sort((x, y) => y.value - x.value);
+  const donutTotal = donutItems.reduce((t, i) => t + i.value, 0);
+  const hidden = (name, value) => (value ? `<input type="hidden" name="${name}" value="${escapeHtml(value)}">` : "");
+
+  return dashboardShell(`
+  <header class="head">
+    <div><h1>إحصاءات موجة</h1><p>${report.from === report.to ? report.from : `${report.from} ← ${report.to}`} · بتوقيت الرياض</p></div>
+    <div class="actions"><a class="ghost" href="/forceupdate">→ صفحة التحكم</a><a class="ghost" href="/forceupdate?export=csv">⬇ تصدير CSV</a></div>
+  </header>
+  <nav class="chips">${RANGES.map(([v, label]) => `<a href="${link({ range: v })}" class="${v === range ? "on" : ""}">${label}</a>`).join("")}</nav>
+  ${country ? `<p class="filter">الأرقام اليومية والبطاقات لـ <b>${escapeHtml(selected)}</b> فقط. <a href="${link({ country: "" })}">إلغاء الفلتر</a></p>` : ""}
+  ${country && !report.filterAvailable ? `<p class="filter">هذه الدولة لا تُعرض منفردة لأن أجهزتها أقل من ${SMALL_CELL} في اليوم. تظهر ضمن «دول أخرى».</p>` : ""}
+  <section class="kpis">
+    ${kpi("محاولات الاتصال", fmt(total.attempts))}
+    ${kpi("مكالمات مقبولة", fmt(total.accepted), "نسبة القبول " + pct(total.accepted, total.attempts))}
+    ${kpi("أجهزة جديدة", fmt(total.new))}
+    ${kpi("متوسط الأجهزة النشطة يوميًا", fmt(average), peak && peak.active ? `الأعلى ${fmt(peak.active)} يوم ${peak.day}` : "")}
+  </section>
+  <section class="grid">
+    <div class="card">
+      <div class="card-head"><h2>التوزيع حسب الدولة</h2>
+        <nav class="tabs">${STAT_METRICS.map((m) => `<a href="${link({ metric: m })}" class="${m === metric ? "on" : ""}">${METRIC_LABEL[m]}</a>`).join("")}</nav></div>
+      ${donutChart(donutItems, donutTotal)}
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>المكالمات يوميًا · ${escapeHtml(selected)}</h2></div>
+      ${dailyBars(report.days)}
+    </div>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>الدول</h2>
+      <form method="get" action="/forceupdate" class="search">${hidden("view", "stats")}${hidden("range", range)}${hidden("metric", metric)}${hidden("sort", sort)}
+        <input type="search" name="q" value="${escapeHtml(q)}" placeholder="ابحث عن دولة (السعودية، SA، Kuwait)" aria-label="بحث عن دولة">
+        <button type="submit">بحث</button>${q ? `<a href="${link({ q: "" })}">مسح</a>` : ""}
+      </form></div>
+    <div class="scroll"><table id="by-country"><tr><th>الدولة</th>${th("active", "نشاط الأجهزة")}${th("new", "جديدة")}${th("attempts", "محاولات")}${th("accepted", "مقبولة")}<th>القبول</th></tr>${table}</table></div>
+    <p class="note">اضغط على اسم دولة لفلترة البطاقات والمخطط اليومي بها، وعلى عنوان العمود للترتيب. «نشاط الأجهزة» لمدة أطول من يوم هو مجموع الأجهزة النشطة في كل يوم، فالجهاز الذي استُخدم ثلاثة أيام يُعدّ ثلاث مرات.</p>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>الأيام · ${escapeHtml(selected)}</h2></div>
+    <div class="scroll"><table id="by-day"><tr><th>اليوم</th><th>أجهزة نشطة</th><th>جديدة</th><th>محاولات</th><th>مقبولة</th><th>القبول</th></tr>
+      ${[...report.days].reverse().map((d) => `<tr data-day="${d.day}"><th>${d.day}</th><td>${d.active}</td><td>${d.new}</td><td>${d.attempts}</td><td>${d.accepted}</td><td>${pct(d.accepted, d.attempts)}</td></tr>`).join("")}
+    </table></div>
+  </section>
+  <p class="note">الدولة من رمز توفّره Cloudflare مع الاتصال، وهي تقريبية (VPN والتجوال يغيّرانها). الدولة التي لم تبلغ ${SMALL_CELL} أجهزة نشطة في أي يوم من المدة تُجمع في «دول أخرى». المحاولة والقبول يُنسبان إلى دولة المتصل، والمكالمة المقبولة لا تعني بالضرورة نجاح الصوت. لا تُحفظ معرّفات ولا عناوين IP.</p>`);
+}
+
+function dashboardShell(body) {
+  return `<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>إحصاءات موجة</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #06100d; color: #e8f3ee; font: 15px/1.6 -apple-system, system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 72rem; margin: 0 auto; padding: 22px 16px 40px; }
+  a { color: #4FF0B0; text-decoration: none; }
+  h1 { margin: 0; font-size: 1.7rem; } h2 { margin: 0; font-size: 1.05rem; }
+  .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+  .head p { margin: 2px 0 0; color: #9db0a9; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .ghost, .chips a, .tabs a, .search button, .search a { padding: 7px 14px; border-radius: 999px; border: 1px solid #2b3a35; background: #0d1a16; color: #cfe3da; font: inherit; font-size: .9rem; cursor: pointer; white-space: nowrap; }
+  .chips { display: flex; gap: 8px; margin: 18px 0 6px; flex-wrap: wrap; }
+  .chips a.on, .tabs a.on { background: #4FF0B0; color: #04241A; border-color: #4FF0B0; font-weight: 700; }
+  .filter { margin: 8px 0 0; color: #F2B84B; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 14px 0; }
+  .kpi, .card { background: #0d1a16; border: 1px solid #1f2e29; border-radius: 16px; }
+  .kpi { padding: 14px 16px; display: flex; flex-direction: column; }
+  .kpi span { color: #9db0a9; font-size: .88rem; } .kpi b { font-size: 2rem; line-height: 1.25; font-variant-numeric: tabular-nums; } .kpi em { font-style: normal; color: #4FF0B0; font-size: .82rem; }
+  .grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 12px; }
+  .card { padding: 16px; margin-bottom: 12px; min-width: 0; }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; } .tabs a { padding: 4px 10px; font-size: .8rem; }
+  .donut { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; justify-content: center; }
+  .donut svg { width: 190px; height: 190px; flex: none; }
+  .donut-total { fill: #fff; font-size: 26px; font-weight: 700; } .donut-label { fill: #9db0a9; font-size: 12px; }
+  .legend { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 190px; }
+  .legend li { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid #1f2e29; }
+  .legend .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; } .legend .name { flex: 1; } .legend b { font-variant-numeric: tabular-nums; } .legend em { font-style: normal; color: #9db0a9; width: 3.2em; text-align: left; }
+  .bars { width: 100%; height: 190px; display: block; }
+  .bars-axis { display: flex; justify-content: space-between; color: #9db0a9; font-size: .8rem; margin-top: 6px; direction: ltr; }
+  .keys i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 10px; } .k1 { background: #5B8DEF; } .k2 { background: #4FF0B0; }
+  .search { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .search input { padding: 7px 14px; border-radius: 999px; border: 1px solid #2b3a35; background: #06100d; color: #e8f3ee; font: inherit; font-size: .9rem; min-width: 15rem; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 9px 8px; border-bottom: 1px solid #1f2e29; text-align: center; white-space: nowrap; }
+  tr > th:first-child { text-align: right; font-weight: 600; } tr:first-child th { color: #9db0a9; font-weight: 500; font-size: .85rem; }
+  th a.on { text-decoration: underline; font-weight: 700; } small { color: #9db0a9; font-weight: 400; }
+  .empty { color: #9db0a9; text-align: center; padding: 28px 0; }
+  .note { color: #9db0a9; font-size: .85rem; margin: 10px 0 0; }
+  @media (max-width: 820px) { .kpis { grid-template-columns: repeat(2, 1fr); } .grid { grid-template-columns: 1fr; } .kpi b { font-size: 1.6rem; } .search input { min-width: 0; flex: 1; } }
+</style>
+<main>${body}</main>
+</html>`;
 }
 
 // ---------- إشعارات VoIP عبر Apple (APNs) ----------
@@ -319,7 +476,13 @@ export default {
       // (الإحصاءات تُقرأ بعد التحقق من الدخول فقط)
       settingsCache = { at: 0, value: null }; // صفحة التحكم تقرأ الحالة الفعلية دائمًا
       const current = await readSettings(env);
-      const stats = statsHtml(await readStats(env, url.searchParams.get("day")));
+      const stats = STATS_BUTTON;
+      if (request.method === "GET" && url.searchParams.get("view") === "stats") return adminHtml(await statsPage(env, url));
+      if (request.method === "GET" && url.searchParams.get("export") === "csv") {
+        const csv = await (await statsStub(env).fetch("https://stats/export")).text();
+        return new Response(csv, { headers: { "Content-Type": "text/csv; charset=utf-8", "Cache-Control": "no-store",
+          "Content-Disposition": `attachment; filename="mawja-stats-${riyadhDay()}.csv"` } });
+      }
       if (request.method === "GET") return adminHtml(forceUpdatePage(current, "", true, accessUser, stats));
       // الحفظ يجب أن يأتي من الصفحة نفسها (حماية من نموذج في موقع آخر يستغل دخولك)
       if (request.headers.get("Origin") !== url.origin) {
@@ -438,6 +601,59 @@ export class Stats extends DurableObject {
 
     const empty = () => ({ active: 0, new: 0, attempts: 0, accepted: 0 });
     const today = riyadhDay();
+
+    // تصدير كل الأيام: الدولة التي أجهزتها النشطة أقل من العتبة في يومٍ تُجمع في OTHER لذلك اليوم
+    if (url.pathname === "/export") {
+      const table = {};
+      for (const row of sql.exec("SELECT day, country, metric, n FROM counts ORDER BY day")) {
+        ((table[row.day] ||= {})[row.country] ||= empty())[row.metric] = row.n;
+      }
+      const lines = ["day,country,active_devices,new_devices,call_attempts,accepted_calls"];
+      for (const [dayKey, countries] of Object.entries(table)) {
+        const other = empty();
+        let folded = false;
+        for (const [code, r] of Object.entries(countries)) {
+          if (r.active >= SMALL_CELL) lines.push([dayKey, code, r.active, r.new, r.attempts, r.accepted].join(","));
+          else { folded = true; for (const m of STAT_METRICS) other[m] += r[m]; }
+        }
+        if (folded) lines.push([dayKey, "OTHER", other.active, other.new, other.attempts, other.accepted].join(","));
+      }
+      return new Response(lines.join("\n") + "\n");
+    }
+
+    // تقرير لمدة: أيام متصلة، ومجاميع الدول
+    if (url.pathname === "/report") {
+      const range = url.searchParams.get("range") || "7";
+      const filter = url.searchParams.get("country") || "";
+      const first = sql.exec("SELECT MIN(day) AS d FROM counts").toArray()[0]?.d || today;
+      let from = range === "all" ? first : riyadhDay(Date.now() - (Math.max(1, Math.min(400, Number(range) || 7)) - 1) * 86400000);
+      if (from > today) from = today;
+      const table = {};
+      for (const row of sql.exec("SELECT day, country, metric, n FROM counts WHERE day >= ? AND day <= ?", from, today)) {
+        ((table[row.day] ||= {})[row.country] ||= empty())[row.metric] = row.n;
+      }
+      // الدولة تُعرض باسمها إن بلغت العتبة في يوم واحد على الأقل من المدة
+      const named = new Set();
+      for (const countries of Object.values(table)) for (const [code, r] of Object.entries(countries)) if (r.active >= SMALL_CELL) named.add(code);
+      const bucket = (code) => (named.has(code) ? code : "OTHER");
+      const totals = {};
+      const dayList = [];
+      for (let time = Date.parse(from + "T00:00:00Z"), guard = 0; guard < 400; time += 86400000, guard++) {
+        const dayKey = new Date(time).toISOString().slice(0, 10);
+        if (dayKey > today) break;
+        const entry = { day: dayKey, ...empty() };
+        for (const [code, r] of Object.entries(table[dayKey] || {})) {
+          const key = bucket(code);
+          const sum = (totals[key] ||= { country: key, ...empty() });
+          for (const m of STAT_METRICS) sum[m] += r[m];
+          if (!filter || filter === key) for (const m of STAT_METRICS) entry[m] += r[m];
+        }
+        dayList.push(entry);
+      }
+      const countries = Object.values(totals).sort((x, y) => y.active - x.active);
+      return Response.json({ from, to: today, days: dayList, countries, filterAvailable: !filter || Boolean(totals[filter]) });
+    }
+
     const day = url.searchParams.get("day") || today;
     // آخر 14 يومًا لكل الدول
     const days = [];
