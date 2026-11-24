@@ -104,7 +104,14 @@ jobs:
         if: steps.secrets.outputs.ready == 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/keys"
-          printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
+          key="$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
+          # اللصق من Windows قد يضيف فواصل أسطر CRLF أو مسافات؛ نعيد بناء ملف PEM سليم من المحتوى
+          body=$(printf '%s' "$ASC_KEY_P8" | tr -d '' | sed -e 's/-----BEGIN PRIVATE KEY-----//' -e 's/-----END PRIVATE KEY-----//' | tr -d ' 
+	')
+          { echo "-----BEGIN PRIVATE KEY-----"; printf '%s
+' "$body" | fold -w 64; echo "-----END PRIVATE KEY-----"; } > "$key"
+          echo "key body length: ${#body} characters (a valid .p8 key is about 200)"
+          openssl pkey -in "$key" -noout && echo "key format: valid"
 
       - name: Archive
         if: steps.secrets.outputs.ready == 'true'
