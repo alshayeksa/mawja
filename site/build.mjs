@@ -12,7 +12,7 @@ const out = join(root, "public");
 // بريد التواصل الذي يظهر في صفحتي الخصوصية والدعم. اتركه فارغًا لعرض رابط الموقع فقط.
 const CONTACT_EMAIL = "support@alshaye.ai";
 const DEV_SITE = "https://alshaye.ai";
-const UPDATED = { ar: "24 نوفمبر 2026", en: "November 24, 2026" };
+const UPDATED = { ar: "25 نوفمبر 2026", en: "November 25, 2026" };
 
 const paths = {
   ar: { home: "/", privacy: "/privacy/", support: "/support/" },
@@ -110,10 +110,10 @@ const privacy = {
       ]],
       ["ما يصل إلى خادمنا", [
         "معرّف عشوائي ينشئه التطبيق عند أول فتح. يحتفظ به الخادم، وهو لا يدل على هويتك.",
-        "مفتاح سري ينشئه التطبيق ويحفظه في سلسلة المفاتيح (Keychain). يرسله التطبيق إلى الخادم عبر اتصال مشفّر عند كل اتصال ليثبت أن المعرّف لك. الخادم يحتفظ ببصمة مشفّرة (hash) للمفتاح فقط، لا بالمفتاح نفسه.",
+        "مفتاح سري ينشئه التطبيق ويحفظه في سلسلة المفاتيح (Keychain) في الآيفون، ومشفّرًا بمفتاح في Android Keystore في أندرويد. يرسله التطبيق إلى الخادم عبر اتصال مشفّر عند كل اتصال ليثبت أن المعرّف لك. الخادم يحتفظ ببصمة مشفّرة (hash) للمفتاح فقط، لا بالمفتاح نفسه.",
         "اسم العرض الذي تكتبه محفوظ في جوالك. عند الدعوة أو الاتصال أو الإضافة يُرسل مع معرّفك إلى الطرف الآخر عبر خادمنا، وهو أيضًا جزء من رابط الدعوة الذي تشاركه. الخادم يمرّره ولا يخزّنه.",
         "رسائل إعداد المكالمة بين الجهازين تمر عبر الخادم ولا تُخزَّن.",
-        "رمز إشعارات المكالمات لجهازك، ليصلك الاتصال والتطبيق مغلق. عند ورود اتصال نرسل إشعارًا عبر خدمة Apple للإشعارات يحمل معرّف المتصل واسمه. نحتفظ بآخر رمز فقط، ويُستبدل أو يُحذف عند تغيّره.",
+        "رمز إشعارات المكالمات لجهازك، ليصلك الاتصال والتطبيق مغلق. عند ورود اتصال نرسل إشعارًا يحمل معرّف المتصل واسمه ورقم غرفة المكالمة، عبر خدمة Apple للإشعارات في الآيفون، وعبر Firebase Cloud Messaging من Google في أندرويد. نحتفظ بآخر رمز فقط، ويُستبدل أو يُحذف عند تغيّره.",
         "يسأل التطبيق الخادم عند فتحه عن حالة الخدمة وأحدث إصدار مطلوب.",
       ]],
       ["إحصاءات الاستخدام", [
@@ -130,19 +130,21 @@ const privacy = {
       ]],
       ["الأذونات", [
         "الميكروفون: يُستخدم أثناء المكالمة فقط.",
-        "الشبكة المحلية: للاتصال المباشر بطرف على نفس شبكة Wi‑Fi.",
-        "الكاميرا: التطبيق لا يستخدمها. قد يظهر إذنها في معلومات التطبيق لأن مكتبة الاتصال تدعمها تقنيًا.",
+        "الشبكة المحلية (الآيفون): للاتصال المباشر بطرف على نفس شبكة Wi‑Fi.",
+        "الإشعارات (أندرويد): لعرض المكالمة الواردة والمكالمة الفائتة، وشاشة المكالمة الواردة فوق القفل.",
+        "الخدمة الظاهرة أثناء المكالمة (أندرويد): تُبقي الرنين والصوت يعملان إذا خرجت من التطبيق، وتظهر بإشعار فيه زر الإنهاء. تتوقف بانتهاء المكالمة.",
+        "الكاميرا (الآيفون): التطبيق لا يستخدمها. قد يظهر إذنها في معلومات التطبيق لأن مكتبة الاتصال تدعمها تقنيًا.",
       ]],
       ["الأطراف الأخرى", [
         "خادمنا يعمل على شبكة Cloudflare، التي تعالج بيانات الاتصال التقنية (مثل عنوان IP) لتوصيل الطلبات وحماية الخدمة، وفق سياسة Cloudflare. لم نفعّل تسجيل الطلبات في خدمتنا.",
-        "خدمة Apple للإشعارات توصل إشعار المكالمة إلى جهازك وفق سياسة Apple.",
+        "خدمة Apple للإشعارات (الآيفون) وFirebase Cloud Messaging من Google (أندرويد) توصلان إشعار المكالمة إلى جهازك وفق سياستيهما. لا نستخدم من Firebase غير الإشعارات: لا تحليلات ولا تقارير أعطال.",
         "متاجر التطبيقات (Apple و Google) تعالج بيانات التنزيل والتحديث وفق سياساتها.",
         "رابط الدعوة الذي تشاركه يحتوي معرّفك واسم العرض. من يحصل عليه يستطيع الاتصال بك.",
       ]],
       ["الاحتفاظ والحذف", [
         "المعرّف وبصمة المفتاح ورمز الإشعارات وقائمة الحظر تبقى في الخادم إلى أن تحذفها.",
         "من داخل التطبيق: «عن التطبيق» ثم «حذف بياناتي». يحذف هذا من الخادم معرّفك وبصمة المفتاح ورمز الإشعارات وقائمة الحظر، ويحذف من جوالك المعرّف والمفتاح واسم العرض وجهات الاتصال وسجل المكالمات، ثم يبدأ التطبيق بمعرّف جديد. التطبيق يثبت ملكيتك للمعرّف بالمفتاح المحفوظ في جوالك.",
-        "حذف التطبيق من الجوال يحذف جهات الاتصال وسجل المكالمات واسم العرض. أما المعرّف والمفتاح فمحفوظان في سلسلة المفاتيح، وقد يُبقيهما النظام بعد حذف التطبيق فيُستخدمان من جديد عند إعادة التثبيت. لحذفهما نهائيًا استخدم «حذف بياناتي» قبل حذف التطبيق.",
+        "حذف التطبيق من الجوال يحذف جهات الاتصال وسجل المكالمات واسم العرض. في الآيفون، المعرّف والمفتاح محفوظان في سلسلة المفاتيح، وقد يُبقيهما النظام بعد حذف التطبيق فيُستخدمان من جديد عند إعادة التثبيت. في أندرويد يُحذفان مع التطبيق، ولا يُنسخان احتياطيًا. لحذفهما من الخادم أيضًا استخدم «حذف بياناتي» قبل حذف التطبيق.",
         "الأعداد المجمّعة السابقة تبقى بعد حذف بياناتك، لأنها لا ترتبط بك.",
         "إذا لم يعد التطبيق عندك، تواصل معنا. رابط الدعوة وحده لا يثبت أن المعرّف لك، فسنطلب تأكيدًا إضافيًا قبل الحذف.",
       ]],
@@ -172,10 +174,10 @@ const privacy = {
       ]],
       ["What reaches our server", [
         "A random identifier that the app creates the first time it opens. The server keeps it, and it does not reveal who you are.",
-        "A secret key that the app creates and stores in the Keychain. The app sends it to the server over an encrypted connection each time it connects, to prove the identifier is yours. The server keeps only a hash of the key, not the key itself.",
+        "A secret key that the app creates and stores in the Keychain on iPhone, and encrypted with an Android Keystore key on Android. The app sends it to the server over an encrypted connection each time it connects, to prove the identifier is yours. The server keeps only a hash of the key, not the key itself.",
         "The display name you type is stored on your phone. When you invite, call, or add someone, it is sent with your identifier to the other person through our server, and it is also part of the invite link you share. The server relays it and does not store it.",
         "Call setup messages between the two devices pass through the server and are not stored.",
-        "Your device's call notification token, so calls can reach you when the app is closed. When someone calls you, we send a notification through Apple's push service containing the caller's identifier and name. We keep only the latest token, and it is replaced or deleted when it changes.",
+        "Your device's call notification token, so calls can reach you when the app is closed. When someone calls you, we send a notification containing the caller's identifier, name, and call room number, through Apple's push service on iPhone and through Google's Firebase Cloud Messaging on Android. We keep only the latest token, and it is replaced or deleted when it changes.",
         "When the app opens, it asks the server for the service status and the minimum required version.",
       ]],
       ["Usage statistics", [
@@ -192,19 +194,21 @@ const privacy = {
       ]],
       ["Permissions", [
         "Microphone: used only during a call.",
-        "Local network: to connect directly to someone on the same Wi‑Fi network.",
-        "Camera: the app does not use it. The permission may be listed in the app's information because the calling library technically supports it.",
+        "Local network (iPhone): to connect directly to someone on the same Wi‑Fi network.",
+        "Notifications (Android): to show incoming and missed calls, and the incoming call screen over the lock screen.",
+        "Foreground service during a call (Android): keeps ringing and audio working if you leave the app, shown as a notification with an End button. It stops when the call ends.",
+        "Camera (iPhone): the app does not use it. The permission may be listed in the app's information because the calling library technically supports it.",
       ]],
       ["Other parties", [
         "Our server runs on Cloudflare's network, which processes technical connection data (such as IP addresses) to deliver requests and protect the service, under Cloudflare's own policy. We have not enabled request logging on our service.",
-        "Apple's push notification service delivers the call notification to your device under Apple's policy.",
+        "Apple's push notification service (iPhone) and Google's Firebase Cloud Messaging (Android) deliver the call notification to your device under their own policies. We use Firebase for notifications only: no analytics and no crash reporting.",
         "App stores (Apple and Google) process download and update data under their own policies.",
         "The invite link you share contains your identifier and display name. Anyone who has it can call you.",
       ]],
       ["Retention and deletion", [
         "The identifier, key hash, notification token, and block list remain on the server until you delete them.",
         "Inside the app: “About”, then “Delete my data”. This deletes your identifier, key hash, notification token, and block list from the server, and deletes the identifier, key, display name, contacts, and call history from your phone. The app then starts with a new identifier. The app proves you own the identifier with the key stored on your phone.",
-        "Deleting the app from your phone deletes your contacts, call history, and display name. The identifier and key are stored in the Keychain, and the system may keep them after the app is deleted, so they can be used again if you reinstall. To delete them permanently, use “Delete my data” before deleting the app.",
+        "Deleting the app from your phone deletes your contacts, call history, and display name. On iPhone, the identifier and key are stored in the Keychain, and the system may keep them after the app is deleted, so they can be used again if you reinstall. On Android they are deleted with the app and are not backed up. To delete them from the server as well, use “Delete my data” before deleting the app.",
         "Past aggregated counts remain after you delete your data, because they are not linked to you.",
         "If you no longer have the app, contact us. An invite link alone does not prove the identifier is yours, so we will ask for additional confirmation before deleting.",
       ]],
@@ -229,8 +233,8 @@ const support = {
       ["كيف أضيف صديقًا؟", "اضغط زر (+) ثم «دعوة صديق»، واكتب اسمك، وأرسل رابط الدعوة. عندما يضغط صديقك الرابط ويختار «إضافة» يظهر كل منكما في جهات اتصال الآخر. يمكنك أيضًا لصق رابط صديقك من (+) ثم «إضافة برابط»."],
       ["لماذا لا يصل اتصالي؟", "الاتصال يصل إلى الطرف الآخر حتى لو كان تطبيقه مغلقًا، بشرط أن يكون جواله متصلًا بالإنترنت وأن يكون قد فتح التطبيق مرة واحدة على الأقل بعد تثبيته. إذا ظهر أنه غير متاح، اطلب منه فتح التطبيق ثم أعد الاتصال."],
       ["ظهرت «تعذّر الاتصال المباشر». ماذا أفعل؟", "موجة يوصل الصوت مباشرة بين الجهازين دون خادم وسيط. بعض الشبكات، خصوصًا بعض شبكات الجوال والشبكات المقيّدة، تمنع هذا النوع من الاتصال. جرّب شبكة Wi‑Fi أخرى أو بدّل بين Wi‑Fi وبيانات الجوال، وأغلق أي VPN."],
-      ["لا أسمع الطرف الآخر أو لا يسمعني", "تأكد من السماح للميكروفون: الإعدادات ← موجة ← الميكروفون. تأكد أن الصوت مرفوع، وجرّب زر «مكبّر الصوت» أثناء المكالمة. إذا ظهر طلب إذن «الشبكة المحلية» فاختر «سماح»."],
-      ["لا أسمع الرنين", "المكالمة الواردة تظهر بشاشة مكالمات الآيفون وترنّ مثل أي مكالمة. إذا كان الجوال على الصامت أو في وضع تركيز فقد لا تسمع الرنين."],
+      ["لا أسمع الطرف الآخر أو لا يسمعني", "تأكد من السماح للميكروفون: في الآيفون الإعدادات ← موجة ← الميكروفون، وفي أندرويد الإعدادات ← التطبيقات ← موجة ← الأذونات. تأكد أن الصوت مرفوع، وجرّب زر «مكبّر الصوت» أثناء المكالمة. إذا ظهر طلب إذن «الشبكة المحلية» فاختر «سماح»."],
+      ["لا أسمع الرنين", "في الآيفون تظهر المكالمة الواردة بشاشة مكالمات النظام وترنّ مثل أي مكالمة. في أندرويد تظهر بإشعار مكالمة واردة فيه «قبول» و«رفض»، فتأكد من السماح لموجة بالإشعارات. إذا كان الجوال على الصامت أو في وضع تركيز أو عدم الإزعاج فقد لا تسمع الرنين."],
       ["كيف أغيّر اللغة؟", "من الشاشة الرئيسية اضغط زر 🌐 في الأعلى. يتبدل التطبيق بين العربية والإنجليزية فورًا ويحفظ اختيارك."],
       ["كيف أحذف جهة اتصال أو بياناتي؟", "لحذف جهة اتصال: اضغط عليها مطوّلًا ثم «حذف». لحذف كل بياناتك من الجوال ومن الخادم: اضغط (i) لفتح «عن التطبيق»، ثم «حذف بياناتي». بعدها يبدأ التطبيق بمعرّف جديد، وروابط دعوتك القديمة تتوقف عن العمل."],
       ["ظهرت «الخدمة متوقفة مؤقتًا» أو «يتوفر تحديث ضروري»", "الأولى تعني أننا أوقفنا الخدمة مؤقتًا للصيانة، وسيعود التطبيق تلقائيًا. الثانية تعني أن نسختك قديمة، فاضغط «تحديث»."],
@@ -245,8 +249,8 @@ const support = {
       ["How do I add a friend?", "Tap the (+) button, then “Invite a friend”, type your name, and send your invite link. When your friend taps the link and chooses “Add”, you both appear in each other's contacts. You can also paste a friend's link from (+), then “Add by link”."],
       ["Why doesn't my call go through?", "A call reaches the other person even when their app is closed, as long as their phone is online and they have opened the app at least once after installing it. If you see that they are not available, ask them to open the app and call again."],
       ["I see “A direct connection could not be made”. What should I do?", "Mawja sends audio directly between the two devices with no relay server. Some networks, especially certain mobile and restricted networks, block this kind of connection. Try another Wi‑Fi network, switch between Wi‑Fi and mobile data, and turn off any VPN."],
-      ["I can't hear the other person, or they can't hear me", "Make sure microphone access is allowed: Settings > Mawja > Microphone. Check that the volume is up, and try the “Speaker” button during the call. If you are asked for “Local Network” access, choose “Allow”."],
-      ["I can't hear the ringtone", "An incoming call appears on the iPhone's call screen and rings like any other call. If the phone is on silent or in a Focus mode, you may not hear it ring."],
+      ["I can't hear the other person, or they can't hear me", "Make sure microphone access is allowed: on iPhone, Settings > Mawja > Microphone; on Android, Settings > Apps > Mawja > Permissions. Check that the volume is up, and try the “Speaker” button during the call. If you are asked for “Local Network” access, choose “Allow”."],
+      ["I can't hear the ringtone", "On iPhone, an incoming call appears on the system call screen and rings like any other call. On Android, it appears as an incoming call notification with Accept and Decline, so make sure Mawja is allowed to show notifications. If the phone is on silent, in a Focus mode, or in Do Not Disturb, you may not hear it ring."],
       ["How do I change the language?", "On the home screen, tap the 🌐 button at the top. The app switches between Arabic and English immediately and remembers your choice."],
       ["How do I delete a contact or my data?", "To delete a contact, touch and hold it, then choose “Delete”. To delete all your data from the phone and the server, tap (i) to open “About”, then “Delete my data”. The app then starts with a new identifier, and your old invite links stop working."],
       ["I see “Service is temporarily paused” or “An update is required”", "The first means we have paused the service for maintenance, and the app will resume automatically. The second means your version is out of date, so tap “Update”."],

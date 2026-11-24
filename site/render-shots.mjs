@@ -128,8 +128,10 @@ export function call(lang) {
 }
 
 // نافذة «دعوة صديق» (InviteView في التطبيق). رمز QR لرابط تجريبي بمعرّف وهمي، من site/qr-sample-<lang>.svg
-export function invite(lang) {
+export function invite(lang, platform = "ios") {
   const t = T[lang];
+  // نص المسح في أندرويد يذكر «الجوال» لا «الآيفون»، كما في التطبيق
+  const scan = platform === "android" ? (lang === "ar" ? "أو امسح الرمز بكاميرا الجوال الآخر" : "Or scan this code with the other phone's camera") : t.scan;
   const qr = readFileSync(join(root, `site/qr-sample-${lang}.svg`), "utf8").replace("<svg ", '<svg width="150" height="150" style="display:block" ');
   const label = (text) => `<div style="font-size:13px;color:${SUB};padding:0 4px">${text}</div>`;
   return frame(t, `
@@ -146,7 +148,7 @@ export function invite(lang) {
         <div style="margin-top:8px;padding:14px;border-radius:18px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:17px;font-weight:700;color:${INK};background:linear-gradient(180deg,#4FF0B0,#22B085);box-shadow:0 2px 14px rgba(79,240,176,.35)">${ic("share", 19, INK)}${t.share}</div>
         <div style="padding:13px;border-radius:18px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:17px;font-weight:500;color:${MINT};${glass}">${ic("copy", 18, MINT)}${t.copy}</div>
         <div style="font-size:13px;color:${SUB};padding:0 4px;line-height:1.5">${t.inviteNote}</div>
-        <div style="margin-top:8px">${label(t.scan)}</div>
+        <div style="margin-top:8px">${label(scan)}</div>
         <div style="align-self:center;padding:12px;border-radius:18px;background:#fff">${qr}</div>
       </div>
     </div>`);
