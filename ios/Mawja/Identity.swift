@@ -60,18 +60,38 @@ enum Keychain {
 struct Contact: Codable, Identifiable, Equatable {
     let id: String
     var name: String
+    /// أضافك هو عبر رابطك (إضافة متبادلة)، ولم تضفه أنت يدويًا
+    var viaLink: Bool?
 }
 
-enum ContactStore {
-    private static let storageKey = "contacts.v1"
+/// سجل مكالمة واحدة، محفوظ في الجهاز فقط.
+struct CallRecord: Codable, Identifiable, Equatable {
+    var id = UUID()
+    let contactID: String
+    let name: String
+    let date: Date
+    let outgoing: Bool
+    let answered: Bool
+    let duration: Int // بالثواني
+}
 
-    static func load() -> [Contact] {
-        guard let data = UserDefaults.standard.data(forKey: storageKey),
-              let list = try? JSONDecoder().decode([Contact].self, from: data) else { return [] }
+enum LocalStore {
+    private static let contactsKey = "contacts.v1"
+    private static let callsKey = "calls.v1"
+    static let maxRecords = 100
+
+    static func loadContacts() -> [Contact] { load(contactsKey) }
+    static func save(_ contacts: [Contact]) { store(contacts, contactsKey) }
+    static func loadCalls() -> [CallRecord] { load(callsKey) }
+    static func save(_ calls: [CallRecord]) { store(calls, callsKey) }
+
+    private static func load<T: Decodable>(_ key: String) -> [T] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let list = try? JSONDecoder().decode([T].self, from: data) else { return [] }
         return list
     }
 
-    static func save(_ contacts: [Contact]) {
-        if let data = try? JSONEncoder().encode(contacts) { UserDefaults.standard.set(data, forKey: storageKey) }
+    private static func store<T: Encodable>(_ list: [T], _ key: String) {
+        if let data = try? JSONEncoder().encode(list) { UserDefaults.standard.set(data, forKey: key) }
     }
 }

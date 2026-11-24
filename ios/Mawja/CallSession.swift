@@ -21,6 +21,8 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
     @Published private(set) var isSpeakerOn = false
     @Published private(set) var detail = ""   // نوع المسار المستخدم، للتشخيص
     @Published private(set) var isUnstable = false
+    @Published private(set) var connectedAt: Date?   // بداية الصوت، لعدّاد المدة وسجل المكالمات
+    private(set) var endedAt: Date?
 
     let role: Role
     let room: String
@@ -267,6 +269,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
         case .connected, .completed:
             attemptTimer?.invalidate()
             connectedOnce = true
+            if connectedAt == nil { connectedAt = Date() }
             isUnstable = false
             phase = .connected
             startStats()
@@ -298,6 +301,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
     private func finish(_ message: String, notify: Bool = false) {
         guard !ended else { return }
         ended = true
+        endedAt = Date()
         if notify { socket.send(["type": "end"]) }
         closePeer()
         audioTrack?.isEnabled = false

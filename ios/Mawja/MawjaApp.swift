@@ -6,7 +6,7 @@ struct MawjaApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        Tajawal.applyNavigationBarFonts()
+        Tajawal.applyUIKitFonts()
     }
 
     var body: some Scene {
@@ -16,7 +16,8 @@ struct MawjaApp: App {
                 .environment(\.layoutDirection, .rightToLeft)
                 .environment(\.locale, Locale(identifier: "ar"))
                 .environment(\.font, .tajawal(.body)) // الخط الافتراضي لكل النصوص
-                .onOpenURL { model.handleOpenURL($0) }
+                .tint(Brand.green)
+                .onOpenURL { model.openLink($0.absoluteString) }
                 .onChange(of: scenePhase) { phase in
                     // الدعوات تصل والتطبيق في الواجهة فقط (الرنين في الخلفية مرحلة لاحقة)
                     if phase == .active { model.activate() } else if phase == .background { model.deactivate() }

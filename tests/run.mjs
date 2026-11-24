@@ -3,8 +3,6 @@
 //  2) مكالمات WebRTC حقيقية بين متصفحين (Chrome أو Edge) بميكروفون وهمي على نفس الجهاز
 // ملاحظة: كل هذا على جهاز واحد، فلا يثبت عبور NAT بين شبكتين مختلفتين.
 import { spawn, execSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { chromium } from "playwright-core";
 
 const PORT = 8799;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -85,12 +83,17 @@ function client(room, role, origin = BASE) {
 }
 
 async function signalingTests() {
-  await test("الصفحة الرئيسية تُخدم مع ترويسات الأمان", async () => {
+  await test("الصفحة الرئيسية: صفحة العلامة مع ترويسات الأمان", async () => {
     const r = await fetch(BASE + "/");
     const html = await r.text();
-    assert(r.ok && html.includes('dir="rtl"'), "index not served");
-    assert((r.headers.get("permissions-policy") || "").includes("microphone=(self)"), "missing Permissions-Policy");
-    assert((r.headers.get("content-security-policy") || "").includes("default-src 'self'"), "missing CSP");
+    assert(r.ok && html.includes('dir="rtl"') && html.includes("Shaye Alshaye") && html.includes("alshaye.ai"), "home page");
+    assert((r.headers.get("content-security-policy") || "").includes("default-src 'none'"), "missing CSP");
+  });
+  await test("التحديث الإلزامي /update: JSON للتطبيق وصفحة للمتصفح", async () => {
+    const info = await (await fetch(BASE + "/update", { headers: { Accept: "application/json" } })).json();
+    assert(Number.isInteger(info.minBuild) && info.url.startsWith("https://"), JSON.stringify(info));
+    const html = await (await fetch(BASE + "/update")).text();
+    assert(html.includes("تحديث") && html.includes(info.url), "update page");
   });
   await test("مسار غرفة بمعرّف غير صالح ← 404، وبدون WebSocket ← 426", async () => {
     assert((await fetch(BASE + "/room/short")).status === 404, "expected 404");
@@ -121,6 +124,9 @@ async function signalingTests() {
     const r = await fetch(`${BASE}/u/${id}`);
     const html = await r.text();
     assert(r.ok && html.includes(`mawja://u/${id}`) && html.includes('dir="rtl"'), "landing page");
+    const named = await (await fetch(`${BASE}/u/${id}?n=${encodeURIComponent('محمد <b>"x"')}`)).text();
+    assert(named.includes("محمد &lt;b&gt;") && !named.includes('<b>"x"'), "name must be escaped");
+    assert(named.includes(`mawja://u/${id}?n=`), "name passed to the app link");
     assert((await fetch(BASE + "/u/not-a-valid-id")).status === 404, "invalid id should 404");
   });
   // ---- هوية المستخدم والدعوات (ما سيستخدمه تطبيق iOS) ----
@@ -174,6 +180,9 @@ async function signalingTests() {
     k.send({ type: "decline", to: mId, room: inv.room, reason: "busy" });
     const d = await m.next("declined");
     assert(d.from === kId && d.room === inv.room && d.reason === "busy", JSON.stringify(d));
+    k.send({ type: "hello", to: mId, name: "خالد" });
+    const hello = await m.next("hello");
+    assert(hello.from === kId && hello.name === "خالد", JSON.stringify(hello));
     m.send({ type: "cancel", to: kId, room: inv.room });
     assert((await k.next("cancelled")).from === mId, "cancel not relayed");
     m.close(); k.close();
@@ -241,182 +250,6 @@ async function signalingTests() {
   });
 }
 
-// ---------- اختبارات المتصفح ----------
-function browserPath() {
-  const candidates = [
-    "C:/Program Files/Google/Chrome/Application/chrome.exe",
-    "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
-    "/usr/bin/google-chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  ];
-  return process.env.CHROME_PATH || candidates.find(existsSync);
-}
-
-const IP_RE = /\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){4,7}\b|\.local\b/i;
-
-async function browserTests() {
-  const exe = browserPath();
-  if (!exe) { console.log("SKIP  اختبارات المتصفح (لم يُعثر على Chrome/Edge؛ حدّد CHROME_PATH)"); return; }
-  const browser = await chromium.launch({
-    executablePath: exe, headless: true,
-    args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required"],
-  });
-  const newPage = async (init) => {
-    const ctx = await browser.newContext({ permissions: ["microphone"] });
-    if (init) await ctx.addInitScript(init);
-    const page = await ctx.newPage();
-    page.on("pageerror", (e) => console.log("   [pageerror]", e.message));
-    return page;
-  };
-  const status = (p) => p.locator("#status").textContent();
-  const result = (p, kind, ms = 20000) => p.waitForFunction((k) => document.body.dataset.result === k, kind, { timeout: ms });
-  const stageState = (p, name) => p.locator(`[data-stage="${name}"]`).getAttribute("data-state");
-
-  async function setupCall(hostInit, guestInit) {
-    const host = await newPage(hostInit);
-    await host.goto(BASE + "/");
-    await host.click("#startCall");
-    await host.waitForFunction(() => document.getElementById("link").value.includes("#"));
-    const link = (await host.inputValue("#link")).replace(/^https?:\/\/[^/]+/, BASE);
-    assert(/#[A-Za-z0-9_-]{22}$/.test(link), "bad invite link " + link);
-    const guest = await newPage(guestInit);
-    await guest.goto(link);
-    await guest.waitForSelector("#startCall:not([hidden]):not([disabled])");
-    assert((await guest.textContent("#startCall")).trim() === "قبول المكالمة", "guest button label");
-    await host.waitForFunction(() => document.getElementById("status").textContent.includes("فتح الدعوة"));
-    return { host, guest };
-  }
-
-  await test("مكالمة كاملة: قبول ← مسار مباشر ← حزم صوت بالاتجاهين ← إنهاء يصل للطرف الآخر", async () => {
-    const { host, guest } = await setupCall();
-    await guest.click("#startCall");
-    for (const p of [host, guest]) {
-      await p.waitForFunction(() => document.querySelector('[data-stage="audio"]').dataset.state === "ok", null, { timeout: 20000 });
-      assert((await stageState(p, "signal")) === "ok", "signal stage not ok");
-      assert((await stageState(p, "path")) === "ok", "path stage not ok");
-    }
-    await sleep(3500); // لتصل إحصاءات الطرف الآخر
-    const details = await host.locator("#details").textContent();
-    const counts = await host.evaluate(() => [...document.querySelectorAll("#localStats dd")].map((d) => d.textContent));
-    assert(/host|srflx|prflx/.test(details), "candidate type not shown");
-    assert(!/relay/.test(await host.locator("#localStats").textContent()), "relay candidate in use?!");
-    assert((await host.locator("#remoteStats").textContent()).includes("حزم أرسلها"), "remote stats not shared");
-    await host.click("#details summary");
-    await guest.click("#details summary");
-    for (const p of [host, guest]) {
-      const text = await p.locator("body").innerText();
-      assert(!IP_RE.test(text), "page shows something that looks like an IP / mDNS address");
-    }
-    await host.click("#end");
-    await result(host, "ended");
-    await result(guest, "peer");
-    assert((await status(guest)).includes("أنهى الطرف الآخر"), await status(guest));
-    // الميكروفون أُوقف عند الطرفين
-    await host.context().close(); await guest.context().close();
-    return counts.join(" | ");
-  });
-
-  await test("مغادرة الصفحة أثناء المكالمة تُبلغ الطرف الآخر", async () => {
-    const { host, guest } = await setupCall();
-    await guest.click("#startCall");
-    await host.waitForFunction(() => document.querySelector('[data-stage="path"]').dataset.state === "ok", null, { timeout: 20000 });
-    await guest.goto("about:blank"); // pagehide
-    await result(host, "peer");
-    const s = await status(host);
-    assert(s.includes("أنهى الطرف الآخر") || s.includes("غادر الطرف الآخر"), s);
-    await host.context().close(); await guest.context().close();
-    return s;
-  });
-
-  // نحاكي شبكة تمنع المسار المباشر: نحذف كل مرشحي ICE من الوصف البعيد، ونقصّر المهلة
-  const blockIce = `
-    window.__dcConfig = { attemptTimeoutMs: 4000, gatherTimeoutMs: 1500 };
-    window.__attempts = 0;
-    const orig = RTCPeerConnection.prototype.setRemoteDescription;
-    RTCPeerConnection.prototype.setRemoteDescription = function (d) {
-      window.__attempts++;
-      const sdp = d.sdp.split(/\\r?\\n/).filter(l => !l.startsWith("a=candidate")).join("\\r\\n");
-      return orig.call(this, { type: d.type, sdp });
-    };
-    RTCPeerConnection.prototype.addIceCandidate = async function () {};
-  `;
-  await test("فشل المسار المباشر ← إعادة محاولة واحدة تلقائيًا ← رسالة للطرفين", async () => {
-    const { host, guest } = await setupCall(blockIce, blockIce);
-    await guest.click("#startCall");
-    await result(host, "no-path", 30000);
-    await result(guest, "no-path", 10000);
-    for (const p of [host, guest]) {
-      assert((await status(p)) === "تعذّر الاتصال المباشر، جرّب شبكة ثانية.", await status(p));
-      assert((await p.textContent("#hint")).includes("إنشاء مسار الصوت"), "stage hint missing");
-      assert((await stageState(p, "signal")) === "ok", "signal should be ok (distinguish from signaling failure)");
-      assert((await stageState(p, "mic")) === "ok", "mic should be ok");
-      await p.waitForFunction(() => document.getElementById("hint").textContent.includes("السبب المرجّح"), null, { timeout: 5000 });
-      const text = await p.locator("body").innerText(); // التفاصيل مفتوحة تلقائيًا عند الفشل
-      assert(text.includes("مرشّحات هذا الجهاز"), "candidate summary missing");
-      assert(!IP_RE.test(text), "failure diagnostics show an address");
-    }
-    console.log("   host hint:", await host.textContent("#hint"));
-    console.log("   host candidates:", await host.evaluate(() => [...document.querySelectorAll("#localStats div")].slice(-3).map(d => d.textContent).join(" | ")));
-    const remoteText = await host.locator("#remoteStats").textContent();
-    assert(remoteText.includes("سلوك NAT عنده") && remoteText.includes("مرشّحاته"), "peer diagnostics not shared before connection: " + remoteText);
-    await host.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE });
-    await host.click("#copyDiag");
-    const copied = await host.evaluate(() => navigator.clipboard.readText());
-    assert(copied.includes("تعذّر الاتصال المباشر") && copied.includes("الطرف الآخر:"), "copy diagnosis text: " + copied.slice(0, 80));
-    assert(!IP_RE.test(copied), "copied diagnosis contains an address");
-    console.log("   copied diagnosis:\n" + copied.split("\n").map((l) => "     " + l).join("\n"));
-    // تقارير التشخيص التلقائية: وصلت من الطرفين، ومحمية بمفتاح، وبلا عناوين
-    await sleep(1500);
-    assert((await fetch(BASE + "/reports")).status === 401, "reports readable without key");
-    const reports = await (await fetch(BASE + "/reports", { headers: { Authorization: "Bearer local-test-key" } })).json();
-    const mine = reports.filter((r) => r.kind === "no-path").slice(0, 2);
-    assert(mine.length === 2 && new Set(mine.map((r) => r.role)).size === 2, "expected no-path reports from host and guest");
-    assert(mine[0].text.includes("فحوص الاتصال") && !IP_RE.test(mine[0].text), "report content");
-    assert(mine[0].text.includes("مرشحات وصلت عبر التنسيق:") && /srflx IPv4 udp|host (IPv4|mDNS) udp/.test(mine[0].text), "signaling candidate log missing");
-    console.log("   report candidate log:", mine[0].text.slice(mine[0].text.lastIndexOf("مرشحات أُرسلت عبر التنسيق:")).split("\n").slice(0, 8).join(" / "));
-    const forged = await fetch(BASE + "/report", { method: "POST", body: "{}", headers: { Origin: "https://evil.example" } });
-    assert(forged.status === 403, "cross-origin report accepted");
-    const attempts = await guest.evaluate(() => window.__attempts);
-    assert(attempts === 2, "expected exactly 2 offers at guest, got " + attempts);
-    await host.context().close(); await guest.context().close();
-    return "offers received by guest: " + attempts;
-  });
-
-  const denyMic = `
-    navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("denied", "NotAllowedError"));
-  `;
-  await test("رفض إذن الميكروفون عند الضيف ← رسالة ميكروفون للطرفين (لا رسالة مسار)", async () => {
-    const { host, guest } = await setupCall(null, denyMic);
-    await guest.click("#startCall");
-    await result(guest, "mic");
-    await result(host, "mic");
-    assert((await status(guest)).includes("رُفض إذن الميكروفون"), await status(guest));
-    assert((await status(host)).includes("لم يسمح الطرف الآخر بالميكروفون"), await status(host));
-    await host.context().close(); await guest.context().close();
-  });
-
-  await test("رفض الميكروفون عند صاحب الدعوة ← لا تُنشأ غرفة ويمكن إعادة المحاولة", async () => {
-    const host = await newPage(denyMic);
-    await host.goto(BASE + "/");
-    await host.click("#startCall");
-    await host.waitForFunction(() => document.getElementById("status").textContent.includes("رُفض إذن الميكروفون"));
-    assert(await host.locator("#invite").isHidden(), "invite shown despite mic failure");
-    assert(!(await host.locator("#startCall").isDisabled()), "retry button disabled");
-    await host.context().close();
-  });
-
-  await test("رابط دعوة قديم أو مشوّه", async () => {
-    const p = await newPage();
-    await p.goto(`${BASE}/#${roomId()}`);
-    await result(p, "signal");
-    assert((await status(p)).includes("الدعوة غير متاحة"), await status(p));
-    await p.goto(`${BASE}/#abc`);
-    await p.waitForFunction(() => document.getElementById("status").textContent.includes("غير صالح"));
-    await p.context().close();
-  });
-
-  await browser.close();
-}
-
 let dev;
 // حارس: إذا علق أي اختبار نوقف wrangler dev ونخرج بدل ترك عمليات معلّقة
 setTimeout(() => { console.error("TIMEOUT: test run exceeded 240s"); stopDev(dev); process.exit(2); }, 240000).unref();
@@ -424,7 +257,6 @@ try {
   dev = await startDev();
   console.log("wrangler dev ready on", BASE);
   await signalingTests();
-  await browserTests();
 } catch (e) {
   console.error(e);
   failures++;

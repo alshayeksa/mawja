@@ -108,7 +108,7 @@ npm run deploy
 القراءة بمفتاح سري فقط:
 
 ```bash
-curl -H "Authorization: Bearer $(cat .report-key)" https://call.alshaye.ai/reports
+curl -H "Authorization: Bearer $(cat .report-key)" https://mawja.alshaye.ai/reports
 ```
 
 - المفتاح محفوظ كسر في Cloudflare (`REPORT_KEY`)، ونسخته المحلية في `.report-key`، وهو مستبعد من git.

@@ -1,0 +1,6 @@
+{
+  "images" : [
+    { "filename" : "mawja-logo.png", "idiom" : "universal" }
+  ],
+  "info" : { "author" : "xcode", "version" : 1 }
+}

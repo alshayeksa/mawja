@@ -7,10 +7,12 @@ compatibility_date = "2026-06-01"
 workers_dev = false
 
 # نطاق مخصص (مجاني): Cloudflare ينشئ سجل DNS وشهادة HTTPS تلقائيًا
-routes = [{ pattern = "call.alshaye.ai", custom_domain = true }]
+routes = [{ pattern = "mawja.alshaye.ai", custom_domain = true }]
 
-[assets]
-directory = "./public"
+[vars]
+# التحديث الإلزامي: ارفع MIN_BUILD إلى رقم البناء المطلوب (رقم النسخة في TestFlight) ثم انشر
+MIN_BUILD = "0"
+UPDATE_URL = "https://beta.itunes.apple.com/v1/app/6838544206"
 
 [[durable_objects.bindings]]
 name = "ROOM"

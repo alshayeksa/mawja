@@ -2,28 +2,46 @@ import Foundation
 
 /// إعدادات ثابتة. شرط المشروع: STUN فقط، بلا TURN أو SFU، فالصوت لا يمر بأي خادم.
 enum Config {
-    static let host = "call.alshaye.ai"
+    static let host = "mawja.alshaye.ai"
     static let stunServers = ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"]
     static let maxAttempts = 2              // محاولة أولى + إعادة محاولة تلقائية واحدة
     static let attemptTimeout: TimeInterval = 30
     static let pingInterval: TimeInterval = 25
     static let maxNameLength = 40
+    static let developerSite = URL(string: "https://alshaye.ai")!
 
     static func userChannelURL(id: String) -> URL { URL(string: "wss://\(host)/user/\(id)")! }
     static func roomURL(room: String, role: String) -> URL { URL(string: "wss://\(host)/room/\(room)?role=\(role)")! }
-    static func personalLink(id: String) -> String { "https://\(host)/u/\(id)" }
+    static var updateURL: URL { URL(string: "https://\(host)/update")! }
+
+    /// الرابط الشخصي، ومعه اسم العرض حتى لا يكتب الطرف الآخر شيئًا
+    static func personalLink(id: String, name: String) -> String {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = host
+        components.path = "/u/\(id)"
+        let clean = cleanName(name)
+        if !clean.isEmpty { components.queryItems = [URLQueryItem(name: "n", value: clean)] }
+        return components.string ?? "https://\(host)/u/\(id)"
+    }
+
+    static func cleanName(_ name: String) -> String {
+        String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxNameLength))
+    }
 
     /// معرّف صالح: 22 حرفًا base64url (128 بت)
     static func isValidID(_ s: String) -> Bool {
         s.count == 22 && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
     }
 
-    /// يستخرج المعرّف من رابط شخصي (https://call.alshaye.ai/u/<id> أو mawja://u/<id>) أو من المعرّف نفسه
-    static func extractID(from text: String) -> String? {
+    /// يقرأ رابطًا شخصيًا (https://mawja.alshaye.ai/u/<id>?n=الاسم أو mawja://u/<id>) أو معرّفًا مجردًا
+    static func parseLink(_ text: String) -> (id: String, name: String)? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if isValidID(trimmed) { return trimmed }
-        guard let last = trimmed.split(separator: "/").last else { return nil }
-        let candidate = String(last.prefix { $0 != "?" && $0 != "#" })
-        return isValidID(candidate) ? candidate : nil
+        if isValidID(trimmed) { return (trimmed, "") }
+        let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? trimmed
+        guard let components = URLComponents(string: trimmed) ?? URLComponents(string: encoded) else { return nil }
+        guard let last = components.path.split(separator: "/").last.map(String.init), isValidID(last) else { return nil }
+        let name = components.queryItems?.first { $0.name == "n" }?.value ?? ""
+        return (last, cleanName(name))
     }
 }

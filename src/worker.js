@@ -14,29 +14,72 @@ const USER_PATH = /^\/user\/([A-Za-z0-9_-]{22})$/;
 const ID_RE = /^[A-Za-z0-9_-]{22}$/;
 const LINK_PATH = /^\/u\/([A-Za-z0-9_-]{22})$/;
 
-function landingPage(id) {
+const PAGE_HEADERS = {
+  "Content-Type": "text/html; charset=utf-8",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+  "Cache-Control": "public, max-age=600",
+};
+const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+const escapeHtml = (text) => text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// شعار موجة: نقطتان تصل بينهما موجة صوت
+const LOGO = `<svg class="logo" viewBox="0 0 1024 1024" role="img" aria-label="موجة"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0B4F3D"/><stop offset="1" stop-color="#22B085"/></linearGradient></defs><rect width="1024" height="1024" rx="230" fill="url(#g)"/><path d="M192 512 C 262 512, 282 352, 352 352 S 442 672, 512 672 S 602 352, 672 352 S 762 512, 832 512" fill="none" stroke="#fff" stroke-width="36" stroke-linecap="round"/><circle cx="192" cy="512" r="44" fill="#fff"/><circle cx="832" cy="512" r="44" fill="#fff"/></svg>`;
+
+function page(body, extraHead = "") {
   return `<!doctype html>
 <html lang="ar" dir="rtl">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>موجة — مكالمات صوتية مباشرة</title>
-<style>
-  body { margin: 0; font: 17px/1.7 -apple-system, system-ui, sans-serif; background: #eef3f1; color: #17312a; }
-  main { max-width: 30rem; margin: 12vh auto; padding: 0 16px; text-align: center; }
-  a.btn { display: block; margin: 1.5rem 0 1rem; padding: 1rem; border-radius: 14px; background: #13684f; color: #fff; font-weight: 600; text-decoration: none; }
-  p { color: #5b6f68; }
-  @media (prefers-color-scheme: dark) { body { background: #0f1715; color: #e3eee9; } p { color: #9db0a9; } a.btn { background: #2fa37c; color: #06120e; } }
+${extraHead}<style>
+  body { margin: 0; font: 17px/1.7 -apple-system, system-ui, sans-serif; background: #f3f7f5; color: #12261f; }
+  main { max-width: 26rem; margin: 9vh auto; padding: 0 20px; text-align: center; }
+  .logo { width: 112px; height: 112px; }
+  h1 { font-size: 2.6rem; font-weight: 300; margin: .4rem 0 0; }
+  .latin { letter-spacing: .4em; font-size: .75rem; color: #7b8c86; direction: ltr; }
+  .tagline { color: #13684f; font-size: 1.2rem; font-weight: 600; margin: 1.2rem 0 .2rem; }
+  p { color: #5b6f68; margin: .3rem 0; }
+  a.btn { display: block; margin: 1.6rem 0 1rem; padding: .95rem; border-radius: 16px; background: #13684f; color: #fff; font-weight: 600; text-decoration: none; }
+  .by { margin-top: 2.2rem; direction: ltr; font-size: .9rem; color: #7b8c86; }
+  .by b { display: block; font-size: 1.15rem; color: #12261f; font-weight: 600; }
+  .by a { color: #13684f; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #0f1715; color: #e3eee9; } p, .latin, .by { color: #9db0a9; } .by b { color: #e3eee9; }
+    .tagline, .by a { color: #5fd3aa; } a.btn { background: #2fa37c; color: #06120e; }
+  }
 </style>
 <main>
+  ${LOGO}
   <h1>موجة</h1>
-  <p>مكالمات صوتية مباشرة</p>
-  <p>افتح هذا الرابط على آيفون مثبّت عليه تطبيق «موجة» لإضافة صاحبه إلى جهات اتصالك.</p>
-  <a class="btn" href="mawja://u/${id}">فتح في التطبيق</a>
-  <p>إذا لم يُفتح التطبيق، فهو غير مثبّت على هذا الجهاز.</p>
+  <div class="latin">MAWJA</div>
+  ${body}
+  <div class="by">By <b>Shaye Alshaye</b>Developer &amp; AI Expert · <a href="https://alshaye.ai">alshaye.ai</a></div>
 </main>
 </html>`;
 }
+
+const homePage = () => page(`<div class="tagline">صوتك يصل مباشرة</div>
+  <p>مكالمات صوتية بين جوالك وجوال من تحب، بلا وسيط وبلا تسجيل.</p>`);
+
+// الرابط الشخصي: يحاول فتح التطبيق تلقائيًا، وإن لم يُفتح يبقى الزر
+function landingPage(id, name) {
+  const target = `mawja://u/${id}${name ? "?n=" + encodeURIComponent(name) : ""}`;
+  const who = name ? `<b>${escapeHtml(name)}</b> يدعوك للتواصل عبر موجة.` : "دعوة للتواصل عبر موجة.";
+  return page(`<p style="margin-top:1.2rem">${who}</p>
+  <a class="btn" href="${escapeHtml(target)}">فتح في التطبيق</a>
+  <p>إذا لم يُفتح التطبيق، فهو غير مثبّت على هذا الجهاز.</p>`,
+  `<meta http-equiv="refresh" content="0;url=${escapeHtml(target)}">\n`);
+}
+
+function updatePage(url) {
+  return page(`<div class="tagline">يتوفر تحديث لتطبيق موجة</div>
+  <p>حدّث التطبيق لتستمر المكالمات بالعمل.</p>
+  <a class="btn" href="${escapeHtml(url)}">تحديث</a>`);
+}
+
 const MAX_NAME = 40;
 
 function randomId() {
@@ -58,18 +101,23 @@ function originAllowed(request, url) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    // الرابط الشخصي: صفحة صغيرة تفتح التطبيق على جهة الاتصال (المعرّف مقيَّد بالنمط، فلا حقن في الصفحة)
+    const html = (body) => new Response(body, { headers: { ...PAGE_HEADERS, "Content-Security-Policy": CSP } });
+    if (request.method === "GET" && url.pathname === "/") return html(homePage());
+
+    // التحديث الإلزامي: التطبيق يسأل عن أقل رقم بناء مسموح. من يفتح العنوان في المتصفح يرى صفحة التحديث.
+    if (request.method === "GET" && url.pathname === "/update") {
+      const info = { minBuild: Number(env.MIN_BUILD) || 0, url: env.UPDATE_URL || "" };
+      if ((request.headers.get("Accept") || "").includes("application/json")) {
+        return Response.json(info, { headers: { "Cache-Control": "no-store" } });
+      }
+      return html(updatePage(info.url));
+    }
+
+    // الرابط الشخصي: يفتح التطبيق على بطاقة الإضافة. الاسم اختياري ويُعرض بعد تنظيفه.
     const link = LINK_PATH.exec(url.pathname);
     if (link && request.method === "GET") {
-      return new Response(landingPage(link[1]), {
-        headers: {
-          "Content-Type": "text/html; charset=utf-8",
-          "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-          "Referrer-Policy": "no-referrer",
-          "X-Content-Type-Options": "nosniff",
-          "Cache-Control": "public, max-age=3600",
-        },
-      });
+      const name = (url.searchParams.get("n") || "").trim().slice(0, MAX_NAME);
+      return html(landingPage(link[1], name));
     }
     // قناة المستخدم: يبقيها التطبيق مفتوحة ليستقبل الدعوات
     const user = USER_PATH.exec(url.pathname);
@@ -164,8 +212,19 @@ export class User extends DurableObject {
     }
 
     const to = msg?.to;
-    if (!["invite", "decline", "cancel"].includes(msg?.type)) return;
+    if (!["invite", "decline", "cancel", "hello"].includes(msg?.type)) return;
     if (typeof to !== "string" || !ID_RE.test(to) || to === att.id) return reply({ type: "invite-failed", to, reason: "bad-id" });
+
+    // إضافة متبادلة: من أضافك عبر رابطك يعرّفك بنفسه، فيُحفظ عندك إن كان تطبيقك مفتوحًا
+    if (msg.type === "hello") {
+      const now = Date.now();
+      this.recentInvites = this.recentInvites.filter((t) => now - t < 60000);
+      if (this.recentInvites.length >= 10) return;
+      this.recentInvites.push(now);
+      const name = typeof msg.name === "string" ? msg.name.slice(0, MAX_NAME) : "";
+      await this.deliver(to, { type: "hello", from: att.id, name });
+      return;
+    }
 
     if (msg.type === "invite") {
       const now = Date.now();
