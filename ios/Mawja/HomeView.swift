@@ -1,16 +1,41 @@
 import SwiftUI
 
-/// الشاشة الرئيسية بتبويبين مثل تطبيق الهاتف: جهات الاتصال، والمكالمات الأخيرة.
+/// الشاشة الرئيسية: علامة المطوّر وأزرار المعلومات واللغة في الأعلى، موجة العلامة،
+/// بطاقات جهات الاتصال أو المكالمات الأخيرة، وفي الأسفل زر الإضافة وشريط التبويب العائم.
 struct HomeView: View {
+    private enum Tab { case contacts, recents }
+
     @EnvironmentObject private var model: AppModel
+    @State private var tab: Tab = .contacts
     @State private var showInvite = false
     @State private var showPaste = false
     @State private var showAbout = false
 
     var body: some View {
-        TabView {
-            contactsTab.tabItem { Label("جهات الاتصال", systemImage: "person.2.fill") }
-            recentsTab.tabItem { Label("الأخيرة", systemImage: "clock.fill") }
+        ZStack(alignment: .bottom) {
+            AppBackground()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    topBar.padding(.horizontal, 14).padding(.top, 6)
+                    header.padding(.horizontal, 20).padding(.top, 8)
+                    WaveRibbon(mirrored: model.language == .en)
+                        .frame(height: 150)
+                        .padding(.top, 4)
+                    Text(tab == .contacts ? tr("جهات الاتصال", "Contacts") : tr("الأخيرة", "Recents"))
+                        .font(.tajawal(.title2, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(alignment: .trailing) { clearButton }
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 10)
+                    Group {
+                        if tab == .contacts { contactsList } else { recentsList }
+                    }
+                    .padding(.horizontal, 14)
+                }
+                .padding(.bottom, 120)
+            }
+            bottomBar.padding(.bottom, 10)
         }
         .sheet(isPresented: $showInvite) { InviteView() }
         .sheet(isPresented: $showPaste) { PasteLinkView() }
@@ -20,141 +45,204 @@ struct HomeView: View {
         .fullScreenCover(isPresented: callBinding) {
             if let call = model.call { CallView(call: call) }
         }
-        .fullScreenCover(isPresented: updateBinding) { UpdateRequiredView() }
-        .alert("موجة", isPresented: noticeBinding) {
-            Button("حسنًا", role: .cancel) {}
+        .fullScreenCover(isPresented: blockedBinding) {
+            if model.requiredUpdate != nil { UpdateRequiredView() } else { ServicePausedView() }
+        }
+        .alert(AppText.appName, isPresented: noticeBinding) {
+            Button(tr("حسنًا", "OK"), role: .cancel) {}
         } message: {
             Text(model.notice ?? "")
         }
     }
 
-    // MARK: جهات الاتصال
+    // MARK: الأعلى
 
-    private var contactsTab: some View {
-        NavigationStack {
-            List {
-                header
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 10, trailing: 20))
-                if model.contacts.isEmpty {
-                    emptyContacts.listRowSeparator(.hidden)
-                } else {
-                    ForEach(model.contacts) { contact in
-                        Button { model.call(contact) } label: {
-                            PersonRow(name: contact.name, id: contact.id, subtitle: subtitle(for: contact), subtitleIsAlert: false) {
-                                Image(systemName: "phone.fill")
-                                    .font(.system(size: 16))
-                                    .foregroundStyle(Brand.green)
-                                    .frame(width: 38, height: 38)
-                                    .background(Brand.green.opacity(0.12), in: Circle())
-                            }
-                        }
-                        .accessibilityLabel("اتصال بـ \(contact.name)")
-                    }
-                    .onDelete { model.contacts.remove(atOffsets: $0) }
+    private var topBar: some View {
+        HStack {
+            DeveloperMark()
+            Spacer()
+            HStack(spacing: 10) {
+                Button { showAbout = true } label: {
+                    Image(systemName: "info.circle").font(.system(size: 19))
                 }
-            }
-            .listStyle(.plain)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItemGroup(placement: .navigationBarTrailing) {
-                    Menu {
-                        Button { showInvite = true } label: { Label("دعوة صديق", systemImage: "square.and.arrow.up") }
-                        Button { showPaste = true } label: { Label("إضافة برابط", systemImage: "link") }
-                    } label: {
-                        Image(systemName: "plus").accessibilityLabel("إضافة")
+                .accessibilityLabel(tr("عن التطبيق", "About"))
+                Rectangle().fill(.white.opacity(0.2)).frame(width: 1, height: 16)
+                // الزر يعرض اللغة الأخرى بلغتها، فيفهمه من لا يقرأ لغة الواجهة الحالية
+                Button { model.toggleLanguage() } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "globe").font(.system(size: 16))
+                        Text(model.language == .ar ? "English" : "العربية").font(.tajawal(size: 13, weight: .medium))
                     }
-                    Button { showAbout = true } label: { Image(systemName: "info.circle").accessibilityLabel("عن التطبيق") }
                 }
+                .accessibilityLabel(model.language == .ar ? "Switch to English" : "التبديل إلى العربية")
             }
+            .foregroundStyle(Brand.glow)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .glass(Capsule())
         }
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("موجة").font(.tajawal(size: 40, weight: .light))
-            HStack(spacing: 6) {
-                Circle().fill(statusColor).frame(width: 7, height: 7)
-                Text(statusText).font(.tajawal(.footnote)).foregroundStyle(.secondary)
+            Text(AppText.appName).font(.tajawal(size: 46, weight: .bold)).foregroundStyle(.white)
+            HStack(spacing: 7) {
+                Circle().fill(statusColor).frame(width: 8, height: 8).shadow(color: statusColor, radius: 4)
+                Text(statusText).font(.tajawal(.subheadline)).foregroundStyle(statusColor)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var emptyContacts: some View {
-        VStack(spacing: 10) {
-            LogoView(size: 76).padding(.top, 36)
-            Text("ادعُ أول صديق").font(.tajawal(.title2, weight: .medium))
-            Text("أرسل رابطك لمن تريد. يضغط الرابط فيُضاف كل منكما عند الآخر، وبعدها الاتصال بضغطة واحدة.")
-                .font(.tajawal(.subheadline))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Button { showInvite = true } label: {
-                Text("دعوة صديق").font(.tajawal(.headline, weight: .medium)).padding(.horizontal, 18).padding(.vertical, 4)
+    // MARK: القوائم
+
+    @ViewBuilder
+    private var contactsList: some View {
+        if model.contacts.isEmpty {
+            VStack(spacing: 10) {
+                Text(tr("ادعُ أول صديق", "Invite your first friend")).font(.tajawal(.title3, weight: .bold)).foregroundStyle(.white)
+                Text(tr("أرسل رابطك لمن تريد. يضغط الرابط فيُضاف كل منكما عند الآخر، وبعدها الاتصال بضغطة واحدة.",
+                        "Send your link to anyone. They tap it, you are both added to each other, and calling takes one tap."))
+                    .font(.tajawal(.subheadline))
+                    .foregroundStyle(Brand.secondaryText)
+                    .multilineTextAlignment(.center)
+                Button(tr("دعوة صديق", "Invite a friend")) { showInvite = true }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .padding(.top, 8)
             }
-            .buttonStyle(.borderedProminent)
-            .padding(.top, 8)
+            .padding(22)
+            .frame(maxWidth: .infinity)
+            .glass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        } else {
+            ForEach(model.contacts) { contact in
+                Button { model.call(contact) } label: {
+                    PersonCard(name: contact.name, id: contact.id, subtitle: subtitle(for: contact), subtitleIsAlert: false) {
+                        Image(systemName: "phone.fill")
+                            .font(.system(size: 16))
+                            .foregroundStyle(Brand.glow)
+                            .frame(width: 40, height: 40)
+                            .glass(Circle())
+                    }
+                }
+                .accessibilityLabel(tr("اتصال بـ \(contact.name)", "Call \(contact.name)"))
+                .contextMenu {
+                    Button(role: .destructive) {
+                        model.contacts.removeAll { $0.id == contact.id }
+                    } label: {
+                        Label(tr("حذف", "Delete"), systemImage: "trash")
+                    }
+                }
+            }
         }
-        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private var recentsList: some View {
+        if model.calls.isEmpty {
+            Text(tr("لا توجد مكالمات بعد", "No calls yet"))
+                .font(.tajawal(.headline, weight: .medium))
+                .foregroundStyle(Brand.secondaryText)
+                .frame(maxWidth: .infinity)
+                .padding(26)
+                .glass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        } else {
+            ForEach(model.calls) { record in
+                Button { model.call(record) } label: {
+                    PersonCard(name: record.name, id: record.contactID, subtitle: CallText.summary(record),
+                               subtitleIsAlert: !record.outgoing && !record.answered) {
+                        if record.duration > 0 {
+                            Text(CallText.duration(record.duration))
+                                .font(.tajawal(.footnote))
+                                .monospacedDigit()
+                                .foregroundStyle(Brand.secondaryText)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var clearButton: some View {
+        if tab == .recents, !model.calls.isEmpty {
+            Button(tr("مسح", "Clear")) { model.clearCalls() }
+                .font(.tajawal(.subheadline))
+                .foregroundStyle(Brand.glow)
+        }
     }
 
     private func subtitle(for contact: Contact) -> String {
         if let record = model.lastCall(with: contact.id) { return CallText.summary(record) }
-        return contact.viaLink == true ? "أضافك عبر رابطك" : ""
+        return contact.viaLink == true ? tr("أضافك عبر رابطك", "Added you via your link") : ""
     }
 
-    // MARK: الأخيرة
+    // MARK: الأسفل
 
-    private var recentsTab: some View {
-        NavigationStack {
-            Group {
-                if model.calls.isEmpty {
-                    VStack(spacing: 8) {
-                        Image(systemName: "clock").font(.system(size: 40)).foregroundStyle(.tertiary)
-                        Text("لا توجد مكالمات بعد").font(.tajawal(.headline, weight: .medium)).foregroundStyle(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    List(model.calls) { record in
-                        Button { model.call(record) } label: {
-                            PersonRow(name: record.name, id: record.contactID, subtitle: CallText.summary(record),
-                                      subtitleIsAlert: !record.outgoing && !record.answered) {
-                                if record.duration > 0 {
-                                    Text(CallText.duration(record.duration))
-                                        .font(.tajawal(.footnote))
-                                        .monospacedDigit()
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-                    .listStyle(.plain)
-                }
+    private var bottomBar: some View {
+        HStack(spacing: 12) {
+            Menu {
+                Button { showInvite = true } label: { Label(tr("دعوة صديق", "Invite a friend"), systemImage: "square.and.arrow.up") }
+                Button { showPaste = true } label: { Label(tr("إضافة برابط", "Add by link"), systemImage: "link") }
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 26, weight: .medium))
+                    .foregroundStyle(Brand.ink)
+                    .frame(width: 58, height: 58)
+                    .background(
+                        RadialGradient(colors: [Color(red: 0.482, green: 1.0, blue: 0.788), Color(red: 0.122, green: 0.827, blue: 0.557), Color(red: 0.043, green: 0.420, blue: 0.306)],
+                                       center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: 46),
+                        in: Circle())
+                    .overlay(Circle().strokeBorder(.white.opacity(0.6), lineWidth: 1))
+                    .shadow(color: Brand.glow.opacity(0.55), radius: 12)
             }
-            .navigationTitle("الأخيرة")
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    if !model.calls.isEmpty { Button("مسح") { model.clearCalls() } }
+            .accessibilityLabel(tr("إضافة", "Add"))
+
+            HStack(spacing: 6) {
+                tabButton(.contacts, tr("جهات الاتصال", "Contacts"), "person.2.fill")
+                tabButton(.recents, tr("الأخيرة", "Recents"), "clock.fill")
+            }
+            .padding(6)
+            .background(.ultraThinMaterial, in: Capsule())
+            .glass(Capsule())
+        }
+    }
+
+    private func tabButton(_ value: Tab, _ title: String, _ systemImage: String) -> some View {
+        let selected = tab == value
+        return Button { tab = value } label: {
+            VStack(spacing: 2) {
+                Image(systemName: systemImage).font(.system(size: 18))
+                Text(title).font(.tajawal(size: 11, weight: .medium)).lineLimit(1)
+            }
+            .foregroundStyle(selected ? Color.white : Color.white.opacity(0.6))
+            .padding(.horizontal, 18)
+            .padding(.vertical, 7)
+            .background {
+                if selected {
+                    Capsule()
+                        .fill(LinearGradient(colors: [Brand.mint.opacity(0.75), Brand.deepGreen.opacity(0.85)], startPoint: .top, endPoint: .bottom))
+                        .shadow(color: Brand.glow.opacity(0.35), radius: 9)
                 }
             }
         }
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     // MARK: الحالة
 
     private var statusColor: Color {
         switch model.channelState {
-        case .online: return Brand.mint
+        case .online: return Brand.glow
         case .connecting: return .orange
-        case .offline: return .red
+        case .offline: return Brand.decline
         }
     }
 
     private var statusText: String {
         switch model.channelState {
-        case .online: return "متصل وجاهز لاستقبال المكالمات"
-        case .connecting: return "جاري الاتصال…"
-        case .offline: return "غير متصل"
+        case .online: return tr("جاهز لاستقبال المكالمات", "Ready to receive calls")
+        case .connecting: return tr("جاري الاتصال…", "Connecting…")
+        case .offline: return tr("غير متصل", "Offline")
         }
     }
 
@@ -162,8 +250,9 @@ struct HomeView: View {
         Binding(get: { model.call != nil }, set: { if !$0 { model.endCall() } })
     }
 
-    private var updateBinding: Binding<Bool> {
-        Binding(get: { model.requiredUpdate != nil }, set: { _ in })
+    /// تحديث إلزامي أو خدمة متوقفة: شاشة تغطي التطبيق ولا تُغلق يدويًا
+    private var blockedBinding: Binding<Bool> {
+        Binding(get: { model.requiredUpdate != nil || model.servicePaused }, set: { _ in })
     }
 
     private var noticeBinding: Binding<Bool> {
@@ -171,8 +260,8 @@ struct HomeView: View {
     }
 }
 
-/// صف شخص: صورة بالحرف الأول، الاسم، سطر صغير، وعنصر في الطرف (زر اتصال أو مدة)
-struct PersonRow<Trailing: View>: View {
+/// بطاقة شخص زجاجية: صورة بالحرف الأول، الاسم، سطر صغير، وعنصر في الطرف (زر اتصال أو مدة)
+struct PersonCard<Trailing: View>: View {
     let name: String
     let id: String
     let subtitle: String
@@ -183,33 +272,32 @@ struct PersonRow<Trailing: View>: View {
         HStack(spacing: 12) {
             AvatarView(name: name, id: id)
             VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(.tajawal(.title3)).foregroundStyle(.primary)
+                Text(name).font(.tajawal(.headline, weight: .medium)).foregroundStyle(.white).lineLimit(1)
                 if !subtitle.isEmpty {
-                    Text(subtitle).font(.tajawal(.footnote)).foregroundStyle(subtitleIsAlert ? Brand.decline : Color.secondary)
+                    Text(subtitle).font(.tajawal(.caption)).foregroundStyle(subtitleIsAlert ? Brand.decline : Brand.secondaryText).lineLimit(1)
                 }
             }
-            Spacer()
+            Spacer(minLength: 8)
             trailing()
         }
-        .padding(.vertical, 4)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .glass(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .padding(.bottom, 10)
         .contentShape(Rectangle())
     }
 }
 
 /// نصوص سجل المكالمات
 enum CallText {
-    private static let relative: RelativeDateTimeFormatter = {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.locale = Locale(identifier: "ar")
-        formatter.unitsStyle = .full
-        return formatter
-    }()
-
     static func summary(_ record: CallRecord) -> String {
         let kind: String
-        if record.outgoing { kind = record.answered ? "مكالمة صادرة" : "لم يُرد" }
-        else { kind = record.answered ? "مكالمة واردة" : "مكالمة فائتة" }
-        return "\(kind) · \(relative.localizedString(for: record.date, relativeTo: Date()))"
+        if record.outgoing { kind = record.answered ? tr("مكالمة صادرة", "Outgoing call") : tr("لم يُرد", "No answer") }
+        else { kind = record.answered ? tr("مكالمة واردة", "Incoming call") : tr("مكالمة فائتة", "Missed call") }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = Lang.current.locale
+        formatter.unitsStyle = .full
+        return "\(kind) · \(formatter.localizedString(for: record.date, relativeTo: Date()))"
     }
 
     static func duration(_ seconds: Int) -> String {

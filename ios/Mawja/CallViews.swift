@@ -1,35 +1,39 @@
 import SwiftUI
 
-/// دعوة واردة: خلفية داكنة بلون العلامة، رفض وقبول.
+/// دعوة واردة: خلفية التطبيق الداكنة مع موجة العلامة، رفض وقبول.
 struct IncomingCallView: View {
     @EnvironmentObject private var model: AppModel
     let invite: IncomingInvite
 
     var body: some View {
         ZStack {
-            Brand.callBackground.ignoresSafeArea()
+            AppBackground()
             VStack(spacing: 0) {
-                Text("مكالمة موجة واردة")
+                Text(tr("مكالمة موجة واردة", "Incoming Mawja call"))
                     .font(.tajawal(.subheadline))
-                    .foregroundStyle(.white.opacity(0.65))
+                    .foregroundStyle(Brand.glow)
                     .padding(.top, 64)
                 Text(invite.name)
-                    .font(.tajawal(size: 42, weight: .light))
+                    .font(.tajawal(size: 42, weight: .bold))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
                     .padding(.top, 4)
-                AvatarView(name: invite.name, id: invite.from, size: 118, color: .white.opacity(0.14))
-                    .padding(.top, 40)
+                    .padding(.horizontal, 24)
+                WaveRibbon(mirrored: Lang.current == .en)
+                    .frame(height: 130)
+                    .padding(.top, 18)
+                AvatarView(name: invite.name, id: invite.from, size: 110, color: .white.opacity(0.10))
+                    .overlay(Circle().strokeBorder(Brand.glow.opacity(0.3), lineWidth: 1))
+                    .padding(.top, 10)
                 Spacer()
                 HStack(spacing: 82) {
-                    CallButton(title: "رفض", systemImage: "phone.down.fill", background: Brand.decline, size: 72) { model.declineIncoming() }
-                    CallButton(title: "قبول", systemImage: "phone.fill", background: Brand.accept, size: 72) { model.acceptIncoming() }
+                    CallButton(title: tr("رفض", "Decline"), systemImage: "phone.down.fill", background: Brand.decline, size: 72) { model.declineIncoming() }
+                    CallButton(title: tr("قبول", "Accept"), systemImage: "phone.fill", background: Brand.accept, size: 72) { model.acceptIncoming() }
                 }
                 .padding(.bottom, 54)
             }
-            .padding(.horizontal, 24)
         }
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, Lang.current.direction)
         .interactiveDismissDisabled()
     }
 }
@@ -41,58 +45,53 @@ struct CallView: View {
 
     var body: some View {
         ZStack {
-            Brand.callBackground.ignoresSafeArea()
+            AppBackground()
             VStack(spacing: 0) {
                 Text(call.peerName)
-                    .font(.tajawal(size: 42, weight: .light))
+                    .font(.tajawal(size: 42, weight: .bold))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
                     .padding(.top, 64)
-                status.padding(.top, 2)
+                    .padding(.horizontal, 24)
+                status.padding(.top, 2).padding(.horizontal, 24)
                 if call.phase == .connected {
                     HStack(spacing: 6) {
-                        Circle().fill(Brand.callGlow).frame(width: 6, height: 6)
-                        Text("اتصال مباشر بين الجوالين").font(.tajawal(.caption)).foregroundStyle(Brand.callGlow)
+                        Circle().fill(Brand.glow).frame(width: 6, height: 6)
+                        Text(tr("اتصال مباشر بين الجوالين", "Direct phone-to-phone connection")).font(.tajawal(.caption)).foregroundStyle(Brand.glow)
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
-                    .background(.white.opacity(0.08), in: Capsule())
+                    .glass(Capsule())
                     .padding(.top, 12)
-                    WaveShape()
-                        .stroke(Brand.callGlow.opacity(0.55), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .frame(width: 210, height: 70)
-                        .padding(.top, 30)
-                        .accessibilityHidden(true)
                 }
+                // الموجة تتحرك أثناء الاتصال والمكالمة، وتسكن عند الانتهاء
+                WaveRibbon(mirrored: Lang.current == .en, animated: !isEnded)
+                    .frame(height: 150)
+                    .opacity(isEnded ? 0.35 : 1)
+                    .padding(.top, 22)
                 Spacer()
                 if isEnded {
-                    Button { model.endCall() } label: {
-                        Text("إغلاق")
-                            .font(.tajawal(.headline, weight: .medium))
-                            .foregroundStyle(Brand.green)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 15)
-                            .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    }
-                    .padding(.bottom, 54)
+                    Button(tr("إغلاق", "Close")) { model.endCall() }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 54)
                 } else {
                     HStack(spacing: 46) {
-                        CallButton(title: call.isMuted ? "إلغاء الكتم" : "كتم",
+                        CallButton(title: call.isMuted ? tr("إلغاء الكتم", "Unmute") : tr("كتم", "Mute"),
                                    systemImage: call.isMuted ? "mic.slash.fill" : "mic.fill",
-                                   background: call.isMuted ? .white : .white.opacity(0.16),
-                                   foreground: call.isMuted ? Brand.green : .white) { call.toggleMute() }
-                        CallButton(title: "مكبّر الصوت", systemImage: "speaker.wave.2.fill",
-                                   background: call.isSpeakerOn ? .white : .white.opacity(0.16),
-                                   foreground: call.isSpeakerOn ? Brand.green : .white) { call.toggleSpeaker() }
+                                   background: call.isMuted ? .white : .white.opacity(0.10),
+                                   foreground: call.isMuted ? Brand.ink : .white) { call.toggleMute() }
+                        CallButton(title: tr("مكبّر الصوت", "Speaker"), systemImage: "speaker.wave.2.fill",
+                                   background: call.isSpeakerOn ? .white : .white.opacity(0.10),
+                                   foreground: call.isSpeakerOn ? Brand.ink : .white) { call.toggleSpeaker() }
                     }
                     .padding(.bottom, 26)
-                    CallButton(title: "إنهاء", systemImage: "phone.down.fill", background: Brand.decline, size: 72) { model.endCall() }
+                    CallButton(title: tr("إنهاء", "End"), systemImage: "phone.down.fill", background: Brand.decline, size: 72) { model.endCall() }
                         .padding(.bottom, 44)
                 }
             }
-            .padding(.horizontal, 24)
         }
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, Lang.current.direction)
         .interactiveDismissDisabled()
     }
 
@@ -121,11 +120,12 @@ struct CallView: View {
     private var statusText: String {
         switch call.phase {
         case .ringing:
-            return "جاري الاتصال…"
+            return tr("جاري الاتصال…", "Calling…")
         case .connecting(let round):
-            return round == 1 ? "جاري إنشاء الاتصال المباشر…" : "تعذّرت المحاولة الأولى، جاري إعادة المحاولة…"
+            return round == 1 ? tr("جاري إنشاء الاتصال المباشر…", "Setting up a direct connection…")
+                : tr("تعذّرت المحاولة الأولى، جاري إعادة المحاولة…", "First attempt failed, trying again…")
         case .connected:
-            return "الاتصال غير مستقر…"
+            return tr("الاتصال غير مستقر…", "Connection is unstable…")
         case .ended(let message):
             return message
         }
@@ -149,25 +149,10 @@ struct CallButton: View {
                     .foregroundStyle(foreground)
                     .frame(width: size, height: size)
                     .background(background, in: Circle())
+                    .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
                 Text(title).font(.tajawal(.caption)).foregroundStyle(.white.opacity(0.75))
             }
         }
         .accessibilityLabel(title)
-    }
-}
-
-/// موجة صوت زخرفية: تبدأ وتنتهي هادئة وتعلو في الوسط
-struct WaveShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let steps = 120
-        for step in 0...steps {
-            let t = CGFloat(step) / CGFloat(steps)
-            let envelope = sin(t * .pi)
-            let y = rect.midY + sin(t * 5 * .pi) * envelope * rect.height * 0.46
-            let point = CGPoint(x: rect.minX + t * rect.width, y: y)
-            if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
-        }
-        return path
     }
 }

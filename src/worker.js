@@ -49,6 +49,7 @@ ${extraHead}<style>
   .switch { display: flex; align-items: center; gap: .6rem; margin-top: 1rem; font-weight: 600; color: #12261f; }
   .switch input { width: 1.4rem; height: 1.4rem; accent-color: #13684f; }
   button.btn { display: block; width: 100%; margin: 1.4rem 0 .6rem; padding: .95rem; border: 0; border-radius: 16px; background: #13684f; color: #fff; font: inherit; font-weight: 600; }
+  button.btn.danger { background: #b3261e; color: #fff; }
   .state { margin-top: 1.2rem; padding: .8rem 1rem; border-radius: 14px; background: #e6efeb; color: #12261f; }
   .state.on { background: #fde8e8; color: #8a1c1c; }
   .msg { font-weight: 600; margin-top: 1rem; }
@@ -93,10 +94,24 @@ function forceUpdatePage(state, message, ok, accessUser) {
   const status = state.enabled
     ? `<div class="state on">التحديث الإلزامي <b>مفعّل</b>: كل تطبيق رقم بنائه أقل من <b>${state.build}</b> تظهر له شاشة التحديث.</div>`
     : `<div class="state">التحديث الإلزامي <b>متوقف</b>: لا أحد محجوب.</div>`;
-  return page(`<div class="tagline">التحديث الإلزامي</div>
-  ${status}
-  ${message ? `<div class="msg ${ok ? "ok" : "err"}">${escapeHtml(message)}</div>` : ""}
+  const service = state.serviceOn
+    ? `<div class="state">الخدمة <b>تعمل</b>.</div>
   <form method="post" action="/forceupdate">
+    <input type="hidden" name="section" value="service"><input type="hidden" name="serviceOn" value="0">
+    <button class="btn danger" type="submit">إيقاف الخدمة</button>
+  </form>`
+    : `<div class="state on">الخدمة <b>متوقفة</b>: لا اتصالات ولا دعوات، والمستخدمون يرون «الخدمة متوقفة مؤقتًا».</div>
+  <form method="post" action="/forceupdate">
+    <input type="hidden" name="section" value="service"><input type="hidden" name="serviceOn" value="1">
+    <button class="btn" type="submit">تشغيل الخدمة</button>
+  </form>`;
+  return page(`<div class="tagline">حالة الخدمة</div>
+  ${service}
+  ${message ? `<div class="msg ${ok ? "ok" : "err"}">${escapeHtml(message)}</div>` : ""}
+  <div class="tagline" style="margin-top:2.2rem">التحديث الإلزامي</div>
+  ${status}
+  <form method="post" action="/forceupdate">
+    <input type="hidden" name="section" value="update">
     <label class="switch"><input type="checkbox" name="enabled" value="1"${state.enabled ? " checked" : ""}> تفعيل التحديث الإلزامي</label>
     <label for="build">رقم آخر إصدار (رقم البناء بين القوسين في TestFlight، مثل 10)</label>
     <input id="build" name="build" type="number" inputmode="numeric" min="1" max="100000" value="${state.build || ""}" required>
@@ -154,6 +169,22 @@ async function verifyAccess(request, env) {
   } catch { return null; }
 }
 
+// الإعدادات العامة (التحديث الإلزامي وحالة الخدمة). تُحفظ دقائق قليلة في الذاكرة لتخفيف الطلبات؛
+// الحفظ من صفحة التحكم يحدّثها فورًا في هذه النسخة من الخادم، وخلال ثوانٍ في بقية النسخ.
+const SETTINGS_TTL = 10000;
+let settingsCache = { at: 0, value: null };
+async function readSettings(env) {
+  if (settingsCache.value && Date.now() - settingsCache.at < SETTINGS_TTL) return settingsCache.value;
+  const value = await (await env.SETTINGS.get(env.SETTINGS.idFromName("global")).fetch("https://settings/get")).json();
+  settingsCache = { at: Date.now(), value };
+  return value;
+}
+async function writeSettings(env, value) {
+  await env.SETTINGS.get(env.SETTINGS.idFromName("global")).fetch("https://settings/set", { method: "POST", body: JSON.stringify(value) });
+  settingsCache = { at: Date.now(), value };
+}
+const paused = () => new Response("Service paused", { status: 503 });
+
 // المتصفحات ترسل Origin دائمًا مع WebSocket وPOST من موقع آخر، فنرفض ما لا يطابق موقعنا.
 // التطبيق الأصلي (iOS) لا يرسل Origin أصلًا، فنقبله. الحماية الفعلية هي معرّف الغرفة العشوائي.
 function originAllowed(request, url) {
@@ -169,7 +200,6 @@ export default {
 
     // صفحة التحكم: تفعيل التحديث الإلزامي ورقم آخر إصدار. محمية بـ Cloudflare Access، والحفظ يسري فورًا.
     if (url.pathname === "/forceupdate" && (request.method === "GET" || request.method === "POST")) {
-      const settings = env.SETTINGS.get(env.SETTINGS.idFromName("global"));
       const adminHtml = (body, status = 200) => new Response(body, {
         status,
         // same-origin: مع no-referrer يرسل المتصفح Origin: null عند حفظ النموذج، فيُرفض كأنه من موقع آخر
@@ -182,26 +212,32 @@ export default {
       if (accessUser === null) {
         return adminHtml(page(`<div class="tagline">صفحة محمية</div><p>هذه الصفحة محمية بـ Cloudflare Access. سجّل الدخول بحساب مصرّح له.</p>`), 403);
       }
-      const current = await (await settings.fetch("https://settings/get")).json();
+      settingsCache = { at: 0, value: null }; // صفحة التحكم تقرأ الحالة الفعلية دائمًا
+      const current = await readSettings(env);
       if (request.method === "GET") return adminHtml(forceUpdatePage(current, "", true, accessUser));
       // الحفظ يجب أن يأتي من الصفحة نفسها (حماية من نموذج في موقع آخر يستغل دخولك)
       if (request.headers.get("Origin") !== url.origin) {
         return adminHtml(forceUpdatePage(current, "رُفض الحفظ: الطلب لم يأتِ من هذه الصفحة. حدّث الصفحة وحاول مرة ثانية.", false, accessUser), 403);
       }
       const form = await request.formData();
+      if (form.get("section") === "service") {
+        const next = { ...current, serviceOn: form.get("serviceOn") === "1" };
+        await writeSettings(env, next);
+        return adminHtml(forceUpdatePage(next, next.serviceOn ? "الخدمة تعمل الآن." : "أُوقفت الخدمة. المستخدمون يرون شاشة التوقف.", true, accessUser));
+      }
       const build = Number(form.get("build"));
       if (!Number.isInteger(build) || build < 1 || build > 100000) {
         return adminHtml(forceUpdatePage(current, "رقم الإصدار غير صالح.", false, accessUser), 400);
       }
-      const next = { enabled: form.get("enabled") === "1", build };
-      await settings.fetch("https://settings/set", { method: "POST", body: JSON.stringify(next) });
+      const next = { ...current, enabled: form.get("enabled") === "1", build };
+      await writeSettings(env, next);
       return adminHtml(forceUpdatePage(next, "تم الحفظ، والتغيير يسري الآن.", true, accessUser));
     }
 
     // التحديث الإلزامي: التطبيق يسأل عن أقل رقم بناء مسموح. من يفتح العنوان في المتصفح يرى صفحة التحديث.
     if (request.method === "GET" && url.pathname === "/update") {
-      const state = await (await env.SETTINGS.get(env.SETTINGS.idFromName("global")).fetch("https://settings/get")).json();
-      const info = { minBuild: state.enabled ? state.build : 0, url: env.UPDATE_URL || "" };
+      const state = await readSettings(env);
+      const info = { minBuild: state.enabled ? state.build : 0, url: env.UPDATE_URL || "", serviceOn: state.serviceOn };
       if ((request.headers.get("Accept") || "").includes("application/json")) {
         return Response.json(info, { headers: { "Cache-Control": "no-store" } });
       }
@@ -219,6 +255,7 @@ export default {
     if (user) {
       if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("WebSocket required", { status: 426 });
       if (!originAllowed(request, url)) return new Response("Forbidden", { status: 403 });
+      if (!(await readSettings(env)).serviceOn) return paused();
       return env.USER.get(env.USER.idFromName(user[1])).fetch(request);
     }
     // تقارير التشخيص: POST من الصفحة نفسها، وقراءتها بمفتاح سري (REPORT_KEY)
@@ -243,6 +280,7 @@ export default {
     if (!originAllowed(request, url)) return new Response("Forbidden", { status: 403 });
     const role = url.searchParams.get("role");
     if (role !== "host" && role !== "guest") return new Response("Bad role", { status: 400 });
+    if (!(await readSettings(env)).serviceOn) return paused();
     return env.ROOM.get(env.ROOM.idFromName(match[1])).fetch(request);
   },
 };
@@ -251,11 +289,12 @@ export default {
 export class Settings extends DurableObject {
   async fetch(request) {
     if (new URL(request.url).pathname === "/set") {
-      const { enabled, build } = await request.json();
-      await this.ctx.storage.put("forceUpdate", { enabled: Boolean(enabled), build: Number(build) || 0 });
+      const { enabled, build, serviceOn } = await request.json();
+      await this.ctx.storage.put("forceUpdate", { enabled: Boolean(enabled), build: Number(build) || 0, serviceOn: serviceOn !== false });
       return new Response(null, { status: 204 });
     }
-    return Response.json((await this.ctx.storage.get("forceUpdate")) || { enabled: false, build: 0 });
+    const saved = (await this.ctx.storage.get("forceUpdate")) || {};
+    return Response.json({ enabled: Boolean(saved.enabled), build: Number(saved.build) || 0, serviceOn: saved.serviceOn !== false });
   }
 }
 

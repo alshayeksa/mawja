@@ -299,6 +299,20 @@ async function accessTests() {
       const off = await save(token(), { build: "77" });
       assert(off.ok && (await minBuild()) === 0, "disable via Access");
     });
+    await test("إيقاف الخدمة من صفحة التحكم يرفض الاتصالات، وتشغيلها يعيدها", async () => {
+      const info = async () => (await fetch(BASE + "/update", { headers: { Accept: "application/json" } })).json();
+      const opens = async (path) => { const c = client(roomId(), path === "user" ? null : "host", null); const e = await Promise.race([c.closed, new Promise((r) => c.ws.addEventListener("open", () => r({ open: true })))]); c.close(); return Boolean(e.open); };
+      assert((await info()).serviceOn === true, "service should start enabled");
+      const off = await save(token(), { section: "service", serviceOn: "0" });
+      assert(off.ok && (await off.text()).includes("متوقفة"), "stop service");
+      assert((await info()).serviceOn === false, "/update should report the service as stopped");
+      assert(!(await opens("user")) && !(await opens("room")), "connections must be refused while stopped");
+      assert((await save(null, { section: "service", serviceOn: "1" })).status === 403, "restart needs Access");
+      const on = await save(token(), { section: "service", serviceOn: "1" });
+      assert(on.ok && (await info()).serviceOn === true, "start service");
+      assert((await opens("user")) && (await opens("room")), "connections must work again");
+      assert((await info()).minBuild === 0, "service switch must not touch the forced update setting");
+    });
   } finally {
     certs.close();
   }

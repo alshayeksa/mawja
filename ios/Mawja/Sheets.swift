@@ -1,43 +1,99 @@
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// دعوة صديق: اسمك، مشاركة رابطك، ورمز QR.
-struct InviteView: View {
-    @EnvironmentObject private var model: AppModel
+/// قالب النوافذ: خلفية التطبيق الداكنة، عنوان، وزر إغلاق
+struct SheetScaffold<Content: View>: View {
+    let title: String
+    var closeTitle: String = tr("تم", "Done")
+    @ViewBuilder let content: () -> Content
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("اسمك", text: $model.displayName)
-                } header: {
-                    Text("اسمك كما يظهر لأصدقائك")
+        ZStack {
+            AppBackground()
+            VStack(spacing: 0) {
+                HStack {
+                    Text(title).font(.tajawal(.title3, weight: .bold)).foregroundStyle(.white)
+                    Spacer()
+                    Button(closeTitle) { dismiss() }
+                        .font(.tajawal(.headline, weight: .medium))
+                        .foregroundStyle(Brand.glow)
                 }
-                Section {
-                    ShareLink(item: model.personalLink) { Label("مشاركة رابط الدعوة", systemImage: "square.and.arrow.up") }
-                    Button { UIPasteboard.general.string = model.personalLink } label: { Label("نسخ الرابط", systemImage: "doc.on.doc") }
-                } footer: {
-                    Text("من يضغط الرابط يُضاف عندك وتُضاف عنده، ثم يكون الاتصال بضغطة واحدة.")
-                }
-                Section("أو امسح الرمز بكاميرا الآيفون الآخر") {
-                    if let image = qrImage(model.personalLink) {
-                        Image(uiImage: image)
-                            .interpolation(.none)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(maxWidth: 220)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .accessibilityLabel("رمز QR لرابط الدعوة")
-                    }
+                .padding(.horizontal, 20)
+                .padding(.top, 22)
+                .padding(.bottom, 12)
+                ScrollView {
+                    content().padding(.horizontal, 16).padding(.bottom, 24)
                 }
             }
-            .navigationTitle("دعوة صديق")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("تم") { dismiss() } } }
         }
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, Lang.current.direction)
+    }
+}
+
+/// حقل نص زجاجي
+struct GlassField: View {
+    let placeholder: String
+    @Binding var text: String
+
+    var body: some View {
+        TextField("", text: $text, prompt: Text(placeholder).foregroundColor(.white.opacity(0.35)))
+            .font(.tajawal(.body))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+/// دعوة صديق: اسمك، مشاركة رابطك، ورمز QR.
+struct InviteView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        SheetScaffold(title: tr("دعوة صديق", "Invite a friend")) {
+            VStack(alignment: .leading, spacing: 10) {
+                label(tr("اسمك كما يظهر لأصدقائك", "Your name as friends will see it"))
+                GlassField(placeholder: tr("اسمك", "Your name"), text: $model.displayName)
+
+                ShareLink(item: model.personalLink) {
+                    Label(tr("مشاركة رابط الدعوة", "Share invite link"), systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .padding(.top, 10)
+
+                Button { UIPasteboard.general.string = model.personalLink } label: {
+                    Label(tr("نسخ الرابط", "Copy link"), systemImage: "doc.on.doc")
+                        .font(.tajawal(.headline, weight: .medium))
+                        .foregroundStyle(Brand.glow)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+
+                Text(tr("من يضغط الرابط يُضاف عندك وتُضاف عنده، ثم يكون الاتصال بضغطة واحدة.",
+                        "Whoever taps the link is added to your contacts and you to theirs. After that, calling takes one tap."))
+                    .font(.tajawal(.footnote))
+                    .foregroundStyle(Brand.secondaryText)
+
+                label(tr("أو امسح الرمز بكاميرا الآيفون الآخر", "Or scan this code with the other iPhone's camera")).padding(.top, 12)
+                if let image = qrImage(model.personalLink) {
+                    Image(uiImage: image)
+                        .interpolation(.none)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(12)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .frame(maxWidth: 220)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel(tr("رمز QR لرابط الدعوة", "QR code for the invite link"))
+                }
+            }
+        }
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text).font(.tajawal(.footnote)).foregroundStyle(Brand.secondaryText).padding(.horizontal, 4)
     }
 
     private func qrImage(_ text: String) -> UIImage? {
@@ -57,39 +113,40 @@ struct PasteLinkView: View {
     @State private var invalid = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("https://mawja.alshaye.ai/u/…", text: $link, axis: .vertical)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .environment(\.layoutDirection, .leftToRight)
-                    Button("لصق من الحافظة") { link = UIPasteboard.general.string ?? link }
-                } header: {
-                    Text("رابط صديقك")
-                } footer: {
-                    if invalid { Text("الرابط غير صالح. الصق رابط الدعوة كاملًا.").foregroundStyle(.red) }
+        SheetScaffold(title: tr("إضافة برابط", "Add by link"), closeTitle: tr("إلغاء", "Cancel")) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(tr("رابط صديقك", "Your friend's link")).font(.tajawal(.footnote)).foregroundStyle(Brand.secondaryText).padding(.horizontal, 4)
+                GlassField(placeholder: "https://mawja.alshaye.ai/u/…", text: $link)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .environment(\.layoutDirection, .leftToRight)
+                if invalid {
+                    Text(tr("الرابط غير صالح. الصق رابط الدعوة كاملًا.", "This link is not valid. Paste the full invite link."))
+                        .font(.tajawal(.footnote))
+                        .foregroundStyle(Brand.decline)
                 }
-            }
-            .navigationTitle("إضافة برابط")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("إلغاء") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("متابعة") {
-                        guard let parsed = Config.parseLink(link), parsed.id != model.identity.id else { invalid = true; return }
-                        let text = link
-                        dismiss()
-                        // ننتظر إغلاق هذه النافذة قبل فتح بطاقة الإضافة
-                        Task { @MainActor in
-                            try? await Task.sleep(nanoseconds: 500_000_000)
-                            model.openLink(text)
-                        }
+                Button { link = UIPasteboard.general.string ?? link } label: {
+                    Label(tr("لصق من الحافظة", "Paste from clipboard"), systemImage: "doc.on.clipboard")
+                        .font(.tajawal(.headline, weight: .medium))
+                        .foregroundStyle(Brand.glow)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+                Button(tr("متابعة", "Continue")) {
+                    guard let parsed = Config.parseLink(link), parsed.id != model.identity.id else { invalid = true; return }
+                    let text = link
+                    dismiss()
+                    // ننتظر إغلاق هذه النافذة قبل فتح بطاقة الإضافة
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 500_000_000)
+                        model.openLink(text)
                     }
                 }
+                .buttonStyle(PrimaryButtonStyle())
+                .padding(.top, 6)
             }
         }
-        .environment(\.layoutDirection, .rightToLeft)
     }
 }
 
@@ -106,102 +163,129 @@ struct AddContactCard: View {
     }
 
     var body: some View {
-        VStack(spacing: 10) {
-            AvatarView(name: name.isEmpty ? "؟" : name, id: pending.id, size: 84, color: Brand.green)
-                .padding(.top, 28)
-            TextField("اسم جهة الاتصال", text: $name)
-                .font(.tajawal(size: 30, weight: .light))
-                .multilineTextAlignment(.center)
-            Text("يدعوك للتواصل عبر موجة.")
-                .font(.tajawal(.subheadline))
-                .foregroundStyle(.secondary)
-            if model.displayName.isEmpty {
-                TextField("اسمك كما سيظهر عنده", text: $myName)
+        ZStack {
+            AppBackground()
+            VStack(spacing: 10) {
+                AvatarView(name: name.isEmpty ? "?" : name, id: pending.id, size: 84, color: Brand.green)
+                    .padding(.top, 30)
+                TextField("", text: $name, prompt: Text(tr("اسم جهة الاتصال", "Contact name")).foregroundColor(.white.opacity(0.35)))
+                    .font(.tajawal(size: 30, weight: .bold))
+                    .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
-                    .padding(12)
-                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
-                    .padding(.top, 6)
-            } else {
-                Text("ستظهر عنده باسمك «\(model.displayName)».")
+                Text(tr("يدعوك للتواصل عبر موجة.", "invites you to connect on Mawja."))
                     .font(.tajawal(.subheadline))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Brand.secondaryText)
+                if model.displayName.isEmpty {
+                    GlassField(placeholder: tr("اسمك كما سيظهر عنده", "Your name as they will see it"), text: $myName)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 6)
+                } else {
+                    Text(tr("ستظهر عنده باسمك «\(model.displayName)».", "You will appear to them as “\(model.displayName)”."))
+                        .font(.tajawal(.subheadline))
+                        .foregroundStyle(Brand.secondaryText)
+                        .multilineTextAlignment(.center)
+                }
+                Spacer(minLength: 12)
+                Button(tr("إضافة", "Add")) {
+                    if model.displayName.isEmpty { model.displayName = Config.cleanName(myName) }
+                    model.confirmAdd(pending, name: name)
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                Button(tr("ليس الآن", "Not now")) { model.pendingContact = nil }
+                    .font(.tajawal(.body))
+                    .foregroundStyle(Brand.secondaryText)
+                    .padding(.bottom, 14)
             }
-            Spacer(minLength: 12)
-            Button {
-                if model.displayName.isEmpty { model.displayName = Config.cleanName(myName) }
-                model.confirmAdd(pending, name: name)
-            } label: {
-                Text("إضافة").font(.tajawal(.headline, weight: .medium)).frame(maxWidth: .infinity).padding(.vertical, 6)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            Button("ليس الآن") { model.pendingContact = nil }
-                .foregroundStyle(.secondary)
-                .padding(.bottom, 12)
+            .padding(.horizontal, 24)
         }
-        .padding(.horizontal, 24)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.layoutDirection, Lang.current.direction)
     }
 }
 
 /// عن التطبيق: الشعار، الجملة الدعائية، المطوّر، والموقع.
 struct AboutView: View {
-    @Environment(\.dismiss) private var dismiss
-
     private var version: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? ""
         let build = info?["CFBundleVersion"] as? String ?? ""
-        return "الإصدار \(short) (\(build))"
+        return tr("الإصدار", "Version") + " \(short) (\(build))"
     }
 
     var body: some View {
-        NavigationStack {
+        SheetScaffold(title: tr("عن التطبيق", "About")) {
             VStack(spacing: 0) {
                 LogoView(size: 112)
-                    .shadow(color: Brand.green.opacity(0.28), radius: 18, y: 10)
-                    .padding(.top, 24)
-                Text("موجة").font(.tajawal(size: 44, weight: .light)).padding(.top, 12)
-                Text("MAWJA")
+                    .shadow(color: Brand.glow.opacity(0.35), radius: 22)
+                    .padding(.top, 10)
+                Text(AppText.appName).font(.tajawal(size: 44, weight: .bold)).foregroundStyle(.white).padding(.top, 12)
+                Text(tr("MAWJA", "موجة"))
                     .font(.tajawal(.caption))
-                    .tracking(6)
-                    .foregroundStyle(.secondary)
-                    .environment(\.layoutDirection, .leftToRight)
-                Text("صوتك يصل مباشرة")
+                    .tracking(subtitleTracking)
+                    .foregroundStyle(Brand.secondaryText)
+                Text(AppText.tagline)
                     .font(.tajawal(.title3, weight: .medium))
-                    .foregroundStyle(Brand.green)
+                    .foregroundStyle(Brand.glow)
                     .padding(.top, 18)
-                Text("مكالمات صوتية بين جوالك وجوال من تحب،\nبلا وسيط وبلا تسجيل.")
+                Text(tr("مكالمات صوتية بين جوالك وجوال من تحب،\nبلا وسيط وبلا تسجيل.",
+                        "Voice calls between your phone and theirs,\nwith no middleman and no sign-up."))
                     .font(.tajawal(.subheadline))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Brand.secondaryText)
                     .multilineTextAlignment(.center)
                     .padding(.top, 4)
-                Rectangle().fill(Color(.separator)).frame(width: 46, height: 1).padding(.vertical, 20)
+                WaveRibbon(mirrored: Lang.current == .en, animated: false)
+                    .frame(height: 70)
+                    .padding(.horizontal, -16)
+                    .padding(.vertical, 8)
                 VStack(spacing: 2) {
-                    Text("BY").font(.tajawal(.caption)).tracking(1).foregroundStyle(.secondary)
-                    Text("Shaye Alshaye").font(.tajawal(.title2, weight: .medium))
-                    Text("Developer & AI Expert").font(.tajawal(.subheadline)).foregroundStyle(.secondary)
+                    Text(tr("تطوير", "BY")).font(.tajawal(.caption)).tracking(1).foregroundStyle(Brand.secondaryText)
+                    Text(AppText.developer).font(.tajawal(.title2, weight: .bold)).foregroundStyle(.white)
+                    Text(AppText.developerRole).font(.tajawal(.subheadline)).foregroundStyle(Brand.secondaryText)
                 }
-                .environment(\.layoutDirection, .leftToRight)
                 Link(destination: Config.developerSite) {
                     Text("alshaye.ai")
-                        .font(.tajawal(.callout))
-                        .padding(.horizontal, 22)
-                        .padding(.vertical, 7)
-                        .overlay(Capsule().stroke(Brand.green, lineWidth: 1))
+                        .font(.tajawal(.callout, weight: .medium))
+                        .foregroundStyle(Brand.glow)
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 8)
+                        .glass(Capsule())
                 }
                 .padding(.top, 14)
-                Spacer()
-                Text(version).font(.tajawal(.caption)).foregroundStyle(.tertiary).padding(.bottom, 18)
+                Text(version).font(.tajawal(.caption)).foregroundStyle(.white.opacity(0.35)).padding(.top, 26)
             }
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 28)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("تم") { dismiss() } } }
         }
-        .environment(\.layoutDirection, .rightToLeft)
+    }
+
+    /// تباعد الحروف يناسب اللاتينية فقط
+    private var subtitleTracking: CGFloat { Lang.current == .ar ? 6 : 0 }
+}
+
+/// شاشة حجب عامة: شعار، عنوان، شرح، وزر اختياري
+struct BlockingScreen<Action: View>: View {
+    let title: String
+    let message: String
+    @ViewBuilder let action: () -> Action
+
+    var body: some View {
+        ZStack {
+            AppBackground()
+            VStack(spacing: 12) {
+                Spacer()
+                LogoView(size: 104).shadow(color: Brand.glow.opacity(0.35), radius: 22)
+                Text(title).font(.tajawal(.title, weight: .bold)).foregroundStyle(.white).multilineTextAlignment(.center).padding(.top, 10)
+                Text(message)
+                    .font(.tajawal(.subheadline))
+                    .foregroundStyle(Brand.secondaryText)
+                    .multilineTextAlignment(.center)
+                Spacer()
+                action()
+            }
+            .padding(28)
+        }
+        .interactiveDismissDisabled()
+        .environment(\.layoutDirection, Lang.current.direction)
     }
 }
 
@@ -210,28 +294,37 @@ struct UpdateRequiredView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        VStack(spacing: 12) {
-            Spacer()
-            LogoView(size: 104)
-            Text("يتوفر تحديث ضروري").font(.tajawal(.title, weight: .light)).padding(.top, 10)
-            Text("حدّث موجة لتستمر المكالمات بالعمل مع أصدقائك.")
-                .font(.tajawal(.subheadline))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            Spacer()
+        BlockingScreen(title: tr("يتوفر تحديث ضروري", "An update is required"),
+                       message: tr("حدّث موجة لتستمر المكالمات بالعمل مع أصدقائك.", "Update Mawja to keep calling your friends.")) {
             if let url = model.requiredUpdate {
                 Link(destination: url) {
-                    Text("تحديث")
-                        .font(.tajawal(.headline, weight: .medium))
-                        .foregroundStyle(.white)
+                    Text(tr("تحديث", "Update"))
+                        .font(.tajawal(.headline, weight: .bold))
+                        .foregroundStyle(Brand.ink)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 15)
-                        .background(Brand.green, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .background(LinearGradient(colors: [Brand.glow, Brand.mint], startPoint: .top, endPoint: .bottom),
+                                    in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
             }
         }
-        .padding(28)
-        .interactiveDismissDisabled()
-        .environment(\.layoutDirection, .rightToLeft)
+    }
+}
+
+/// الخدمة متوقفة مؤقتًا: يظهر عندما يوقفها صاحب التطبيق، ويختفي تلقائيًا عند عودتها.
+struct ServicePausedView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        BlockingScreen(title: tr("الخدمة متوقفة مؤقتًا", "Service is temporarily paused"),
+                       message: tr("نعمل على إعادتها. سيعود التطبيق للعمل تلقائيًا عند تشغيلها.",
+                                   "We are working on bringing it back. The app will resume automatically.")) {
+            Button(tr("إعادة المحاولة", "Try again")) { model.checkStatus() }
+                .font(.tajawal(.headline, weight: .medium))
+                .foregroundStyle(Brand.glow)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
     }
 }

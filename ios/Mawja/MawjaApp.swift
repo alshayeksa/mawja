@@ -12,11 +12,13 @@ struct MawjaApp: App {
     var body: some Scene {
         WindowGroup {
             HomeView()
+                .id(model.language) // تبديل اللغة يعيد بناء الواجهة كلها بالنصوص والاتجاه الجديدين
                 .environmentObject(model)
-                .environment(\.layoutDirection, .rightToLeft)
-                .environment(\.locale, Locale(identifier: "ar"))
+                .environment(\.layoutDirection, model.language.direction)
+                .environment(\.locale, model.language.locale)
                 .environment(\.font, .tajawal(.body)) // الخط الافتراضي لكل النصوص
-                .tint(Brand.green)
+                .tint(Brand.glow)
+                .preferredColorScheme(.dark)
                 .onOpenURL { model.openLink($0.absoluteString) }
                 .onChange(of: scenePhase) { phase in
                     // الدعوات تصل والتطبيق في الواجهة فقط (الرنين في الخلفية مرحلة لاحقة)
