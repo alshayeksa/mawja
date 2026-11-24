@@ -10,8 +10,7 @@ workers_dev = false
 routes = [{ pattern = "mawja.alshaye.ai", custom_domain = true }]
 
 [vars]
-# التحديث الإلزامي: ارفع MIN_BUILD إلى رقم البناء المطلوب (رقم النسخة في TestFlight) ثم انشر
-MIN_BUILD = "0"
+# رابط زر «تحديث». التفعيل ورقم الإصدار من صفحة /forceupdate (كلمة السر: السر ADMIN_KEY)
 UPDATE_URL = "https://beta.itunes.apple.com/v1/app/6838544206"
 
 [[durable_objects.bindings]]
@@ -34,9 +33,17 @@ class_name = "User"
 tag = "v2"
 new_sqlite_classes = ["Reports"]
 
+[[durable_objects.bindings]]
+name = "SETTINGS"
+class_name = "Settings"
+
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["User"]
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["Settings"]
 # مفتاح قراءة التقارير: npx wrangler secret put REPORT_KEY (محليًا في .dev.vars)
 
 [observability]

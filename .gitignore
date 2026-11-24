@@ -252,3 +252,4 @@ ios/Mawja/Info.plist
 ios/build/
 ios/Payload/
 *.ipa
+.admin-key

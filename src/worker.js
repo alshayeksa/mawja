@@ -43,12 +43,26 @@ ${extraHead}<style>
   .tagline { color: #13684f; font-size: 1.2rem; font-weight: 600; margin: 1.2rem 0 .2rem; }
   p { color: #5b6f68; margin: .3rem 0; }
   a.btn { display: block; margin: 1.6rem 0 1rem; padding: .95rem; border-radius: 16px; background: #13684f; color: #fff; font-weight: 600; text-decoration: none; }
+  form { text-align: right; margin-top: 1.4rem; }
+  label { display: block; margin: 1rem 0 .3rem; color: #5b6f68; font-size: .95rem; }
+  input[type=number], input[type=password] { width: 100%; box-sizing: border-box; font: inherit; padding: .7rem .8rem; border: 1px solid #c9d6d1; border-radius: 12px; background: #fff; color: #12261f; direction: ltr; text-align: right; }
+  .switch { display: flex; align-items: center; gap: .6rem; margin-top: 1rem; font-weight: 600; color: #12261f; }
+  .switch input { width: 1.4rem; height: 1.4rem; accent-color: #13684f; }
+  button.btn { display: block; width: 100%; margin: 1.4rem 0 .6rem; padding: .95rem; border: 0; border-radius: 16px; background: #13684f; color: #fff; font: inherit; font-weight: 600; }
+  .state { margin-top: 1.2rem; padding: .8rem 1rem; border-radius: 14px; background: #e6efeb; color: #12261f; }
+  .state.on { background: #fde8e8; color: #8a1c1c; }
+  .msg { font-weight: 600; margin-top: 1rem; }
+  .msg.ok { color: #13684f; } .msg.err { color: #b3261e; }
   .by { margin-top: 2.2rem; direction: ltr; font-size: .9rem; color: #7b8c86; }
   .by b { display: block; font-size: 1.15rem; color: #12261f; font-weight: 600; }
   .by a { color: #13684f; }
   @media (prefers-color-scheme: dark) {
     body { background: #0f1715; color: #e3eee9; } p, .latin, .by { color: #9db0a9; } .by b { color: #e3eee9; }
-    .tagline, .by a { color: #5fd3aa; } a.btn { background: #2fa37c; color: #06120e; }
+    .tagline, .by a { color: #5fd3aa; } a.btn, button.btn { background: #2fa37c; color: #06120e; }
+    label { color: #9db0a9; } .switch { color: #e3eee9; }
+    input[type=number], input[type=password] { background: #18231f; color: #e3eee9; border-color: #2b3a35; }
+    .state { background: #18231f; color: #e3eee9; } .state.on { background: #3a1616; color: #ffb4ab; }
+    .msg.ok { color: #5fd3aa; } .msg.err { color: #ffb4ab; }
   }
 </style>
 <main>
@@ -72,6 +86,25 @@ function landingPage(id, name) {
   <a class="btn" href="${escapeHtml(target)}">فتح في التطبيق</a>
   <p>إذا لم يُفتح التطبيق، فهو غير مثبّت على هذا الجهاز.</p>`,
   `<meta http-equiv="refresh" content="0;url=${escapeHtml(target)}">\n`);
+}
+
+// صفحة التحكم بالتحديث الإلزامي. نموذج HTML عادي بلا JavaScript، والحفظ بكلمة سر.
+function forceUpdatePage(state, message = "", ok = true) {
+  const status = state.enabled
+    ? `<div class="state on">التحديث الإلزامي <b>مفعّل</b>: كل تطبيق رقم بنائه أقل من <b>${state.build}</b> تظهر له شاشة التحديث.</div>`
+    : `<div class="state">التحديث الإلزامي <b>متوقف</b>: لا أحد محجوب.</div>`;
+  return page(`<div class="tagline">التحديث الإلزامي</div>
+  ${status}
+  ${message ? `<div class="msg ${ok ? "ok" : "err"}">${escapeHtml(message)}</div>` : ""}
+  <form method="post" action="/forceupdate">
+    <label class="switch"><input type="checkbox" name="enabled" value="1"${state.enabled ? " checked" : ""}> تفعيل التحديث الإلزامي</label>
+    <label for="build">رقم آخر إصدار (رقم البناء بين القوسين في TestFlight، مثل 10)</label>
+    <input id="build" name="build" type="number" inputmode="numeric" min="1" max="100000" value="${state.build || ""}" required>
+    <label for="key">كلمة السر</label>
+    <input id="key" name="key" type="password" autocomplete="current-password" required>
+    <button class="btn" type="submit">حفظ</button>
+  </form>
+  <p>فعّله فقط بعد أن يكون هذا الإصدار متاحًا للتحميل، وإلا يُحجب المستخدمون بلا تحديث.</p>`);
 }
 
 function updatePage(url) {
@@ -104,9 +137,33 @@ export default {
     const html = (body) => new Response(body, { headers: { ...PAGE_HEADERS, "Content-Security-Policy": CSP } });
     if (request.method === "GET" && url.pathname === "/") return html(homePage());
 
+    // صفحة التحكم: تفعيل التحديث الإلزامي ورقم آخر إصدار. الحفظ بكلمة سر (ADMIN_KEY) ويسري فورًا.
+    if (url.pathname === "/forceupdate" && (request.method === "GET" || request.method === "POST")) {
+      const settings = env.SETTINGS.get(env.SETTINGS.idFromName("global"));
+      const adminHtml = (body, status = 200) => new Response(body, {
+        status,
+        headers: { ...PAGE_HEADERS, "Cache-Control": "no-store", "Content-Security-Policy": CSP.replace("form-action 'none'", "form-action 'self'") },
+      });
+      const current = await (await settings.fetch("https://settings/get")).json();
+      if (request.method === "GET") return adminHtml(forceUpdatePage(current));
+      if (!originAllowed(request, url)) return new Response("Forbidden", { status: 403 });
+      const form = await request.formData();
+      if (!env.ADMIN_KEY || form.get("key") !== env.ADMIN_KEY) {
+        return adminHtml(forceUpdatePage(current, "كلمة السر غير صحيحة. لم يتغير شيء.", false), 401);
+      }
+      const build = Number(form.get("build"));
+      if (!Number.isInteger(build) || build < 1 || build > 100000) {
+        return adminHtml(forceUpdatePage(current, "رقم الإصدار غير صالح.", false), 400);
+      }
+      const next = { enabled: form.get("enabled") === "1", build };
+      await settings.fetch("https://settings/set", { method: "POST", body: JSON.stringify(next) });
+      return adminHtml(forceUpdatePage(next, "تم الحفظ، والتغيير يسري الآن."));
+    }
+
     // التحديث الإلزامي: التطبيق يسأل عن أقل رقم بناء مسموح. من يفتح العنوان في المتصفح يرى صفحة التحديث.
     if (request.method === "GET" && url.pathname === "/update") {
-      const info = { minBuild: Number(env.MIN_BUILD) || 0, url: env.UPDATE_URL || "" };
+      const state = await (await env.SETTINGS.get(env.SETTINGS.idFromName("global")).fetch("https://settings/get")).json();
+      const info = { minBuild: state.enabled ? state.build : 0, url: env.UPDATE_URL || "" };
       if ((request.headers.get("Accept") || "").includes("application/json")) {
         return Response.json(info, { headers: { "Cache-Control": "no-store" } });
       }
@@ -151,6 +208,18 @@ export default {
     return env.ROOM.get(env.ROOM.idFromName(match[1])).fetch(request);
   },
 };
+
+// إعدادات عامة يغيّرها صاحب التطبيق من صفحة /forceupdate
+export class Settings extends DurableObject {
+  async fetch(request) {
+    if (new URL(request.url).pathname === "/set") {
+      const { enabled, build } = await request.json();
+      await this.ctx.storage.put("forceUpdate", { enabled: Boolean(enabled), build: Number(build) || 0 });
+      return new Response(null, { status: 204 });
+    }
+    return Response.json((await this.ctx.storage.get("forceUpdate")) || { enabled: false, build: 0 });
+  }
+}
 
 // كائن لكل مستخدم: يثبت ملكية المعرّف بمفتاح سري، ويوصل الدعوات لصاحبه ما دام تطبيقه مفتوحًا.
 // لا يمر عبره صوت ولا وصف SDP؛ المكالمة نفسها تتم في غرفة Room ثم مباشرة بين الجهازين.
