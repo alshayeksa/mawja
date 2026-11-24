@@ -396,7 +396,11 @@ async function accessTests() {
           return Object.fromEntries([...m[1].matchAll(/data-m="(\w+)">(\d+)</g)].map((x) => [x[1], Number(x[2])])); };
         return { html, qa: row("QA"), kw: row("KW"), other: row("OTHER") };
       };
-      const before = (await table()).other || { active: 0, new: 0, attempts: 0, accepted: 0 };
+      // البيانات المحلية تبقى بين مرات التشغيل، فنقارن الزيادة لا الرقم المطلق
+      const zero = { active: 0, new: 0, attempts: 0, accepted: 0 };
+      const start = await table();
+      const before = start.other || zero, qaBefore = start.qa || zero;
+      const delta = (now, was) => Object.fromEntries(Object.keys(zero).map((k) => [k, now[k] - was[k]]));
       // خمسة أجهزة من QA (تحقق العتبة)، وجهاز واحد من KW (يبقى تحت «أخرى»)
       const qa = [];
       for (let i = 0; i < 5; i++) qa.push({ id: roomId(), key: key() });
@@ -425,8 +429,9 @@ async function accessTests() {
       await sleep(600);
       const t = await table();
       assert(t.qa, "QA row should be shown (5 active devices)");
-      assert(t.qa.active === 5 && t.qa.new === 5, "QA devices: " + JSON.stringify(t.qa));
-      assert(t.qa.attempts === 3 && t.qa.accepted === 2, "calls are attributed to the caller's country: " + JSON.stringify(t.qa));
+      const qaDelta = delta(t.qa, qaBefore);
+      assert(qaDelta.active === 5 && qaDelta.new === 5, "QA devices: " + JSON.stringify(qaDelta));
+      assert(qaDelta.attempts === 3 && qaDelta.accepted === 2, "calls are attributed to the caller's country: " + JSON.stringify(qaDelta));
       assert(t.kw === null, "KW has one device and must not be listed by name");
       assert(t.other && t.other.active - before.active === 1 && t.other.new - before.new === 1, "KW should be folded into the other-countries row: " + JSON.stringify([before, t.other]));
       assert(t.html.includes("بتوقيت الرياض") && !t.html.includes(qa[0].id), "dashboard must show the time zone and no identifiers");
