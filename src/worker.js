@@ -88,8 +88,8 @@ function landingPage(id, name) {
   `<meta http-equiv="refresh" content="0;url=${escapeHtml(target)}">\n`);
 }
 
-// صفحة التحكم بالتحديث الإلزامي. نموذج HTML عادي بلا JavaScript، والحفظ بكلمة سر.
-function forceUpdatePage(state, message = "", ok = true, accessUser = null) {
+// صفحة التحكم بالتحديث الإلزامي. نموذج HTML عادي بلا JavaScript، محمي بـ Cloudflare Access.
+function forceUpdatePage(state, message, ok, accessUser) {
   const status = state.enabled
     ? `<div class="state on">التحديث الإلزامي <b>مفعّل</b>: كل تطبيق رقم بنائه أقل من <b>${state.build}</b> تظهر له شاشة التحديث.</div>`
     : `<div class="state">التحديث الإلزامي <b>متوقف</b>: لا أحد محجوب.</div>`;
@@ -100,11 +100,9 @@ function forceUpdatePage(state, message = "", ok = true, accessUser = null) {
     <label class="switch"><input type="checkbox" name="enabled" value="1"${state.enabled ? " checked" : ""}> تفعيل التحديث الإلزامي</label>
     <label for="build">رقم آخر إصدار (رقم البناء بين القوسين في TestFlight، مثل 10)</label>
     <input id="build" name="build" type="number" inputmode="numeric" min="1" max="100000" value="${state.build || ""}" required>
-    ${accessUser === null ? `<label for="key">كلمة السر</label>
-    <input id="key" name="key" type="password" autocomplete="current-password" required>` : ""}
     <button class="btn" type="submit">حفظ</button>
   </form>
-  ${accessUser === null ? "" : `<p>دخلت عبر Cloudflare Access باسم <b dir="ltr">${escapeHtml(accessUser)}</b>.</p>`}
+  <p>دخلت عبر Cloudflare Access باسم <b dir="ltr">${escapeHtml(accessUser)}</b>.</p>
   <p>فعّله فقط بعد أن يكون هذا الإصدار متاحًا للتحميل، وإلا يُحجب المستخدمون بلا تحديث.</p>`);
 }
 
@@ -169,27 +167,24 @@ export default {
     const html = (body) => new Response(body, { headers: { ...PAGE_HEADERS, "Content-Security-Policy": CSP } });
     if (request.method === "GET" && url.pathname === "/") return html(homePage());
 
-    // صفحة التحكم: تفعيل التحديث الإلزامي ورقم آخر إصدار. الحفظ بكلمة سر (ADMIN_KEY) ويسري فورًا.
+    // صفحة التحكم: تفعيل التحديث الإلزامي ورقم آخر إصدار. محمية بـ Cloudflare Access، والحفظ يسري فورًا.
     if (url.pathname === "/forceupdate" && (request.method === "GET" || request.method === "POST")) {
       const settings = env.SETTINGS.get(env.SETTINGS.idFromName("global"));
       const adminHtml = (body, status = 200) => new Response(body, {
         status,
         headers: { ...PAGE_HEADERS, "Cache-Control": "no-store", "Content-Security-Policy": CSP.replace("form-action 'none'", "form-action 'self'") },
       });
-      // إذا ضُبط Cloudflare Access فهو الحماية الوحيدة: لا تُعرض الصفحة ولا يُحفظ شيء بلا دخول صالح.
-      // قبل ضبطه تبقى الحماية بكلمة السر.
+      // Cloudflare Access هو الحماية الوحيدة: لا تُعرض الصفحة ولا يُحفظ شيء بلا دخول صالح.
+      // إذا لم تُضبط قيم Access في الإعداد تبقى الصفحة مغلقة.
       const accessOn = Boolean(env.ACCESS_AUD && env.ACCESS_TEAM_DOMAIN);
       const accessUser = accessOn ? await verifyAccess(request, env) : null;
-      if (accessOn && accessUser === null) {
+      if (accessUser === null) {
         return adminHtml(page(`<div class="tagline">صفحة محمية</div><p>هذه الصفحة محمية بـ Cloudflare Access. سجّل الدخول بحساب مصرّح له.</p>`), 403);
       }
       const current = await (await settings.fetch("https://settings/get")).json();
       if (request.method === "GET") return adminHtml(forceUpdatePage(current, "", true, accessUser));
       if (!originAllowed(request, url)) return new Response("Forbidden", { status: 403 });
       const form = await request.formData();
-      if (!accessOn && (!env.ADMIN_KEY || form.get("key") !== env.ADMIN_KEY)) {
-        return adminHtml(forceUpdatePage(current, "كلمة السر غير صحيحة. لم يتغير شيء.", false), 401);
-      }
       const build = Number(form.get("build"));
       if (!Number.isInteger(build) || build < 1 || build > 100000) {
         return adminHtml(forceUpdatePage(current, "رقم الإصدار غير صالح.", false, accessUser), 400);

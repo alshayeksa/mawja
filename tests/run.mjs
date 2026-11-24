@@ -95,23 +95,6 @@ async function signalingTests() {
     const html = await (await fetch(BASE + "/update")).text();
     assert(html.includes("تحديث") && html.includes(info.url), "update page");
   });
-  await test("صفحة /forceupdate: كلمة السر، التفعيل، والإيقاف", async () => {
-    const minBuild = async () => (await (await fetch(BASE + "/update", { headers: { Accept: "application/json" } })).json()).minBuild;
-    const save = (fields) => fetch(BASE + "/forceupdate", { method: "POST", body: new URLSearchParams(fields) });
-    const page = await (await fetch(BASE + "/forceupdate")).text();
-    assert(page.includes("تفعيل التحديث الإلزامي") && page.includes("رقم آخر إصدار"), "admin page");
-    const before = await minBuild();
-    const wrong = await save({ key: "wrong-password", enabled: "1", build: "55" });
-    assert(wrong.status === 401 && (await minBuild()) === before, "wrong password must not change anything");
-    const on = await save({ key: "local-admin-key", enabled: "1", build: "55" });
-    assert(on.ok && (await on.text()).includes("مفعّل"), "enable");
-    assert((await minBuild()) === 55, "minBuild should be 55 when enabled");
-    const off = await save({ key: "local-admin-key", build: "55" }); // بدون enabled = إيقاف
-    assert(off.ok && (await minBuild()) === 0, "minBuild should be 0 when disabled");
-    assert((await save({ key: "local-admin-key", enabled: "1", build: "abc" })).status === 400, "invalid build");
-    const cross = await fetch(BASE + "/forceupdate", { method: "POST", body: new URLSearchParams({ key: "local-admin-key", enabled: "1", build: "9" }), headers: { Origin: "https://evil.example" } });
-    assert(cross.status === 403 && (await minBuild()) === 0, "cross-site form post must be refused");
-  });
   await test("مسار غرفة بمعرّف غير صالح ← 404، وبدون WebSocket ← 426", async () => {
     assert((await fetch(BASE + "/room/short")).status === 404, "expected 404");
     assert((await fetch(`${BASE}/room/${roomId()}?role=host`)).status === 426, "expected 426");
@@ -296,7 +279,6 @@ async function accessTests() {
       assert((await get(token({}, other.privateKey))).status === 403, "forged signature");
       const before = await minBuild();
       assert((await save(null, { enabled: "1", build: "77" })).status === 403, "save without token");
-      assert((await save(null, { key: "local-admin-key", enabled: "1", build: "77" })).status === 403, "password must not bypass Access");
       assert((await minBuild()) === before, "state changed without Access");
     });
     await test("Access: دخول صالح يعرض الصفحة بلا كلمة سر ويحفظ", async () => {
@@ -305,6 +287,10 @@ async function accessTests() {
       assert(page.ok && html.includes("owner@example.com") && !html.includes('type="password"'), "page for signed-in user");
       const on = await save(token(), { enabled: "1", build: "77" });
       assert(on.ok && (await minBuild()) === 77, "enable via Access");
+      assert((await save(token(), { enabled: "1", build: "abc" })).status === 400, "invalid build");
+      const cross = await fetch(BASE + "/forceupdate", { method: "POST", body: new URLSearchParams({ enabled: "1", build: "9" }),
+        headers: { "Cf-Access-Jwt-Assertion": token(), Origin: "https://evil.example" } });
+      assert(cross.status === 403 && (await minBuild()) === 77, "cross-site form post must be refused");
       const off = await save(token(), { build: "77" });
       assert(off.ok && (await minBuild()) === 0, "disable via Access");
     });
@@ -317,14 +303,11 @@ let dev;
 // حارس: إذا علق أي اختبار نوقف wrangler dev ونخرج بدل ترك عمليات معلّقة
 setTimeout(() => { console.error("TIMEOUT: test run exceeded 240s"); stopDev(dev); process.exit(2); }, 240000).unref();
 try {
-  dev = await startDev();
-  console.log("wrangler dev ready on", BASE);
-  await signalingTests();
-  stopDev(dev);
-  await sleep(1500);
+  // قيم Access الحقيقية تُستبدل بقيم اختبار وخادم مفاتيح محلي
   dev = await startDev(["--var", `ACCESS_TEAM_DOMAIN:${ACCESS.team}`, "--var", `ACCESS_AUD:${ACCESS.aud}`,
     "--var", `ACCESS_CERTS_URL:http://127.0.0.1:${ACCESS.certsPort}/certs`]);
-  console.log("wrangler dev restarted in Cloudflare Access mode");
+  console.log("wrangler dev ready on", BASE);
+  await signalingTests();
   await accessTests();
 } catch (e) {
   console.error(e);
