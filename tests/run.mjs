@@ -197,6 +197,25 @@ async function signalingTests() {
     assert((await k.next("cancelled")).from === mId, "cancel not relayed");
     m.close(); k.close();
   });
+  await test("حذف بياناتي: صاحب المعرّف يحذفه من الخادم، وغيره لا يستطيع", async () => {
+    const id = roomId(), k = key();
+    const owner = await app(id, k); await owner.next("registered");
+    const stranger = client(id, null, null); // يعرف المعرّف (من رابط الدعوة) لكنه لا يملك المفتاح
+    await new Promise((r) => stranger.ws.addEventListener("open", r));
+    stranger.send({ type: "delete-account" });
+    await stranger.closed; // يُغلق لأنه لم يسجّل
+    const other = await app(roomId(), key()); await other.next("registered");
+    other.send({ type: "invite", to: id });
+    await owner.next("invite"); // الهوية ما زالت موجودة
+    owner.send({ type: "delete-account" });
+    await owner.next("account-deleted");
+    await owner.closed;
+    other.send({ type: "invite", to: id });
+    assert((await other.next("invite-failed")).reason === "not-found", "identity should be gone from the server");
+    const fresh = await app(id, key()); // المعرّف صار حرًا: مفتاح جديد يسجّله من جديد
+    assert((await fresh.next("registered")).created === true, "deleted identifier should be claimable again");
+    fresh.close(); other.close();
+  });
   await test("اتصال لم يسجّل لا يرسل دعوات ولا يستقبلها", async () => {
     const kId = roomId();
     const k = await app(kId, key()); await k.next("registered");

@@ -16,6 +16,13 @@ struct Identity {
         return identity
     }
 
+    /// يمحو الهوية من الجوال وينشئ هوية جديدة (بعد «حذف بياناتي»)
+    static func reset() -> Identity {
+        Keychain.delete("identity.id")
+        Keychain.delete("identity.key")
+        return loadOrCreate()
+    }
+
     static func randomBase64URL(bytes count: Int) -> String {
         var bytes = [UInt8](repeating: 0, count: count)
         _ = SecRandomCopyBytes(kSecRandomDefault, count, &bytes)
@@ -40,6 +47,15 @@ enum Keychain {
         var item: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
         return String(data: data, encoding: .utf8)
+    }
+
+    static func delete(_ account: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(query as CFDictionary)
     }
 
     static func write(_ account: String, _ value: String) {

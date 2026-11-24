@@ -46,7 +46,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var requiredUpdate: URL? // تحديث إلزامي: يغطي التطبيق حتى يُحدَّث
     @Published private(set) var servicePaused = false // أوقف صاحب التطبيق الخدمة من صفحة التحكم
 
-    let identity = Identity.loadOrCreate()
+    private(set) var identity = Identity.loadOrCreate()
     var personalLink: String { Config.personalLink(id: identity.id, name: displayName) }
 
     private let callKit = CallKitManager()
@@ -203,6 +203,8 @@ final class AppModel: ObservableObject {
                 callKit.reportEnded(invite.uuid, reason: .remoteEnded)
                 missed(invite)
             }
+        case "account-deleted":
+            finishDeletingData()
         case "invite-sent":
             guard let room = message["room"] as? String, let to = message["to"] as? String else { return }
             guard let outgoing, outgoing.to == to else {
@@ -474,6 +476,32 @@ final class AppModel: ObservableObject {
         }
         send(["type": "hello", "to": pending.id, "name": Config.cleanName(displayName)])
         pendingContact = nil
+    }
+
+    // MARK: حذف بياناتي
+
+    /// يطلب من الخادم حذف المعرّف وبصمة المفتاح ورمز الإشعارات. القناة مسجّلة بالمفتاح، فالملكية مثبتة.
+    func deleteMyData() {
+        guard !isBusy else { return }
+        guard channelState == .online, let channel else {
+            notice = tr("يلزم اتصال بالخادم لحذف بياناتك منه. حاول بعد لحظات.", "A server connection is needed to delete your data from it. Try again in a moment.")
+            return
+        }
+        channel.send(["type": "delete-account"])
+    }
+
+    /// بعد تأكيد الخادم: نمحو كل شيء من الجوال ونبدأ بهوية جديدة
+    private func finishDeletingData() {
+        channel?.close()
+        channel = nil
+        channelState = .offline
+        pendingMessages = []
+        contacts = []
+        calls = []
+        displayName = ""
+        identity = Identity.reset()
+        updateChannel() // تسجيل الهوية الجديدة ورمز الإشعارات
+        notice = tr("حُذفت بياناتك من الجوال ومن الخادم. بدأ التطبيق بمعرّف جديد.", "Your data was deleted from the phone and the server. The app has started with a new identifier.")
     }
 
     // MARK: حالة الخدمة والتحديث الإلزامي

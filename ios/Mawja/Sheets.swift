@@ -206,6 +206,10 @@ struct AddContactCard: View {
 
 /// عن التطبيق: الشعار، الجملة الدعائية، المطوّر، والموقع.
 struct AboutView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmDelete = false
+
     private var version: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? ""
@@ -252,9 +256,31 @@ struct AboutView: View {
                         .glass(Capsule())
                 }
                 .padding(.top, 14)
-                Text(version).font(.tajawal(.caption)).foregroundStyle(.white.opacity(0.35)).padding(.top, 26)
+                HStack(spacing: 10) {
+                    Link(tr("سياسة الخصوصية", "Privacy Policy"), destination: Config.privacyURL)
+                    Text("·").foregroundStyle(Brand.secondaryText)
+                    Link(tr("الدعم", "Support"), destination: Config.supportURL)
+                }
+                .font(.tajawal(.subheadline))
+                .foregroundStyle(Brand.glow)
+                .padding(.top, 24)
+                Button(tr("حذف بياناتي", "Delete my data")) { confirmDelete = true }
+                    .font(.tajawal(.subheadline))
+                    .foregroundStyle(Brand.decline)
+                    .padding(.top, 16)
+                Text(version).font(.tajawal(.caption)).foregroundStyle(.white.opacity(0.35)).padding(.top, 18)
             }
             .frame(maxWidth: .infinity)
+            .confirmationDialog(tr("حذف بياناتي", "Delete my data"), isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button(tr("حذف كل بياناتي", "Delete all my data"), role: .destructive) {
+                    dismiss()
+                    model.deleteMyData()
+                }
+                Button(tr("إلغاء", "Cancel"), role: .cancel) {}
+            } message: {
+                Text(tr("يُحذف معرّفك من الخادم، وتُحذف من جوالك جهات الاتصال وسجل المكالمات واسمك. يبدأ التطبيق بمعرّف جديد، وروابط دعوتك القديمة تتوقف عن العمل. لا يمكن التراجع.",
+                        "Your identifier is deleted from the server, and your contacts, call history, and name are deleted from this phone. The app starts with a new identifier, and your old invite links stop working. This cannot be undone."))
+            }
         }
     }
 

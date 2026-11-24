@@ -419,6 +419,13 @@ export class User extends DurableObject {
     }
 
     const to = msg?.to;
+    // «حذف بياناتي»: يمحو كل ما يحتفظ به الخادم عن هذا المعرّف (بصمة المفتاح ورمز الإشعارات)
+    if (msg?.type === "delete-account") {
+      await this.ctx.storage.deleteAll();
+      reply({ type: "account-deleted" });
+      for (const socket of this.ctx.getWebSockets()) { try { socket.close(4003, "deleted"); } catch {} }
+      return;
+    }
     // رمز إشعارات VoIP لهذا الجهاز. رمز فارغ يلغي التسجيل.
     if (msg?.type === "push-token") {
       const token = typeof msg.token === "string" ? msg.token.toLowerCase() : "";

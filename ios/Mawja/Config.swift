@@ -13,6 +13,9 @@ enum Config {
     static func userChannelURL(id: String) -> URL { URL(string: "wss://\(host)/user/\(id)")! }
     static func roomURL(room: String, role: String) -> URL { URL(string: "wss://\(host)/room/\(room)?role=\(role)")! }
     static var updateURL: URL { URL(string: "https://\(host)/update")! }
+    /// صفحتا الخصوصية والدعم على الموقع بلغة الواجهة
+    static var privacyURL: URL { URL(string: "https://\(host)/\(Lang.current == .ar ? "" : "en/")privacy/")! }
+    static var supportURL: URL { URL(string: "https://\(host)/\(Lang.current == .ar ? "" : "en/")support/")! }
 
     /// الرابط الشخصي، ومعه اسم العرض حتى لا يكتب الطرف الآخر شيئًا
     static func personalLink(id: String, name: String) -> String {
