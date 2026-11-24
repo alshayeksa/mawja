@@ -83,11 +83,21 @@ function client(room, role, origin = BASE) {
 }
 
 async function signalingTests() {
-  await test("الصفحة الرئيسية: صفحة العلامة مع ترويسات الأمان", async () => {
-    const r = await fetch(BASE + "/");
-    const html = await r.text();
-    assert(r.ok && html.includes('dir="rtl"') && html.includes("Shaye Alshaye") && html.includes("alshaye.ai"), "home page");
-    assert((r.headers.get("content-security-policy") || "").includes("default-src 'none'"), "missing CSP");
+  await test("الموقع: الرئيسية والخصوصية والدعم بالعربية والإنجليزية", async () => {
+    const pages = { "/": ['dir="rtl"', "صوتك يصل مباشرة"], "/en/": ['dir="ltr"', "Your voice, delivered directly"],
+      "/privacy/": ["سياسة الخصوصية", "ما لا نجمعه"], "/en/privacy/": ["Privacy Policy", "What we do not collect"],
+      "/support/": ["الدعم", "كيف أضيف صديقًا"], "/en/support/": ["Support", "How do I add a friend"] };
+    for (const [path, expected] of Object.entries(pages)) {
+      const r = await fetch(BASE + path);
+      const html = await r.text();
+      assert(r.ok, path + " status " + r.status);
+      for (const text of expected) assert(html.includes(text), path + " missing: " + text);
+      assert(!/<script|style=|https:\/\/fonts\./.test(html), path + " must have no scripts, inline styles, or third-party fonts");
+      assert((r.headers.get("content-security-policy") || "").includes("default-src 'none'"), path + " missing CSP");
+    }
+    for (const asset of ["/assets/site.css", "/assets/wave.svg", "/assets/icon.svg", "/assets/shots/home-ar.png", "/assets/shots/call-en.png", "/assets/fonts/Tajawal-Bold.ttf"]) {
+      assert((await fetch(BASE + asset)).ok, asset + " not served");
+    }
   });
   await test("التحديث الإلزامي /update: JSON للتطبيق وصفحة للمتصفح", async () => {
     const info = await (await fetch(BASE + "/update", { headers: { Accept: "application/json" } })).json();

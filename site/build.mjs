@@ -1,0 +1,424 @@
+// يبني موقع موجة الثابت في public/ : الرئيسية، الخصوصية، الدعم — بالعربية والإنجليزية.
+// التشغيل: node site/build.mjs   (الصور من site/render-shots.mjs)
+// لا JavaScript في الموقع ولا طلبات لأطراف ثالثة: الخطوط والصور من نفس النطاق.
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { ribbon } from "./render-shots.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const out = join(root, "public");
+
+// بريد التواصل الذي يظهر في صفحتي الخصوصية والدعم. اتركه فارغًا لعرض رابط الموقع فقط.
+const CONTACT_EMAIL = "";
+const DEV_SITE = "https://alshaye.ai";
+const UPDATED = { ar: "24 نوفمبر 2026", en: "November 24, 2026" };
+
+const paths = {
+  ar: { home: "/", privacy: "/privacy/", support: "/support/" },
+  en: { home: "/en/", privacy: "/en/privacy/", support: "/en/support/" },
+};
+
+const common = {
+  ar: {
+    dir: "rtl", name: "موجة", latin: "MAWJA", other: "English", otherLang: "en",
+    nav: { privacy: "الخصوصية", support: "الدعم" },
+    by: "تطوير", dev: "شايع الشايع", role: "مطوّر وخبير ذكاء اصطناعي",
+    rights: "جميع الحقوق محفوظة.", updated: "آخر تحديث",
+    contactTitle: "التواصل",
+    contact: CONTACT_EMAIL
+      ? `راسلنا على <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>، أو عبر موقع المطوّر <a href="${DEV_SITE}">alshaye.ai</a>.`
+      : `تواصل معنا عبر موقع المطوّر <a href="${DEV_SITE}">alshaye.ai</a>.`,
+  },
+  en: {
+    dir: "ltr", name: "Mawja", latin: "موجة", other: "العربية", otherLang: "ar",
+    nav: { privacy: "Privacy", support: "Support" },
+    by: "By", dev: "Shaye Alshaye", role: "Developer & AI Expert",
+    rights: "All rights reserved.", updated: "Last updated",
+    contactTitle: "Contact",
+    contact: CONTACT_EMAIL
+      ? `Email us at <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>, or reach us through the developer's website <a href="${DEV_SITE}">alshaye.ai</a>.`
+      : `Reach us through the developer's website <a href="${DEV_SITE}">alshaye.ai</a>.`,
+  },
+};
+
+// ---------- الرئيسية ----------
+const home = {
+  ar: {
+    title: "موجة — مكالمات صوتية مباشرة",
+    description: "موجة: مكالمات صوتية مباشرة بين جوالك وجوال من تحب، بلا وسيط وبلا تسجيل.",
+    tagline: "صوتك يصل مباشرة",
+    lead: "مكالمات صوتية بين جوالك وجوال من تحب، بلا وسيط وبلا تسجيل.",
+    soon: "قريبًا على App Store و Google Play",
+    features: [
+      ["مباشر", "صوتك يذهب من جوالك إلى جوال الطرف الآخر مباشرة، مشفّرًا بين الجهازين، ولا يمر بخوادمنا."],
+      ["بلا تسجيل", "لا رقم جوال، ولا بريد، ولا كلمة سر. تفتح التطبيق وتبدأ."],
+      ["بسيط", "أرسل رابطك لمن تريد. يضغطه فيُضاف كل منكما عند الآخر، ثم الاتصال بضغطة واحدة."],
+    ],
+    howTitle: "كيف يعمل",
+    steps: [
+      ["ادعُ صديقًا", "اضغط (+) وأرسل رابط الدعوة بأي تطبيق مراسلة."],
+      ["إضافة بضغطة", "صديقك يضغط الرابط ثم «إضافة»، فتظهران في جهات اتصال بعضكما."],
+      ["اتصل", "اضغط على الاسم. يرن عند صديقك، وبعد القبول تتحدثان مباشرة."],
+    ],
+    shots: ["الشاشة الرئيسية", "إضافة صديق بضغطة", "أثناء المكالمة"],
+    privacyTitle: "الخصوصية أولًا",
+    privacyText: "لا نجمع اسمك ولا رقمك ولا جهات اتصالك، ولا نسجّل مكالماتك. جهات الاتصال وسجل المكالمات تبقى في جوالك فقط.",
+    privacyLink: "اقرأ سياسة الخصوصية",
+  },
+  en: {
+    title: "Mawja — Direct voice calls",
+    description: "Mawja: direct voice calls between your phone and theirs, with no middleman and no sign-up.",
+    tagline: "Your voice, delivered directly",
+    lead: "Voice calls between your phone and theirs, with no middleman and no sign-up.",
+    soon: "Coming soon to the App Store and Google Play",
+    features: [
+      ["Direct", "Your voice travels straight from your phone to theirs, encrypted between the two devices. It never passes through our servers."],
+      ["No sign-up", "No phone number, no email, no password. Open the app and start."],
+      ["Simple", "Send your link to anyone. They tap it, you are both added to each other, and calling takes one tap."],
+    ],
+    howTitle: "How it works",
+    steps: [
+      ["Invite a friend", "Tap (+) and send your invite link with any messaging app."],
+      ["Add in one tap", "Your friend taps the link, then “Add”. You both appear in each other's contacts."],
+      ["Call", "Tap a name. Your friend's phone rings, and once they accept you talk directly."],
+    ],
+    shots: ["Home screen", "Add a friend in one tap", "During a call"],
+    privacyTitle: "Privacy first",
+    privacyText: "We do not collect your name, your number, or your contacts, and we never record calls. Your contacts and call history stay on your phone.",
+    privacyLink: "Read the privacy policy",
+  },
+};
+
+// ---------- سياسة الخصوصية ----------
+const privacy = {
+  ar: {
+    title: "سياسة الخصوصية — موجة",
+    description: "سياسة الخصوصية لتطبيق موجة للمكالمات الصوتية المباشرة.",
+    heading: "سياسة الخصوصية",
+    intro: "موجة تطبيق مكالمات صوتية مباشرة بين جهازين. صمّمناه ليعمل بأقل قدر ممكن من البيانات. توضّح هذه الصفحة ما يعالجه التطبيق وخادمه، وما لا يعالجانه.",
+    sections: [
+      ["ما لا نجمعه", [
+        "لا حساب ولا تسجيل: لا نطلب رقم جوال ولا بريدًا ولا كلمة سر.",
+        "لا نقرأ جهات الاتصال في جوالك ولا موقعك ولا صورك.",
+        "لا نسجّل المكالمات ولا نحتفظ بمحتواها. الصوت لا يمر بخادمنا.",
+        "لا إعلانات، ولا أدوات تحليل أو تتبّع، ولا نبيع أي بيانات.",
+      ]],
+      ["ما يُحفظ في جوالك فقط", [
+        "معرّف عشوائي ومفتاح سري ينشئهما التطبيق عند أول فتح، ويُحفظان في سلسلة المفاتيح (Keychain).",
+        "اسم العرض الذي تكتبه، وجهات الاتصال التي تضيفها داخل التطبيق، وسجل مكالماتك، واللغة المختارة.",
+        "هذه البيانات لا تُرفع إلى خادمنا. حذف التطبيق يحذفها من جوالك.",
+      ]],
+      ["ما يصل إلى خادمنا", [
+        "معرّفك العشوائي مع بصمة مشفّرة (hash) لمفتاحك السري، لإثبات أن المعرّف لك. هذا ما نحتفظ به عنك، وهو لا يدل على هويتك.",
+        "عند الاتصال أو الإضافة يمرّر الخادم إلى الطرف الآخر: معرّفك، واسم العرض الذي كتبته، ورسائل إعداد المكالمة. هذه الرسائل تُمرَّر ولا تُخزَّن.",
+        "يسأل التطبيق الخادم عند فتحه عن حالة الخدمة وأحدث إصدار مطلوب.",
+      ]],
+      ["المكالمات والاتصال المباشر", [
+        "الصوت ينتقل مباشرة بين الجهازين ومشفّرًا بينهما (DTLS-SRTP)، ولا يمر بخادمنا.",
+        "لإنشاء اتصال مباشر يتبادل الجهازان عناوين الشبكة (IP) عبر خادمنا دون تخزينها، ولذلك يعرف جهاز الطرف الآخر عنوان IP الخاص بك أثناء المكالمة. هذه طبيعة أي اتصال مباشر بين جهازين.",
+        "لمعرفة عنوانك العام يتصل التطبيق بخوادم STUN تشغّلها Cloudflare و Google. ترى هذه الخوادم عنوان IP فقط، ولا يمر بها الصوت.",
+      ]],
+      ["الأذونات", [
+        "الميكروفون: يُستخدم أثناء المكالمة فقط.",
+        "الشبكة المحلية: للاتصال المباشر بطرف على نفس شبكة Wi‑Fi.",
+        "الكاميرا: التطبيق لا يستخدمها. قد يظهر إذنها في معلومات التطبيق لأن مكتبة الاتصال تدعمها تقنيًا.",
+      ]],
+      ["الأطراف الأخرى", [
+        "خادمنا يعمل على شبكة Cloudflare، التي تعالج بيانات الاتصال التقنية (مثل عنوان IP) لتوصيل الطلبات وحماية الخدمة، وفق سياسة Cloudflare. لم نفعّل تسجيل الطلبات في خدمتنا.",
+        "متاجر التطبيقات (Apple و Google) تعالج بيانات التنزيل والتحديث وفق سياساتها.",
+        "رابط الدعوة الذي تشاركه يحتوي معرّفك واسم العرض. من يحصل عليه يستطيع الاتصال بك.",
+      ]],
+      ["الاحتفاظ والحذف", [
+        "حذف التطبيق يحذف كل بياناتك المحلية. إعادة تثبيته تنشئ معرّفًا جديدًا.",
+        "المعرّف وبصمة المفتاح يبقيان في الخادم حتى تطلب حذفهما. لطلب الحذف تواصل معنا وأرسل رابط دعوتك.",
+      ]],
+      ["الأطفال", [
+        "التطبيق غير موجّه للأطفال دون 13 عامًا، ولا نجمع عن قصد بيانات منهم.",
+      ]],
+      ["تغييرات هذه السياسة", [
+        "إذا غيّرنا هذه السياسة سننشر النسخة الجديدة في هذه الصفحة مع تاريخ التحديث.",
+      ]],
+    ],
+  },
+  en: {
+    title: "Privacy Policy — Mawja",
+    description: "Privacy policy for Mawja, the direct voice calling app.",
+    heading: "Privacy Policy",
+    intro: "Mawja is an app for direct voice calls between two devices. It is designed to work with as little data as possible. This page explains what the app and its server process, and what they do not.",
+    sections: [
+      ["What we do not collect", [
+        "No account and no sign-up: we do not ask for a phone number, an email address, or a password.",
+        "We do not read your phone's contacts, your location, or your photos.",
+        "We do not record calls or keep their content. Audio does not pass through our server.",
+        "No ads, no analytics or tracking tools, and we do not sell any data.",
+      ]],
+      ["What stays on your phone only", [
+        "A random identifier and a secret key that the app creates the first time it opens, stored in the Keychain.",
+        "The display name you type, the contacts you add inside the app, your call history, and your chosen language.",
+        "This data is not uploaded to our server. Deleting the app removes it from your phone.",
+      ]],
+      ["What reaches our server", [
+        "Your random identifier with a hash of your secret key, to prove the identifier is yours. This is what we keep about you, and it does not reveal who you are.",
+        "When you call or add someone, the server passes to the other person: your identifier, the display name you typed, and the call setup messages. These messages are relayed, not stored.",
+        "When the app opens, it asks the server for the service status and the minimum required version.",
+      ]],
+      ["Calls and direct connection", [
+        "Audio travels directly between the two devices, encrypted between them (DTLS-SRTP). It does not pass through our server.",
+        "To set up a direct connection, the two devices exchange network (IP) addresses through our server, which does not store them. As a result, the other person's device learns your IP address during a call. This is inherent to any direct device-to-device connection.",
+        "To discover your public address, the app contacts STUN servers operated by Cloudflare and Google. These servers see your IP address only. No audio passes through them.",
+      ]],
+      ["Permissions", [
+        "Microphone: used only during a call.",
+        "Local network: to connect directly to someone on the same Wi‑Fi network.",
+        "Camera: the app does not use it. The permission may be listed in the app's information because the calling library technically supports it.",
+      ]],
+      ["Other parties", [
+        "Our server runs on Cloudflare's network, which processes technical connection data (such as IP addresses) to deliver requests and protect the service, under Cloudflare's own policy. We have not enabled request logging on our service.",
+        "App stores (Apple and Google) process download and update data under their own policies.",
+        "The invite link you share contains your identifier and display name. Anyone who has it can call you.",
+      ]],
+      ["Retention and deletion", [
+        "Deleting the app deletes all your local data. Reinstalling it creates a new identifier.",
+        "The identifier and key hash remain on the server until you ask us to delete them. To request deletion, contact us and include your invite link.",
+      ]],
+      ["Children", [
+        "The app is not directed to children under 13, and we do not knowingly collect data from them.",
+      ]],
+      ["Changes to this policy", [
+        "If we change this policy, we will publish the new version on this page with the updated date.",
+      ]],
+    ],
+  },
+};
+
+// ---------- الدعم ----------
+const support = {
+  ar: {
+    title: "الدعم — موجة",
+    description: "الدعم والأسئلة الشائعة لتطبيق موجة.",
+    heading: "الدعم",
+    intro: "أجوبة لأكثر الأسئلة تكرارًا. إذا لم تجد ما تبحث عنه، تواصل معنا.",
+    faq: [
+      ["كيف أضيف صديقًا؟", "اضغط زر (+) ثم «دعوة صديق»، واكتب اسمك، وأرسل رابط الدعوة. عندما يضغط صديقك الرابط ويختار «إضافة» يظهر كل منكما في جهات اتصال الآخر. يمكنك أيضًا لصق رابط صديقك من (+) ثم «إضافة برابط»."],
+      ["لماذا لا يصل اتصالي؟", "حاليًا يجب أن يكون التطبيق مفتوحًا عند الطرفين. إذا ظهرت رسالة أن الطرف الآخر غير متصل، اطلب منه فتح التطبيق ثم أعد الاتصال."],
+      ["ظهرت «تعذّر الاتصال المباشر». ماذا أفعل؟", "موجة يوصل الصوت مباشرة بين الجهازين دون خادم وسيط. بعض الشبكات، خصوصًا بعض شبكات الجوال والشبكات المقيّدة، تمنع هذا النوع من الاتصال. جرّب شبكة Wi‑Fi أخرى أو بدّل بين Wi‑Fi وبيانات الجوال، وأغلق أي VPN."],
+      ["لا أسمع الطرف الآخر أو لا يسمعني", "تأكد من السماح للميكروفون: الإعدادات ← موجة ← الميكروفون. تأكد أن الصوت مرفوع، وجرّب زر «مكبّر الصوت» أثناء المكالمة. إذا ظهر طلب إذن «الشبكة المحلية» فاختر «سماح»."],
+      ["لا أسمع الرنين", "الرنين يحترم مفتاح الصامت في الآيفون. إذا كان الجوال على الصامت فستشعر بالاهتزاز فقط."],
+      ["كيف أغيّر اللغة؟", "من الشاشة الرئيسية اضغط زر 🌐 في الأعلى. يتبدل التطبيق بين العربية والإنجليزية فورًا ويحفظ اختيارك."],
+      ["كيف أحذف جهة اتصال أو بياناتي؟", "اضغط مطوّلًا على جهة الاتصال ثم «حذف». حذف التطبيق يحذف كل بياناتك من جوالك. لحذف معرّفك من الخادم تواصل معنا وأرسل رابط دعوتك."],
+      ["ظهرت «الخدمة متوقفة مؤقتًا» أو «يتوفر تحديث ضروري»", "الأولى تعني أننا أوقفنا الخدمة مؤقتًا للصيانة، وسيعود التطبيق تلقائيًا. الثانية تعني أن نسختك قديمة، فاضغط «تحديث»."],
+    ],
+  },
+  en: {
+    title: "Support — Mawja",
+    description: "Support and frequently asked questions for Mawja.",
+    heading: "Support",
+    intro: "Answers to the most common questions. If you cannot find what you need, contact us.",
+    faq: [
+      ["How do I add a friend?", "Tap the (+) button, then “Invite a friend”, type your name, and send your invite link. When your friend taps the link and chooses “Add”, you both appear in each other's contacts. You can also paste a friend's link from (+), then “Add by link”."],
+      ["Why doesn't my call go through?", "For now, the app must be open on both phones. If you see a message that the other person is not available, ask them to open the app and call again."],
+      ["I see “A direct connection could not be made”. What should I do?", "Mawja sends audio directly between the two devices with no relay server. Some networks, especially certain mobile and restricted networks, block this kind of connection. Try another Wi‑Fi network, switch between Wi‑Fi and mobile data, and turn off any VPN."],
+      ["I can't hear the other person, or they can't hear me", "Make sure microphone access is allowed: Settings > Mawja > Microphone. Check that the volume is up, and try the “Speaker” button during the call. If you are asked for “Local Network” access, choose “Allow”."],
+      ["I can't hear the ringtone", "The ringtone follows the iPhone's silent switch. If the phone is on silent, you will only feel the vibration."],
+      ["How do I change the language?", "On the home screen, tap the 🌐 button at the top. The app switches between Arabic and English immediately and remembers your choice."],
+      ["How do I delete a contact or my data?", "Touch and hold a contact, then choose “Delete”. Deleting the app removes all your data from your phone. To delete your identifier from the server, contact us and include your invite link."],
+      ["I see “Service is temporarily paused” or “An update is required”", "The first means we have paused the service for maintenance, and the app will resume automatically. The second means your version is out of date, so tap “Update”."],
+    ],
+  },
+};
+
+// ---------- القالب ----------
+function layout(lang, page, content, body) {
+  const c = common[lang];
+  const p = paths[lang];
+  const otherPath = paths[c.otherLang][page];
+  return `<!doctype html>
+<html lang="${lang}" dir="${c.dir}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#020504">
+<title>${content.title}</title>
+<meta name="description" content="${content.description}">
+<link rel="alternate" hreflang="ar" href="https://mawja.alshaye.ai${paths.ar[page]}">
+<link rel="alternate" hreflang="en" href="https://mawja.alshaye.ai${paths.en[page]}">
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body class="${page}">
+<header class="top">
+  <a class="brand" href="${p.home}"><img src="/assets/icon.svg" alt="" width="34" height="34"><span>${c.name}</span></a>
+  <nav>
+    <a href="${p.privacy}">${c.nav.privacy}</a>
+    <a href="${p.support}">${c.nav.support}</a>
+    <a class="lang" href="${otherPath}" lang="${c.otherLang}" hreflang="${c.otherLang}">${c.other}</a>
+  </nav>
+</header>
+${body}
+<footer>
+  <img class="wave" src="/assets/wave.svg" alt="">
+  <p class="by">${c.by} <a href="${DEV_SITE}"><b>${c.dev}</b></a><span>${c.role}</span></p>
+  <p class="links"><a href="${p.home}">${c.name}</a> · <a href="${p.privacy}">${c.nav.privacy}</a> · <a href="${p.support}">${c.nav.support}</a> · <a href="${DEV_SITE}">alshaye.ai</a></p>
+  <p class="copy">© 2026 ${c.dev}. ${c.rights}</p>
+</footer>
+</body>
+</html>
+`;
+}
+
+function homePage(lang) {
+  const h = home[lang], c = common[lang], p = paths[lang];
+  const shot = (name, alt) => `<figure><img src="/assets/shots/${name}-${lang}.png" alt="${alt}" width="338" height="698" loading="lazy"><figcaption>${alt}</figcaption></figure>`;
+  return layout(lang, "home", h, `<main>
+  <section class="hero">
+    <div class="hero-text">
+      <h1>${c.name}</h1>
+      <p class="tagline">${h.tagline}</p>
+      <p class="lead">${h.lead}</p>
+      <p class="soon">${h.soon}</p>
+    </div>
+    <img class="hero-shot" src="/assets/shots/home-${lang}.png" alt="${h.shots[0]}" width="338" height="698">
+  </section>
+  <img class="wave" src="/assets/wave.svg" alt="">
+  <section class="features">
+    ${h.features.map(([t, d]) => `<article><h2>${t}</h2><p>${d}</p></article>`).join("\n    ")}
+  </section>
+  <section class="how">
+    <h2>${h.howTitle}</h2>
+    <ol>
+      ${h.steps.map(([t, d]) => `<li><h3>${t}</h3><p>${d}</p></li>`).join("\n      ")}
+    </ol>
+    <div class="shots">
+      ${shot("home", h.shots[0])}
+      ${shot("add", h.shots[1])}
+      ${shot("call", h.shots[2])}
+    </div>
+  </section>
+  <section class="privacy-strip">
+    <h2>${h.privacyTitle}</h2>
+    <p>${h.privacyText}</p>
+    <a class="button" href="${p.privacy}">${h.privacyLink}</a>
+  </section>
+</main>`);
+}
+
+function privacyPage(lang) {
+  const d = privacy[lang], c = common[lang];
+  return layout(lang, "privacy", d, `<main class="doc">
+  <h1>${d.heading}</h1>
+  <p class="updated">${c.updated}: ${UPDATED[lang]}</p>
+  <p>${d.intro}</p>
+  ${d.sections.map(([t, items]) => `<section><h2>${t}</h2><ul>${items.map((i) => `<li>${i}</li>`).join("")}</ul></section>`).join("\n  ")}
+  <section><h2>${c.contactTitle}</h2><p>${c.contact}</p></section>
+</main>`);
+}
+
+function supportPage(lang) {
+  const d = support[lang], c = common[lang];
+  return layout(lang, "support", d, `<main class="doc">
+  <h1>${d.heading}</h1>
+  <p>${d.intro}</p>
+  ${d.faq.map(([q, a]) => `<section><h2>${q}</h2><p>${a}</p></section>`).join("\n  ")}
+  <section class="contact"><h2>${c.contactTitle}</h2><p>${c.contact}</p></section>
+</main>`);
+}
+
+const css = `@font-face{font-family:Tajawal;font-weight:400;font-display:swap;src:url(/assets/fonts/Tajawal-Regular.ttf)}
+@font-face{font-family:Tajawal;font-weight:500;font-display:swap;src:url(/assets/fonts/Tajawal-Medium.ttf)}
+@font-face{font-family:Tajawal;font-weight:700;font-display:swap;src:url(/assets/fonts/Tajawal-Bold.ttf)}
+:root{--bg:#020504;--glow:#4FF0B0;--mint:#22B085;--ink:#04241A;--text:#fff;--sub:rgba(255,255,255,.62);--edge:rgba(110,255,190,.22);--glass:rgba(255,255,255,.055)}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:radial-gradient(120% 50rem at 50% 0,#06140F 0,var(--bg) 60%) no-repeat var(--bg);color:var(--text);font:17px/1.8 Tajawal,system-ui,sans-serif;overflow-x:hidden}
+a{color:var(--glow)}
+img{max-width:100%;height:auto}
+.top{max-width:68rem;margin:0 auto;padding:18px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-weight:700;font-size:1.35rem}
+.brand img{border-radius:9px;display:block}
+nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+nav a{text-decoration:none;color:var(--sub);padding:6px 12px;border-radius:20px;font-size:.95rem}
+nav a:hover{color:#fff}
+nav a.lang{color:var(--glow);background:var(--glass);border:1px solid var(--edge);font-weight:500}
+main{max-width:68rem;margin:0 auto;padding:0 20px}
+.hero{display:grid;grid-template-columns:1.1fr .9fr;align-items:center;gap:28px;padding:36px 0 8px}
+.hero h1{font-size:clamp(3.6rem,11vw,6.2rem);line-height:1.1;margin:0;font-weight:700}
+.tagline{font-size:clamp(1.4rem,4vw,2rem);color:var(--glow);font-weight:500;margin:.2rem 0 .6rem}
+.lead{font-size:1.2rem;color:var(--sub);margin:0 0 1.4rem;max-width:30rem}
+.soon{display:inline-block;margin:0;padding:9px 18px;border-radius:24px;background:var(--glass);border:1px solid var(--edge);color:#fff;font-size:.98rem}
+.hero-shot{justify-self:center;width:min(100%,300px);filter:drop-shadow(0 0 46px rgba(47,235,160,.22))}
+.wave{display:block;width:100vw;max-width:none;height:150px;margin:8px calc(50% - 50vw)}
+.features{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding:10px 0 26px}
+.features article,.privacy-strip,.how li{background:var(--glass);border:1px solid var(--edge);border-radius:24px;padding:20px 22px}
+.features h2{margin:0 0 .3rem;font-size:1.4rem;color:var(--glow)}
+.features p,.how li p{margin:0;color:var(--sub)}
+.how h2,.privacy-strip h2{font-size:1.9rem;margin:1.6rem 0 1rem}
+.how ol{list-style:none;counter-reset:step;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.how li{counter-increment:step}
+.how li h3{margin:0 0 .3rem;font-size:1.2rem}
+.how li h3::before{content:counter(step);display:inline-flex;align-items:center;justify-content:center;width:1.9rem;height:1.9rem;margin-inline-end:.55rem;border-radius:50%;background:linear-gradient(180deg,var(--glow),var(--mint));color:var(--ink);font-weight:700;font-size:1rem}
+.shots{display:flex;justify-content:center;gap:22px;padding:34px 0 6px;overflow-x:auto;scroll-snap-type:x mandatory}
+.shots figure{margin:0;flex:none;width:240px;text-align:center;scroll-snap-align:center}
+.shots figcaption{color:var(--sub);font-size:.95rem;margin-top:.5rem}
+.privacy-strip{margin:34px 0 10px;text-align:center;padding:30px 22px}
+.privacy-strip h2{margin-top:0}
+.privacy-strip p{color:var(--sub);max-width:40rem;margin:0 auto 1.2rem}
+.button{display:inline-block;padding:12px 26px;border-radius:18px;background:linear-gradient(180deg,var(--glow),var(--mint));color:var(--ink);font-weight:700;text-decoration:none;box-shadow:0 2px 16px rgba(79,240,176,.3)}
+.doc{max-width:46rem;padding-top:22px;padding-bottom:10px}
+.doc h1{font-size:clamp(2.3rem,7vw,3.2rem);margin:.4rem 0 .2rem}
+.doc h2{font-size:1.3rem;color:var(--glow);margin:0 0 .4rem}
+.doc section{background:var(--glass);border:1px solid var(--edge);border-radius:22px;padding:18px 22px;margin:14px 0}
+.doc p{color:rgba(255,255,255,.82);margin:.4rem 0}
+.doc ul{margin:0;padding-inline-start:1.2rem;color:rgba(255,255,255,.82)}
+.doc li{margin:.35rem 0}
+.updated{color:var(--sub);font-size:.95rem}
+footer{text-align:center;padding:10px 20px 40px;color:var(--sub)}
+footer .wave{height:110px;opacity:.7}
+.by{margin:0;font-size:.95rem}
+.by b{display:block;font-size:1.3rem;color:#fff}
+.by a{text-decoration:none}
+.by span{display:block}
+.links{margin:1rem 0 .4rem;font-size:.95rem}
+.links a{color:var(--sub);text-decoration:none}
+.links a:hover{color:var(--glow)}
+.copy{font-size:.85rem;margin:0;opacity:.7}
+@media (max-width:760px){
+  .hero{grid-template-columns:1fr;text-align:center;padding-top:14px}
+  .lead{margin-inline:auto}
+  .features,.how ol{grid-template-columns:1fr}
+  .shots{justify-content:flex-start;padding-inline:8px}
+  .top{padding:14px 14px}
+  nav a{padding:6px 9px}
+}
+`;
+
+const headers = `/*
+  Content-Security-Policy: default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+/assets/*
+  Cache-Control: public, max-age=86400
+`;
+
+const write = (rel, text) => {
+  const file = join(out, rel);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+};
+for (const lang of ["ar", "en"]) {
+  const prefix = lang === "ar" ? "" : "en/";
+  write(`${prefix}index.html`, homePage(lang));
+  write(`${prefix}privacy/index.html`, privacyPage(lang));
+  write(`${prefix}support/index.html`, supportPage(lang));
+}
+write("assets/site.css", css);
+write("assets/wave.svg", ribbon(1200, 150, false, "w"));
+write("_headers", headers);
+mkdirSync(join(out, "assets/fonts"), { recursive: true });
+for (const w of ["Regular", "Medium", "Bold"]) copyFileSync(join(root, `ios/Mawja/Fonts/Tajawal-${w}.ttf`), join(out, `assets/fonts/Tajawal-${w}.ttf`));
+// أيقونة الموقع: شعار موجة بزوايا مستديرة
+write("assets/icon.svg", `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0B4F3D"/><stop offset="1" stop-color="#22B085"/></linearGradient></defs><rect width="1024" height="1024" rx="230" fill="url(#g)"/><path d="M192 512 C 262 512, 282 352, 352 352 S 442 672, 512 672 S 602 352, 672 352 S 762 512, 832 512" fill="none" stroke="#fff" stroke-width="36" stroke-linecap="round"/><circle cx="192" cy="512" r="44" fill="#fff"/><circle cx="832" cy="512" r="44" fill="#fff"/></svg>`);
+console.log("site built in", out);

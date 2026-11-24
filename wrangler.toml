@@ -9,6 +9,10 @@ workers_dev = false
 # نطاق مخصص (مجاني): Cloudflare ينشئ سجل DNS وشهادة HTTPS تلقائيًا
 routes = [{ pattern = "mawja.alshaye.ai", custom_domain = true }]
 
+# الموقع الثابت (الرئيسية، الخصوصية، الدعم) يُبنى بـ node site/build.mjs. الملفات الثابتة مجانية وتُخدم قبل الـWorker.
+[assets]
+directory = "./public"
+
 [vars]
 # رابط زر «تحديث». التفعيل ورقم الإصدار من صفحة /forceupdate
 UPDATE_URL = "https://beta.itunes.apple.com/v1/app/6838544206"
