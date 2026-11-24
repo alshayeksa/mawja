@@ -49,12 +49,25 @@ struct GlassField: View {
 /// دعوة صديق: اسمك، مشاركة رابطك، ورمز QR.
 struct InviteView: View {
     @EnvironmentObject private var model: AppModel
+    @State private var nameDraft = ""
 
     var body: some View {
         SheetScaffold(title: tr("دعوة صديق", "Invite a friend")) {
             VStack(alignment: .leading, spacing: 10) {
                 label(tr("اسمك كما يظهر لأصدقائك", "Your name as friends will see it"))
-                GlassField(placeholder: tr("اسمك", "Your name"), text: $model.displayName)
+                GlassField(placeholder: tr("اسمك", "Your name"), text: $nameDraft)
+                    .onAppear { nameDraft = model.displayName }
+                    .onChange(of: nameDraft) { value in
+                        // الاسم إلزامي: نحفظ التعديل فقط إذا كان صالحًا، ويبقى الاسم السابق غير ذلك
+                        if AppModel.isValidName(value) { model.displayName = Config.cleanName(value) }
+                    }
+                if !AppModel.isValidName(nameDraft) {
+                    Text(tr("الاسم مطلوب (حرفان على الأقل). الرابط يستخدم اسمك المحفوظ «\(model.displayName)».",
+                            "A name is required (at least two characters). The link uses your saved name “\(model.displayName)”."))
+                        .font(.tajawal(.footnote))
+                        .foregroundStyle(Brand.decline)
+                        .padding(.horizontal, 4)
+                }
 
                 ShareLink(item: model.personalLink) {
                     Label(tr("مشاركة رابط الدعوة", "Share invite link"), systemImage: "square.and.arrow.up")
@@ -155,7 +168,6 @@ struct AddContactCard: View {
     @EnvironmentObject private var model: AppModel
     let pending: PendingContact
     @State private var name: String
-    @State private var myName = ""
 
     init(pending: PendingContact) {
         self.pending = pending
@@ -175,19 +187,12 @@ struct AddContactCard: View {
                 Text(tr("يدعوك للتواصل عبر موجة.", "invites you to connect on Mawja."))
                     .font(.tajawal(.subheadline))
                     .foregroundStyle(Brand.secondaryText)
-                if model.displayName.isEmpty {
-                    GlassField(placeholder: tr("اسمك كما سيظهر عنده", "Your name as they will see it"), text: $myName)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, 6)
-                } else {
-                    Text(tr("ستظهر عنده باسمك «\(model.displayName)».", "You will appear to them as “\(model.displayName)”."))
-                        .font(.tajawal(.subheadline))
-                        .foregroundStyle(Brand.secondaryText)
-                        .multilineTextAlignment(.center)
-                }
+                Text(tr("ستظهر عنده باسمك «\(model.displayName)».", "You will appear to them as “\(model.displayName)”."))
+                    .font(.tajawal(.subheadline))
+                    .foregroundStyle(Brand.secondaryText)
+                    .multilineTextAlignment(.center)
                 Spacer(minLength: 12)
                 Button(tr("إضافة", "Add")) {
-                    if model.displayName.isEmpty { model.displayName = Config.cleanName(myName) }
                     model.confirmAdd(pending, name: name)
                 }
                 .buttonStyle(PrimaryButtonStyle())
@@ -286,6 +291,56 @@ struct AboutView: View {
 
     /// تباعد الحروف يناسب اللاتينية فقط
     private var subtitleTracking: CGFloat { Lang.current == .ar ? 6 : 0 }
+}
+
+/// أول فتح: الاسم إلزامي قبل استخدام التطبيق، لأنه يظهر لمن تدعوه أو تتصل به.
+struct NameSetupView: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var name = ""
+
+    var body: some View {
+        ZStack {
+            AppBackground()
+            VStack(spacing: 12) {
+                HStack {
+                    Spacer()
+                    Button { model.toggleLanguage() } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "globe").font(.system(size: 16))
+                            Text(model.language == .ar ? "English" : "العربية").font(.tajawal(size: 13, weight: .medium))
+                        }
+                        .foregroundStyle(Brand.glow)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .glass(Capsule())
+                    }
+                }
+                Spacer()
+                LogoView(size: 96).shadow(color: Brand.glow.opacity(0.35), radius: 22)
+                Text(tr("ما اسمك؟", "What is your name?"))
+                    .font(.tajawal(.title, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.top, 10)
+                Text(tr("يظهر اسمك لمن تدعوه أو تتصل به. يمكنك تغييره لاحقًا من «دعوة صديق».",
+                        "Your name is shown to people you invite or call. You can change it later from “Invite a friend”."))
+                    .font(.tajawal(.subheadline))
+                    .foregroundStyle(Brand.secondaryText)
+                    .multilineTextAlignment(.center)
+                GlassField(placeholder: tr("اسمك", "Your name"), text: $name)
+                    .multilineTextAlignment(.center)
+                    .submitLabel(.done)
+                    .padding(.top, 8)
+                Spacer()
+                Button(tr("متابعة", "Continue")) { model.displayName = Config.cleanName(name) }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(!AppModel.isValidName(name))
+                    .opacity(AppModel.isValidName(name) ? 1 : 0.45)
+            }
+            .padding(24)
+        }
+        .interactiveDismissDisabled()
+        .environment(\.layoutDirection, model.language.direction)
+    }
 }
 
 /// شاشة حجب عامة: شعار، عنوان، شرح، وزر اختياري

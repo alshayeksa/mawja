@@ -48,6 +48,9 @@ final class AppModel: ObservableObject {
 
     private(set) var identity = Identity.loadOrCreate()
     var personalLink: String { Config.personalLink(id: identity.id, name: displayName) }
+    /// الاسم إلزامي: بدونه لا تُرسل دعوة ولا يبدأ اتصال
+    var needsName: Bool { !Self.isValidName(displayName) }
+    static func isValidName(_ name: String) -> Bool { Config.cleanName(name).count >= 2 }
 
     private let callKit = CallKitManager()
     private let push = PushManager()
@@ -476,6 +479,13 @@ final class AppModel: ObservableObject {
         }
         send(["type": "hello", "to": pending.id, "name": Config.cleanName(displayName)])
         pendingContact = nil
+    }
+
+    /// تعديل اسم جهة اتصال محفوظة
+    func rename(_ contact: Contact, to name: String) {
+        let clean = Config.cleanName(name)
+        guard !clean.isEmpty, let index = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
+        contacts[index].name = clean
     }
 
     // MARK: حذف بياناتي

@@ -10,6 +10,8 @@ struct HomeView: View {
     @State private var showInvite = false
     @State private var showPaste = false
     @State private var showAbout = false
+    @State private var renaming: Contact?
+    @State private var renameText = ""
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -32,6 +34,14 @@ struct HomeView: View {
                         if tab == .contacts { contactsList } else { recentsList }
                     }
                     .padding(.horizontal, 14)
+                    .alert(tr("تعديل الاسم", "Edit name"), isPresented: renameBinding) {
+                        TextField(tr("الاسم", "Name"), text: $renameText)
+                        Button(tr("حفظ", "Save")) {
+                            if let contact = renaming { model.rename(contact, to: renameText) }
+                            renaming = nil
+                        }
+                        Button(tr("إلغاء", "Cancel"), role: .cancel) { renaming = nil }
+                    }
                 }
                 .padding(.bottom, 120)
             }
@@ -45,7 +55,9 @@ struct HomeView: View {
             if let call = model.call { CallView(call: call) }
         }
         .fullScreenCover(isPresented: blockedBinding) {
-            if model.requiredUpdate != nil { UpdateRequiredView() } else { ServicePausedView() }
+            if model.requiredUpdate != nil { UpdateRequiredView() }
+            else if model.servicePaused { ServicePausedView() }
+            else { NameSetupView() }
         }
         .alert(AppText.appName, isPresented: noticeBinding) {
             Button(tr("حسنًا", "OK"), role: .cancel) {}
@@ -125,6 +137,13 @@ struct HomeView: View {
                 }
                 .accessibilityLabel(tr("اتصال بـ \(contact.name)", "Call \(contact.name)"))
                 .contextMenu {
+                    // ضغط مطوّل على جهة الاتصال: تعديل الاسم أو الحذف
+                    Button {
+                        renameText = contact.name
+                        renaming = contact
+                    } label: {
+                        Label(tr("تعديل الاسم", "Edit name"), systemImage: "pencil")
+                    }
                     Button(role: .destructive) {
                         model.contacts.removeAll { $0.id == contact.id }
                     } label: {
@@ -249,9 +268,13 @@ struct HomeView: View {
         Binding(get: { model.call != nil }, set: { if !$0 { model.hangUp() } })
     }
 
-    /// تحديث إلزامي أو خدمة متوقفة: شاشة تغطي التطبيق ولا تُغلق يدويًا
+    /// تحديث إلزامي، خدمة متوقفة، أو اسم لم يُكتب بعد: شاشة تغطي التطبيق ولا تُغلق يدويًا
     private var blockedBinding: Binding<Bool> {
-        Binding(get: { model.requiredUpdate != nil || model.servicePaused }, set: { _ in })
+        Binding(get: { model.requiredUpdate != nil || model.servicePaused || model.needsName }, set: { _ in })
+    }
+
+    private var renameBinding: Binding<Bool> {
+        Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
     }
 
     private var noticeBinding: Binding<Bool> {
