@@ -172,7 +172,8 @@ export default {
       const settings = env.SETTINGS.get(env.SETTINGS.idFromName("global"));
       const adminHtml = (body, status = 200) => new Response(body, {
         status,
-        headers: { ...PAGE_HEADERS, "Cache-Control": "no-store", "Content-Security-Policy": CSP.replace("form-action 'none'", "form-action 'self'") },
+        // same-origin: مع no-referrer يرسل المتصفح Origin: null عند حفظ النموذج، فيُرفض كأنه من موقع آخر
+        headers: { ...PAGE_HEADERS, "Referrer-Policy": "same-origin", "Cache-Control": "no-store", "Content-Security-Policy": CSP.replace("form-action 'none'", "form-action 'self'") },
       });
       // Cloudflare Access هو الحماية الوحيدة: لا تُعرض الصفحة ولا يُحفظ شيء بلا دخول صالح.
       // إذا لم تُضبط قيم Access في الإعداد تبقى الصفحة مغلقة.
@@ -183,7 +184,10 @@ export default {
       }
       const current = await (await settings.fetch("https://settings/get")).json();
       if (request.method === "GET") return adminHtml(forceUpdatePage(current, "", true, accessUser));
-      if (!originAllowed(request, url)) return new Response("Forbidden", { status: 403 });
+      // الحفظ يجب أن يأتي من الصفحة نفسها (حماية من نموذج في موقع آخر يستغل دخولك)
+      if (request.headers.get("Origin") !== url.origin) {
+        return adminHtml(forceUpdatePage(current, "رُفض الحفظ: الطلب لم يأتِ من هذه الصفحة. حدّث الصفحة وحاول مرة ثانية.", false, accessUser), 403);
+      }
       const form = await request.formData();
       const build = Number(form.get("build"));
       if (!Number.isInteger(build) || build < 1 || build > 100000) {

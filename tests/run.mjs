@@ -268,7 +268,9 @@ async function accessTests() {
     return `${body}.${createSign("RSA-SHA256").update(body).sign(key).toString("base64url")}`;
   };
   const get = (jwt) => fetch(BASE + "/forceupdate", { headers: jwt ? { "Cf-Access-Jwt-Assertion": jwt } : {} });
-  const save = (jwt, fields) => fetch(BASE + "/forceupdate", { method: "POST", body: new URLSearchParams(fields), headers: jwt ? { "Cf-Access-Jwt-Assertion": jwt } : {} });
+  // مثل المتصفح: حفظ النموذج يرسل Origin الصفحة
+  const save = (jwt, fields, origin = BASE) => fetch(BASE + "/forceupdate", { method: "POST", body: new URLSearchParams(fields),
+    headers: { ...(jwt ? { "Cf-Access-Jwt-Assertion": jwt } : {}), ...(origin ? { Origin: origin } : {}) } });
   const minBuild = async () => (await (await fetch(BASE + "/update", { headers: { Accept: "application/json" } })).json()).minBuild;
   try {
     await test("Access: بدون دخول أو برمز غير صالح تُرفض الصفحة والحفظ", async () => {
@@ -288,9 +290,12 @@ async function accessTests() {
       const on = await save(token(), { enabled: "1", build: "77" });
       assert(on.ok && (await minBuild()) === 77, "enable via Access");
       assert((await save(token(), { enabled: "1", build: "abc" })).status === 400, "invalid build");
-      const cross = await fetch(BASE + "/forceupdate", { method: "POST", body: new URLSearchParams({ enabled: "1", build: "9" }),
-        headers: { "Cf-Access-Jwt-Assertion": token(), Origin: "https://evil.example" } });
-      assert(cross.status === 403 && (await minBuild()) === 77, "cross-site form post must be refused");
+      for (const origin of ["https://evil.example", "null", null]) {
+        const cross = await save(token(), { enabled: "1", build: "9" }, origin);
+        assert(cross.status === 403 && (await minBuild()) === 77, "form post with origin " + origin + " must be refused");
+      }
+      const page2 = await get(token());
+      assert(page2.headers.get("referrer-policy") === "same-origin", "admin page must let the browser send its Origin");
       const off = await save(token(), { build: "77" });
       assert(off.ok && (await minBuild()) === 0, "disable via Access");
     });
