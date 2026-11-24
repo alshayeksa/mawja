@@ -51,8 +51,8 @@ ${extraHead}<style>
   button.btn { display: block; width: 100%; margin: 1.4rem 0 .6rem; padding: .95rem; border: 0; border-radius: 16px; background: #13684f; color: #fff; font: inherit; font-weight: 600; }
   button.btn.danger { background: #b3261e; color: #fff; }
   .stats { overflow-x: auto; margin: .4rem 0 1rem; }
-  .stats table { width: 100%; border-collapse: collapse; font-size: .85rem; direction: rtl; }
-  .stats th, .stats td { padding: .45rem .4rem; border-bottom: 1px solid #c9d6d133; text-align: center; white-space: nowrap; }
+  .stats table { width: 100%; border-collapse: collapse; font-size: .8rem; direction: rtl; }
+  .stats th, .stats td { padding: .45rem .15rem; border-bottom: 1px solid #c9d6d133; text-align: center; white-space: nowrap; }
   .stats tr > th:first-child { text-align: right; }
   .stats-title { font-size: 1rem; margin: 1.2rem 0 0; text-align: right; }
   .state { margin-top: 1.2rem; padding: .8rem 1rem; border-radius: 14px; background: #e6efeb; color: #12261f; }
@@ -233,7 +233,7 @@ function statsHtml(stats) {
   if (!stats) return `<div class="tagline" style="margin-top:2.2rem">الإحصاءات</div><p>تعذّر قراءة الإحصاءات الآن.</p>`;
   const rate = (r) => (r.attempts > 0 ? Math.round((r.accepted / r.attempts) * 100) + "%" : "—");
   const cells = (r) => `<td data-m="active">${r.active}</td><td data-m="new">${r.new}</td><td data-m="attempts">${r.attempts}</td><td data-m="accepted">${r.accepted}</td><td>${rate(r)}</td>`;
-  const head = `<tr><th></th><th>أجهزة نشطة</th><th>أجهزة جديدة</th><th>محاولات اتصال</th><th>مكالمات مقبولة</th><th>نسبة القبول</th></tr>`;
+  const head = `<tr><th></th><th>نشطة</th><th>جديدة</th><th>محاولات</th><th>مقبولة</th><th>القبول</th></tr>`;
   const countries = stats.countries.length
     ? stats.countries.map((r) => `<tr data-country="${r.country}"><th>${r.country === "OTHER" ? "دول أخرى" : r.country === "ZZ" ? "غير محدد" : r.country}</th>${cells(r)}</tr>`).join("")
     : `<tr><td colspan="6">لا توجد بيانات لهذا اليوم.</td></tr>`;
@@ -244,6 +244,7 @@ function statsHtml(stats) {
   <div class="stats"><table id="by-country">${head}${countries}</table></div>
   <h2 class="stats-title">آخر 14 يومًا · كل الدول</h2>
   <div class="stats"><table id="by-day">${head}${days}</table></div>
+  <p>الأعمدة: أجهزة نشطة، أجهزة جديدة، محاولات اتصال، مكالمات مقبولة، نسبة القبول.</p>
   <p>الجهاز النشط: معرّف اتصل تطبيقه بالخادم ذلك اليوم. المكالمة المقبولة: قبِلها الطرف الآخر، ولا تعني بالضرورة نجاح الصوت. المحاولة والقبول يُنسبان إلى دولة المتصل.</p>`;
 }
 
