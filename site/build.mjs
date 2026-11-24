@@ -112,6 +112,7 @@ const privacy = {
       ["ما يصل إلى خادمنا", [
         "معرّفك العشوائي مع بصمة مشفّرة (hash) لمفتاحك السري، لإثبات أن المعرّف لك. هذا ما نحتفظ به عنك، وهو لا يدل على هويتك.",
         "عند الاتصال أو الإضافة يمرّر الخادم إلى الطرف الآخر: معرّفك، واسم العرض الذي كتبته، ورسائل إعداد المكالمة. هذه الرسائل تُمرَّر ولا تُخزَّن.",
+        "رمز إشعارات المكالمات لجهازك، ليصلك الاتصال والتطبيق مغلق. عند ورود اتصال نرسل إشعارًا عبر خدمة Apple للإشعارات يحمل معرّف المتصل واسمه. نحتفظ بآخر رمز فقط، ويُستبدل أو يُحذف عند تغيّره.",
         "يسأل التطبيق الخادم عند فتحه عن حالة الخدمة وأحدث إصدار مطلوب.",
       ]],
       ["المكالمات والاتصال المباشر", [
@@ -126,12 +127,13 @@ const privacy = {
       ]],
       ["الأطراف الأخرى", [
         "خادمنا يعمل على شبكة Cloudflare، التي تعالج بيانات الاتصال التقنية (مثل عنوان IP) لتوصيل الطلبات وحماية الخدمة، وفق سياسة Cloudflare. لم نفعّل تسجيل الطلبات في خدمتنا.",
+        "خدمة Apple للإشعارات توصل إشعار المكالمة إلى جهازك وفق سياسة Apple.",
         "متاجر التطبيقات (Apple و Google) تعالج بيانات التنزيل والتحديث وفق سياساتها.",
         "رابط الدعوة الذي تشاركه يحتوي معرّفك واسم العرض. من يحصل عليه يستطيع الاتصال بك.",
       ]],
       ["الاحتفاظ والحذف", [
         "حذف التطبيق يحذف كل بياناتك المحلية. إعادة تثبيته تنشئ معرّفًا جديدًا.",
-        "المعرّف وبصمة المفتاح يبقيان في الخادم حتى تطلب حذفهما. لطلب الحذف تواصل معنا وأرسل رابط دعوتك.",
+        "المعرّف وبصمة المفتاح ورمز الإشعارات تبقى في الخادم حتى تطلب حذفها. لطلب الحذف تواصل معنا وأرسل رابط دعوتك.",
       ]],
       ["الأطفال", [
         "التطبيق غير موجّه للأطفال دون 13 عامًا، ولا نجمع عن قصد بيانات منهم.",
@@ -161,6 +163,7 @@ const privacy = {
       ["What reaches our server", [
         "Your random identifier with a hash of your secret key, to prove the identifier is yours. This is what we keep about you, and it does not reveal who you are.",
         "When you call or add someone, the server passes to the other person: your identifier, the display name you typed, and the call setup messages. These messages are relayed, not stored.",
+        "Your device's call notification token, so calls can reach you when the app is closed. When someone calls you, we send a notification through Apple's push service containing the caller's identifier and name. We keep only the latest token, and it is replaced or deleted when it changes.",
         "When the app opens, it asks the server for the service status and the minimum required version.",
       ]],
       ["Calls and direct connection", [
@@ -175,12 +178,13 @@ const privacy = {
       ]],
       ["Other parties", [
         "Our server runs on Cloudflare's network, which processes technical connection data (such as IP addresses) to deliver requests and protect the service, under Cloudflare's own policy. We have not enabled request logging on our service.",
+        "Apple's push notification service delivers the call notification to your device under Apple's policy.",
         "App stores (Apple and Google) process download and update data under their own policies.",
         "The invite link you share contains your identifier and display name. Anyone who has it can call you.",
       ]],
       ["Retention and deletion", [
         "Deleting the app deletes all your local data. Reinstalling it creates a new identifier.",
-        "The identifier and key hash remain on the server until you ask us to delete them. To request deletion, contact us and include your invite link.",
+        "The identifier, key hash, and notification token remain on the server until you ask us to delete them. To request deletion, contact us and include your invite link.",
       ]],
       ["Children", [
         "The app is not directed to children under 13, and we do not knowingly collect data from them.",
