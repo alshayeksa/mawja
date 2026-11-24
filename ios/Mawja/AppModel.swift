@@ -48,9 +48,9 @@ final class AppModel: ObservableObject {
 
     private(set) var identity = Identity.loadOrCreate()
     var personalLink: String { Config.personalLink(id: identity.id, name: displayName) }
-    /// الاسم إلزامي: بدونه لا تُرسل دعوة ولا يبدأ اتصال
+    /// الاسم مطلوب عند إرسال دعوة أو إضافة صديق (لا عند فتح التطبيق)، وأقله ثلاثة أحرف
     var needsName: Bool { !Self.isValidName(displayName) }
-    static func isValidName(_ name: String) -> Bool { Config.cleanName(name).count >= 2 }
+    static func isValidName(_ name: String) -> Bool { Config.cleanName(name).count >= 3 }
 
     private let callKit = CallKitManager()
     private let push = PushManager()
@@ -182,8 +182,8 @@ final class AppModel: ObservableObject {
         case "rejected", "replaced":
             // هوية مستخدمة من جهاز آخر: لا نعيد المحاولة تلقائيًا
             isActive = false
-            notice = type == "replaced" ? tr("فُتح حسابك من جهاز آخر.", "Your account was opened on another device.")
-                : tr("تعذّر تسجيل هذا الجهاز لدى الخادم.", "This device could not be registered with the server.")
+            notice = type == "replaced" ? tr("تم فتح حسابك على جهاز آخر، فتوقّف استقبال المكالمات على هذا الجهاز.", "Your account was opened on another device, so this device has stopped receiving calls.")
+                : tr("تعذّر تسجيل هذا الجهاز في الخدمة. يُرجى المحاولة لاحقًا.", "This device could not be registered with the service. Please try again later.")
         case "invite":
             // دعوة عبر القناة (عندما لا يتوفر إشعار): تُعرض بشاشة النظام مثل الإشعار
             guard let from = message["from"] as? String, let room = message["room"] as? String,
@@ -200,7 +200,7 @@ final class AppModel: ObservableObject {
             let name = Config.cleanName(message["name"] as? String ?? "")
             let contact = Contact(id: from, name: name.isEmpty ? tr("صديق جديد", "New friend") : name, viaLink: true)
             contacts.append(contact)
-            notice = tr("أضافك \(contact.name) عبر رابطك، وصار في جهات اتصالك.", "\(contact.name) added you through your link and is now in your contacts.")
+            notice = tr("أضافك \(contact.name) عبر رابط دعوتك، وأُضيف إلى جهات اتصالك.", "\(contact.name) added you through your invite link and is now in your contacts.")
         case "cancelled":
             if let invite = incoming, invite.room == message["room"] as? String {
                 callKit.reportEnded(invite.uuid, reason: .remoteEnded)
@@ -224,11 +224,11 @@ final class AppModel: ObservableObject {
             outgoing = nil
             callKit.reportEnded(failed.uuid, reason: .failed)
             let reasons = [
-                "offline": tr("الطرف الآخر غير متاح الآن.", "They are not available right now."),
-                "not-found": tr("هذا الرابط غير مسجّل. تأكد من الرابط.", "This link is not registered. Check the link."),
-                "rate-limited": tr("دعوات كثيرة خلال دقيقة. انتظر قليلًا.", "Too many calls in one minute. Wait a moment."),
+                "offline": tr("الطرف الآخر غير متاح حاليًا. يُرجى المحاولة لاحقًا.", "They are not available right now. Please try again later."),
+                "not-found": tr("هذا الحساب لم يعد موجودًا. اطلب من صديقك رابط دعوة جديدًا.", "This account no longer exists. Ask your friend for a new invite link."),
+                "rate-limited": tr("محاولات اتصال كثيرة خلال وقت قصير. يُرجى الانتظار قليلًا ثم المحاولة.", "Too many call attempts in a short time. Please wait a moment and try again."),
             ]
-            notice = reasons[message["reason"] as? String ?? ""] ?? tr("تعذّر إرسال الدعوة.", "The call could not be sent.")
+            notice = reasons[message["reason"] as? String ?? ""] ?? tr("تعذّر إجراء المكالمة. يُرجى المحاولة مرة أخرى.", "The call could not be placed. Please try again.")
             updateChannel()
         case "declined":
             guard let room = message["room"] as? String, room == outgoingRoom, let uuid = callUUID else { return }
@@ -237,9 +237,9 @@ final class AppModel: ObservableObject {
             endReported = true
             outgoingRoom = nil // رُفضت، فلا نرسل إلغاء
             teardown()
-            notice = reason == "busy" ? tr("الطرف الآخر في مكالمة أخرى.", "They are on another call.")
-                : reason == "mic" ? tr("لم يسمح الطرف الآخر بالميكروفون.", "They did not allow microphone access.")
-                : tr("رفض الطرف الآخر المكالمة.", "They declined the call.")
+            notice = reason == "busy" ? tr("الطرف الآخر في مكالمة أخرى حاليًا.", "They are on another call right now.")
+                : reason == "mic" ? tr("تعذّر بدء المكالمة لأن الميكروفون غير مفعّل لدى الطرف الآخر.", "The call could not start because the microphone is not enabled on their device.")
+                : tr("لم يقبل الطرف الآخر المكالمة.", "They did not accept the call.")
         default:
             break
         }
@@ -320,7 +320,7 @@ final class AppModel: ObservableObject {
 
     func call(_ contact: Contact) {
         guard !isBusy, !servicePaused else { return }
-        guard channelState == .online else { notice = tr("لا يوجد اتصال بالخادم الآن.", "Not connected to the server right now."); return }
+        guard channelState == .online else { notice = tr("لا يوجد اتصال بالخدمة حاليًا. تحقق من اتصالك بالإنترنت ثم حاول مرة أخرى.", "Not connected to the service right now. Check your internet connection and try again."); return }
         requestMicrophone { [weak self] granted in
             guard let self, !self.isBusy else { return }
             guard granted else { self.notice = Self.micDeniedText; return }
@@ -393,7 +393,7 @@ final class AppModel: ObservableObject {
                 self.callKit.reportEnded(uuid, reason: .unanswered)
                 self.endReported = true
                 self.teardown()
-                self.notice = tr("لم يرد الطرف الآخر.", "No answer.")
+                self.notice = tr("لم يرد الطرف الآخر على المكالمة.", "They did not answer the call.")
             }
         }
     }
@@ -494,7 +494,7 @@ final class AppModel: ObservableObject {
     func deleteMyData() {
         guard !isBusy else { return }
         guard channelState == .online, let channel else {
-            notice = tr("يلزم اتصال بالخادم لحذف بياناتك منه. حاول بعد لحظات.", "A server connection is needed to delete your data from it. Try again in a moment.")
+            notice = tr("يتطلب حذف بياناتك اتصالًا بالخدمة. تحقق من اتصالك بالإنترنت ثم حاول مرة أخرى.", "Deleting your data requires a connection to the service. Check your internet connection and try again.")
             return
         }
         channel.send(["type": "delete-account"])
@@ -511,7 +511,7 @@ final class AppModel: ObservableObject {
         displayName = ""
         identity = Identity.reset()
         updateChannel() // تسجيل الهوية الجديدة ورمز الإشعارات
-        notice = tr("حُذفت بياناتك من الجوال ومن الخادم. بدأ التطبيق بمعرّف جديد.", "Your data was deleted from the phone and the server. The app has started with a new identifier.")
+        notice = tr("تم حذف بياناتك من هذا الجوال ومن الخادم، وبدأ التطبيق بمعرّف جديد.", "Your data has been deleted from this phone and from the server, and the app has started with a new identifier.")
     }
 
     // MARK: حالة الخدمة والتحديث الإلزامي
@@ -562,7 +562,7 @@ final class AppModel: ObservableObject {
     // MARK: الميكروفون
 
     private static var micDeniedText: String {
-        tr("رُفض إذن الميكروفون. فعّله من الإعدادات ← موجة ← الميكروفون.", "Microphone access was denied. Enable it in Settings > Mawja > Microphone.")
+        tr("يحتاج موجة إلى الميكروفون لإجراء المكالمات. فعّله من الإعدادات ← موجة ← الميكروفون.", "Mawja needs the microphone to make calls. Enable it in Settings > Mawja > Microphone.")
     }
 
     private func requestMicrophone(_ completion: @escaping (Bool) -> Void) {

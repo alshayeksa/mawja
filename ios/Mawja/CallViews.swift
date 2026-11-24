@@ -87,7 +87,7 @@ struct CallView: View {
             return tr("جاري الاتصال…", "Calling…")
         case .connecting(let round):
             return round == 1 ? tr("جاري إنشاء الاتصال المباشر…", "Setting up a direct connection…")
-                : tr("تعذّرت المحاولة الأولى، جاري إعادة المحاولة…", "First attempt failed, trying again…")
+                : tr("جاري إعادة محاولة الاتصال…", "Retrying the connection…")
         case .connected:
             return tr("الاتصال غير مستقر…", "Connection is unstable…")
         case .ended(let message):

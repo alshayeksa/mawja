@@ -50,6 +50,10 @@ struct GlassField: View {
 struct InviteView: View {
     @EnvironmentObject private var model: AppModel
     @State private var nameDraft = ""
+    @State private var copied = false
+
+    /// الدعوة لا تُرسل إلا باسم صالح
+    private var nameValid: Bool { AppModel.isValidName(nameDraft) }
 
     var body: some View {
         SheetScaffold(title: tr("دعوة صديق", "Invite a friend")) {
@@ -58,14 +62,14 @@ struct InviteView: View {
                 GlassField(placeholder: tr("اسمك", "Your name"), text: $nameDraft)
                     .onAppear { nameDraft = model.displayName }
                     .onChange(of: nameDraft) { value in
-                        // الاسم إلزامي: نحفظ التعديل فقط إذا كان صالحًا، ويبقى الاسم السابق غير ذلك
+                        // نحفظ الاسم فقط إذا كان صالحًا
                         if AppModel.isValidName(value) { model.displayName = Config.cleanName(value) }
                     }
-                if !AppModel.isValidName(nameDraft) {
-                    Text(tr("الاسم مطلوب (حرفان على الأقل). الرابط يستخدم اسمك المحفوظ «\(model.displayName)».",
-                            "A name is required (at least two characters). The link uses your saved name “\(model.displayName)”."))
+                if !nameValid {
+                    Text(tr("أدخل اسمك لتفعيل رابط الدعوة (3 أحرف على الأقل).",
+                            "Enter your name to enable your invite link (at least 3 characters)."))
                         .font(.tajawal(.footnote))
-                        .foregroundStyle(Brand.decline)
+                        .foregroundStyle(Brand.glow)
                         .padding(.horizontal, 4)
                 }
 
@@ -74,23 +78,37 @@ struct InviteView: View {
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .padding(.top, 10)
+                .disabled(!nameValid)
+                .opacity(nameValid ? 1 : 0.45)
 
-                Button { UIPasteboard.general.string = model.personalLink } label: {
-                    Label(tr("نسخ الرابط", "Copy link"), systemImage: "doc.on.doc")
+                Button {
+                    UIPasteboard.general.string = model.personalLink
+                    copied = true
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        copied = false
+                    }
+                } label: {
+                    Label(copied ? tr("تم نسخ الرابط", "Link copied") : tr("نسخ الرابط", "Copy link"),
+                          systemImage: copied ? "checkmark" : "doc.on.doc")
                         .font(.tajawal(.headline, weight: .medium))
                         .foregroundStyle(Brand.glow)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
                         .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
+                .disabled(!nameValid)
+                .opacity(nameValid ? 1 : 0.45)
 
                 Text(tr("من يضغط الرابط يُضاف عندك وتُضاف عنده، ثم يكون الاتصال بضغطة واحدة.",
                         "Whoever taps the link is added to your contacts and you to theirs. After that, calling takes one tap."))
                     .font(.tajawal(.footnote))
                     .foregroundStyle(Brand.secondaryText)
 
-                label(tr("أو امسح الرمز بكاميرا الآيفون الآخر", "Or scan this code with the other iPhone's camera")).padding(.top, 12)
-                if let image = qrImage(model.personalLink) {
+                if nameValid {
+                    label(tr("أو امسح الرمز بكاميرا الآيفون الآخر", "Or scan this code with the other iPhone's camera")).padding(.top, 12)
+                }
+                if nameValid, let image = qrImage(model.personalLink) {
                     Image(uiImage: image)
                         .interpolation(.none)
                         .resizable()
@@ -168,6 +186,10 @@ struct AddContactCard: View {
     @EnvironmentObject private var model: AppModel
     let pending: PendingContact
     @State private var name: String
+    @State private var myName = ""
+
+    /// الإضافة ترسل اسمك للطرف الآخر، فلا تتم بلا اسم صالح
+    private var canAdd: Bool { !model.needsName || AppModel.isValidName(myName) }
 
     init(pending: PendingContact) {
         self.pending = pending
@@ -187,15 +209,25 @@ struct AddContactCard: View {
                 Text(tr("يدعوك للتواصل عبر موجة.", "invites you to connect on Mawja."))
                     .font(.tajawal(.subheadline))
                     .foregroundStyle(Brand.secondaryText)
-                Text(tr("ستظهر عنده باسمك «\(model.displayName)».", "You will appear to them as “\(model.displayName)”."))
-                    .font(.tajawal(.subheadline))
-                    .foregroundStyle(Brand.secondaryText)
-                    .multilineTextAlignment(.center)
+                if model.needsName {
+                    GlassField(placeholder: tr("اسمك كما سيظهر عنده (3 أحرف على الأقل)", "Your name as they will see it (at least 3 characters)"), text: $myName)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 6)
+                } else {
+                    Text(tr("ستظهر عنده باسمك «\(model.displayName)».", "You will appear to them as “\(model.displayName)”."))
+                        .font(.tajawal(.subheadline))
+                        .foregroundStyle(Brand.secondaryText)
+                        .multilineTextAlignment(.center)
+                }
                 Spacer(minLength: 12)
                 Button(tr("إضافة", "Add")) {
+                    guard canAdd else { return }
+                    if model.needsName { model.displayName = Config.cleanName(myName) }
                     model.confirmAdd(pending, name: name)
                 }
                 .buttonStyle(PrimaryButtonStyle())
+                .disabled(!canAdd)
+                .opacity(canAdd ? 1 : 0.45)
                 Button(tr("ليس الآن", "Not now")) { model.pendingContact = nil }
                     .font(.tajawal(.body))
                     .foregroundStyle(Brand.secondaryText)
@@ -291,56 +323,6 @@ struct AboutView: View {
 
     /// تباعد الحروف يناسب اللاتينية فقط
     private var subtitleTracking: CGFloat { Lang.current == .ar ? 6 : 0 }
-}
-
-/// أول فتح: الاسم إلزامي قبل استخدام التطبيق، لأنه يظهر لمن تدعوه أو تتصل به.
-struct NameSetupView: View {
-    @EnvironmentObject private var model: AppModel
-    @State private var name = ""
-
-    var body: some View {
-        ZStack {
-            AppBackground()
-            VStack(spacing: 12) {
-                HStack {
-                    Spacer()
-                    Button { model.toggleLanguage() } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "globe").font(.system(size: 16))
-                            Text(model.language == .ar ? "English" : "العربية").font(.tajawal(size: 13, weight: .medium))
-                        }
-                        .foregroundStyle(Brand.glow)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .glass(Capsule())
-                    }
-                }
-                Spacer()
-                LogoView(size: 96).shadow(color: Brand.glow.opacity(0.35), radius: 22)
-                Text(tr("ما اسمك؟", "What is your name?"))
-                    .font(.tajawal(.title, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.top, 10)
-                Text(tr("يظهر اسمك لمن تدعوه أو تتصل به. يمكنك تغييره لاحقًا من «دعوة صديق».",
-                        "Your name is shown to people you invite or call. You can change it later from “Invite a friend”."))
-                    .font(.tajawal(.subheadline))
-                    .foregroundStyle(Brand.secondaryText)
-                    .multilineTextAlignment(.center)
-                GlassField(placeholder: tr("اسمك", "Your name"), text: $name)
-                    .multilineTextAlignment(.center)
-                    .submitLabel(.done)
-                    .padding(.top, 8)
-                Spacer()
-                Button(tr("متابعة", "Continue")) { model.displayName = Config.cleanName(name) }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .disabled(!AppModel.isValidName(name))
-                    .opacity(AppModel.isValidName(name) ? 1 : 0.45)
-            }
-            .padding(24)
-        }
-        .interactiveDismissDisabled()
-        .environment(\.layoutDirection, model.language.direction)
-    }
 }
 
 /// شاشة حجب عامة: شعار، عنوان، شرح، وزر اختياري

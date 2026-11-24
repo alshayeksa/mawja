@@ -12,6 +12,8 @@ struct HomeView: View {
     @State private var showAbout = false
     @State private var renaming: Contact?
     @State private var renameText = ""
+    @State private var deleting: Contact?
+    @State private var confirmClear = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -48,6 +50,21 @@ struct HomeView: View {
                 }
                 Button(tr("إلغاء", "Cancel"), role: .cancel) { renaming = nil }
             }
+            // الحذف لا يتم إلا بعد تأكيد صريح
+            .alert(tr("حذف جهة الاتصال؟", "Delete contact?"), isPresented: deleteBinding, presenting: deleting) { contact in
+                Button(tr("حذف", "Delete"), role: .destructive) { delete(contact) }
+                Button(tr("إلغاء", "Cancel"), role: .cancel) {}
+            } message: { contact in
+                Text(tr("سيُحذف «\(contact.name)» من جهات اتصالك على هذا الجوال، ويبقى سجل المكالمات. لإعادته تحتاج إلى رابط دعوته من جديد.",
+                        "“\(contact.name)” will be removed from your contacts on this phone. Call history is kept. To add them back you will need their invite link again."))
+            }
+            .confirmationDialog(tr("مسح سجل المكالمات؟", "Clear call history?"), isPresented: $confirmClear, titleVisibility: .visible) {
+                Button(tr("مسح السجل", "Clear history"), role: .destructive) { model.clearCalls() }
+                Button(tr("إلغاء", "Cancel"), role: .cancel) {}
+            } message: {
+                Text(tr("ستُحذف كل المكالمات الأخيرة من هذا الجوال. لا يمكن التراجع.",
+                        "All recent calls will be removed from this phone. This cannot be undone."))
+            }
             bottomBar.padding(.bottom, 10)
         }
         .sheet(isPresented: $showInvite) { InviteView() }
@@ -58,9 +75,7 @@ struct HomeView: View {
             if let call = model.call { CallView(call: call) }
         }
         .fullScreenCover(isPresented: blockedBinding) {
-            if model.requiredUpdate != nil { UpdateRequiredView() }
-            else if model.servicePaused { ServicePausedView() }
-            else { NameSetupView() }
+            if model.requiredUpdate != nil { UpdateRequiredView() } else { ServicePausedView() }
         }
         .alert(AppText.appName, isPresented: noticeBinding) {
             Button(tr("حسنًا", "OK"), role: .cancel) {}
@@ -144,9 +159,11 @@ struct HomeView: View {
                 .clearRow(horizontal: 14)
                 // سحب جهة الاتصال (لليسار في العربية) يُظهر الخيارين، مثل تطبيق جهات الاتصال في الآيفون
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button(role: .destructive) { delete(contact) } label: {
+                    // بلا role: .destructive حتى لا يختفي الصف قبل تأكيد الحذف
+                    Button { deleting = contact } label: {
                         Label(tr("حذف", "Delete"), systemImage: "trash")
                     }
+                    .tint(Brand.decline)
                     Button { startRenaming(contact) } label: {
                         Label(tr("تعديل", "Edit"), systemImage: "pencil")
                     }
@@ -157,7 +174,7 @@ struct HomeView: View {
                     Button { startRenaming(contact) } label: {
                         Label(tr("تعديل الاسم", "Edit name"), systemImage: "pencil")
                     }
-                    Button(role: .destructive) { delete(contact) } label: {
+                    Button(role: .destructive) { deleting = contact } label: {
                         Label(tr("حذف", "Delete"), systemImage: "trash")
                     }
                 }
@@ -206,7 +223,7 @@ struct HomeView: View {
     @ViewBuilder
     private var clearButton: some View {
         if tab == .recents, !model.calls.isEmpty {
-            Button(tr("مسح", "Clear")) { model.clearCalls() }
+            Button(tr("مسح", "Clear")) { confirmClear = true }
                 .font(.tajawal(.subheadline))
                 .foregroundStyle(Brand.glow)
         }
@@ -291,9 +308,13 @@ struct HomeView: View {
         Binding(get: { model.call != nil }, set: { if !$0 { model.hangUp() } })
     }
 
-    /// تحديث إلزامي، خدمة متوقفة، أو اسم لم يُكتب بعد: شاشة تغطي التطبيق ولا تُغلق يدويًا
+    /// تحديث إلزامي أو خدمة متوقفة: شاشة تغطي التطبيق ولا تُغلق يدويًا
     private var blockedBinding: Binding<Bool> {
-        Binding(get: { model.requiredUpdate != nil || model.servicePaused || model.needsName }, set: { _ in })
+        Binding(get: { model.requiredUpdate != nil || model.servicePaused }, set: { _ in })
+    }
+
+    private var deleteBinding: Binding<Bool> {
+        Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
     }
 
     private var renameBinding: Binding<Bool> {

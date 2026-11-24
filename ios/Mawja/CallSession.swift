@@ -100,14 +100,14 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
                 socket.send(["type": "accept"])
             }
         case "rejected":
-            finish(tr("تعذّر دخول غرفة المكالمة. اطلب من الطرف الآخر الاتصال من جديد.", "Could not join the call. Ask them to call again."))
+            finish(tr("تعذّر الانضمام إلى المكالمة. اطلب من الطرف الآخر الاتصال مرة أخرى.", "Could not join the call. Ask them to call again."))
         case "accept":
             guard role == .host, !accepted else { return }
             accepted = true
             prepareAudio()
             startAttempt(1)
         case "mic-denied":
-            finish(tr("لم يسمح الطرف الآخر بالميكروفون، فلم تبدأ المكالمة.", "They did not allow microphone access, so the call did not start."))
+            finish(tr("تعذّر بدء المكالمة لأن الميكروفون غير مفعّل لدى الطرف الآخر.", "The call could not start because the microphone is not enabled on their device."))
         case "offer":
             guard role == .guest, round > attempt, let sdp = message["sdp"] as? String else { return }
             answerOffer(sdp: sdp, round: round)
@@ -130,7 +130,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
         case "end":
             finish(tr("أنهى الطرف الآخر المكالمة.", "They ended the call."))
         case "peer-left":
-            finish(tr("انقطع اتصال الطرف الآخر.", "They lost connection."))
+            finish(tr("انقطع اتصال الطرف الآخر بالشبكة.", "They lost their network connection."))
         default:
             break // peer-joined و stats لا يحتاجان إجراء
         }
@@ -140,7 +140,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
         guard !ended else { return }
         // بعد الاتصال، الصوت مباشر ولا يعتمد على الخادم، فتستمر المكالمة
         if connectedOnce { return }
-        finish(tr("انقطع الاتصال بالخادم قبل اكتمال المكالمة.", "Lost connection to the server before the call was set up."))
+        finish(tr("انقطع الاتصال بالخدمة قبل اكتمال إعداد المكالمة. يُرجى المحاولة مرة أخرى.", "The connection to the service was lost before the call was set up. Please try again."))
     }
 
     // MARK: WebRTC
@@ -265,7 +265,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
     private func noPath(notify: Bool) {
         guard !ended else { return }
         if notify { socket.send(["type": "no-path"]) }
-        finish(tr("تعذّر الاتصال المباشر، جرّب شبكة ثانية.", "A direct connection could not be made. Try another network."))
+        finish(tr("تعذّر إنشاء اتصال مباشر بين الجوالين. جرّب شبكة أخرى (Wi‑Fi أو بيانات الجوال).", "A direct connection between the two phones could not be made. Try another network (Wi‑Fi or mobile data)."))
     }
 
     private func iceStateChanged(_ state: RTCIceConnectionState, on connection: RTCPeerConnection) {
@@ -282,7 +282,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
             if connectedOnce { isUnstable = true }
         case .failed:
             if connectedOnce {
-                finish(tr("انقطع مسار الصوت المباشر (تغيّرت الشبكة غالبًا).", "The direct audio path was lost (the network probably changed)."), notify: true)
+                finish(tr("انقطعت المكالمة، والسبب غالبًا تغيّر في الشبكة.", "The call was disconnected, most likely because the network changed."), notify: true)
             } else if role == .guest {
                 socket.send(["type": "failed", "round": attempt])
             } else {
