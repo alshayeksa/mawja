@@ -41,6 +41,10 @@ targets:
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSMicrophoneUsageDescription: يحتاج التطبيق الميكروفون لإجراء المكالمات الصوتية.
+        # مكتبة WebRTC تحتوي كود كاميرا، فيشترط App Store هذا النص حتى مع أن التطبيق صوتي فقط
+        NSCameraUsageDescription: موجة تطبيق مكالمات صوتية ولا يستخدم الكاميرا.
+        # الاتصال المباشر بجهاز على نفس شبكة الواي فاي يحتاج إذن الشبكة المحلية
+        NSLocalNetworkUsageDescription: للاتصال المباشر بالطرف الآخر إذا كان على نفس الشبكة.
         # خط تجوال (الملفات في Mawja/Fonts)
         UIAppFonts:
           - Tajawal-Light.ttf
