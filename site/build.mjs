@@ -1,4 +1,4 @@
-// يبني موقع موجة الثابت في public/ : الرئيسية، الخصوصية، الدعم — بالعربية والإنجليزية.
+// يبني موقع موجة الثابت في public/ : الرئيسية، الأسعار، الخصوصية، الشروط، الاسترداد، الدعم — بالعربية والإنجليزية.
 // التشغيل: node site/build.mjs   (الصور من site/render-shots.mjs)
 // لا JavaScript في الموقع ولا طلبات لأطراف ثالثة: الخطوط والصور من نفس النطاق.
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
@@ -15,14 +15,17 @@ const DEV_SITE = "https://alshaye.ai";
 const UPDATED = { ar: "25 نوفمبر 2026", en: "November 25, 2026" };
 
 const paths = {
-  ar: { home: "/", privacy: "/privacy/", support: "/support/" },
-  en: { home: "/en/", privacy: "/en/privacy/", support: "/en/support/" },
+  ar: { home: "/", pricing: "/pricing/", privacy: "/privacy/", terms: "/terms/", refund: "/refund/", support: "/support/" },
+  en: { home: "/en/", pricing: "/en/pricing/", privacy: "/en/privacy/", terms: "/en/terms/", refund: "/en/refund/", support: "/en/support/" },
 };
+
+// صاحب الخدمة كما يظهر في الشروط وصفحات الدفع
+const OWNER = { ar: "شايع الشايع، مطوّر مستقل", en: "Shaye Alshaye, an independent developer" };
 
 const common = {
   ar: {
     dir: "rtl", name: "موجة", latin: "MAWJA", other: "English", otherLang: "en",
-    nav: { privacy: "الخصوصية", support: "الدعم" },
+    nav: { pricing: "الأسعار", privacy: "الخصوصية", terms: "الشروط", refund: "الاسترداد", support: "الدعم" },
     by: "تطوير", dev: "شايع الشايع", role: "مطوّر وخبير ذكاء اصطناعي",
     rights: "جميع الحقوق محفوظة.", updated: "آخر تحديث",
     contactTitle: "التواصل",
@@ -32,7 +35,7 @@ const common = {
   },
   en: {
     dir: "ltr", name: "Mawja", latin: "موجة", other: "العربية", otherLang: "ar",
-    nav: { privacy: "Privacy", support: "Support" },
+    nav: { pricing: "Pricing", privacy: "Privacy", terms: "Terms", refund: "Refunds", support: "Support" },
     by: "By", dev: "Shaye Alshaye", role: "Developer & AI Expert",
     rights: "All rights reserved.", updated: "Last updated",
     contactTitle: "Contact",
@@ -139,6 +142,7 @@ const privacy = {
         "خادمنا يعمل على شبكة Cloudflare، التي تعالج بيانات الاتصال التقنية (مثل عنوان IP) لتوصيل الطلبات وحماية الخدمة، وفق سياسة Cloudflare. لم نفعّل تسجيل الطلبات في خدمتنا.",
         "خدمة Apple للإشعارات (الآيفون) وFirebase Cloud Messaging من Google (أندرويد) توصلان إشعار المكالمة إلى جهازك وفق سياستيهما. لا نستخدم من Firebase غير الإشعارات: لا تحليلات ولا تقارير أعطال.",
         "متاجر التطبيقات (Apple و Google) تعالج بيانات التنزيل والتحديث وفق سياساتها.",
+        "إن اشتركت في «موجة بلس»، يعالج Paddle بيانات الدفع والفوترة (مثل البريد وبلد الفوترة ووسيلة الدفع) بصفته البائع المسجّل، وفق سياسته. لا تصلنا بيانات بطاقتك.",
         "رابط الدعوة الذي تشاركه يحتوي معرّفك واسم العرض. من يحصل عليه يستطيع الاتصال بك.",
       ]],
       ["الاحتفاظ والحذف", [
@@ -203,6 +207,7 @@ const privacy = {
         "Our server runs on Cloudflare's network, which processes technical connection data (such as IP addresses) to deliver requests and protect the service, under Cloudflare's own policy. We have not enabled request logging on our service.",
         "Apple's push notification service (iPhone) and Google's Firebase Cloud Messaging (Android) deliver the call notification to your device under their own policies. We use Firebase for notifications only: no analytics and no crash reporting.",
         "App stores (Apple and Google) process download and update data under their own policies.",
+        "If you subscribe to Mawja Plus, Paddle processes payment and billing data (such as your email, billing country, and payment method) as the Merchant of Record, under its own policy. We never receive your card details.",
         "The invite link you share contains your identifier and display name. Anyone who has it can call you.",
       ]],
       ["Retention and deletion", [
@@ -258,6 +263,219 @@ const support = {
   },
 };
 
+
+// ---------- الأسعار ----------
+// السعر الحالي صفر للخطتين. عند تغييره تُحدَّث هذه القيم، ويُبلَّغ المشتركون قبل أي خصم.
+const PRICE = { monthly: "0", yearly: "0", currency: "USD" };
+const pricing = {
+  ar: {
+    title: "الأسعار — موجة",
+    description: "أسعار موجة بلس: اشتراك شهري أو سنوي، مجاني حاليًا.",
+    heading: "الأسعار",
+    intro: "موجة بلس اشتراك بخطة شهرية أو سنوية. السعر الحالي للخطتين صفر.",
+    plans: [
+      ["موجة بلس — شهري", PRICE.monthly, "شهريًا", "يتجدد تلقائيًا كل شهر حتى تلغيه."],
+      ["موجة بلس — سنوي", PRICE.yearly, "سنويًا", "يتجدد تلقائيًا كل سنة حتى تلغيه."],
+    ],
+    currency: "دولار أمريكي",
+    freeNow: "مجانًا حاليًا",
+    includesTitle: "ما يشمله الاشتراك",
+    includes: [
+      "مكالمات صوتية مباشرة بين الجوالين، مشفّرة بين الجهازين.",
+      "رنين المكالمة الواردة حتى والتطبيق مغلق.",
+      "دعوة الأصدقاء برابط أو رمز QR، وإضافة متبادلة بضغطة.",
+      "جهات الاتصال وسجل المكالمات في جوالك فقط.",
+      "حظر المتصلين، وحذف بياناتك من الخادم متى شئت.",
+      "العربية والإنجليزية، على الآيفون وأندرويد.",
+    ],
+    notesTitle: "الدفع والتجديد",
+    notes: [
+      "الدفع يتم عبر Paddle، البائع المسجّل (Merchant of Record) لكل الطلبات. Paddle يصدر الفاتورة ويحتسب الضريبة حسب بلدك.",
+      "الاشتراك يتجدد تلقائيًا بنهاية كل دورة (شهر أو سنة) بالسعر المعلن وقتها، إلى أن تلغيه.",
+      "تستطيع الإلغاء في أي وقت من رابط إدارة الاشتراك في رسالة Paddle، ويبقى الاشتراك فعالًا حتى نهاية الدورة المدفوعة.",
+      "إذا تغيّر السعر بعد ذلك، نبلغك قبل التجديد بوقت كافٍ، ولا نخصم السعر الجديد دون موافقتك.",
+      "الاسترداد خلال 7 أيام من الدفع عبر Paddle. التفاصيل في سياسة الاسترداد.",
+    ],
+    links: "اقرأ أيضًا",
+  },
+  en: {
+    title: "Pricing — Mawja",
+    description: "Mawja Plus pricing: a monthly or yearly subscription, currently free.",
+    heading: "Pricing",
+    intro: "Mawja Plus is a subscription with a monthly or a yearly plan. Both plans are currently priced at zero.",
+    plans: [
+      ["Mawja Plus — Monthly", PRICE.monthly, "per month", "Renews automatically every month until you cancel."],
+      ["Mawja Plus — Yearly", PRICE.yearly, "per year", "Renews automatically every year until you cancel."],
+    ],
+    currency: "US dollars",
+    freeNow: "Free for now",
+    includesTitle: "What the subscription includes",
+    includes: [
+      "Direct voice calls between phones, encrypted between the two devices.",
+      "Incoming calls ring even when the app is closed.",
+      "Invite friends with a link or a QR code, and add each other in one tap.",
+      "Your contacts and call history stay on your phone.",
+      "Block callers, and delete your data from the server at any time.",
+      "Arabic and English, on iPhone and Android.",
+    ],
+    notesTitle: "Payment and renewal",
+    notes: [
+      "Payments are handled by Paddle, the Merchant of Record for all orders. Paddle issues the invoice and calculates tax for your country.",
+      "The subscription renews automatically at the end of each period (month or year) at the price shown at that time, until you cancel.",
+      "You can cancel at any time from the subscription management link in Paddle's email. The subscription stays active until the end of the paid period.",
+      "If the price changes later, we will tell you well before your renewal, and we will not charge a new price without your consent.",
+      "Refunds are available within 7 days of payment, through Paddle. See the refund policy for details.",
+    ],
+    links: "See also",
+  },
+};
+
+// ---------- الشروط ----------
+const terms = {
+  ar: {
+    title: "شروط الاستخدام والاشتراك — موجة",
+    description: "شروط استخدام تطبيق موجة والاشتراك في موجة بلس.",
+    heading: "شروط الاستخدام والاشتراك",
+    intro: `تطبيق موجة وخدمته يقدّمهما ${OWNER.ar} («نحن»). باستخدامك التطبيق أو اشتراكك في موجة بلس توافق على هذه الشروط. إن لم توافق عليها فلا تستخدم الخدمة.`,
+    sections: [
+      ["الخدمة", [
+        "موجة تطبيق مكالمات صوتية مباشرة بين جهازين. الصوت ينتقل بين الجهازين مباشرة، وخادمنا يوصل الدعوات وينسّق بدء المكالمة فقط.",
+        "الاتصال المباشر قد يتعذّر على بعض الشبكات المقيّدة. لا نضمن نجاح كل مكالمة ولا جودة الصوت، فهما يعتمدان على شبكتي الطرفين.",
+        "موجة ليس بديلًا عن خدمة الهاتف، ولا يتصل بأرقام الطوارئ.",
+      ]],
+      ["الاستخدام المقبول", [
+        "تستخدم الخدمة لأغراض مشروعة فقط، ولا تستخدمها لإزعاج غيرك أو تهديده أو انتحال شخصيته.",
+        "لا تحاول تعطيل الخادم أو الوصول إلى معرّفات غيرك أو التحايل على الحظر.",
+        "نستطيع إيقاف الوصول إلى الخدمة لمن يخالف هذه الشروط.",
+      ]],
+      ["الحساب والبيانات", [
+        "لا يوجد حساب ولا تسجيل. التطبيق ينشئ معرّفًا عشوائيًا في جوالك، وأنت مسؤول عن الجهاز الذي يحفظه.",
+        "معالجة البيانات موضّحة في سياسة الخصوصية، وهي جزء من هذه الشروط.",
+      ]],
+      ["الاشتراك والدفع", [
+        "موجة بلس اشتراك بخطة شهرية أو سنوية، بالسعر المعلن في صفحة الأسعار وقت الشراء. السعر الحالي صفر.",
+        "تتم عملية الطلب عبر البائع المعتمد Paddle.com، وهو البائع المسجّل (Merchant of Record) لكل طلباتنا. Paddle يقدّم خدمة العملاء المتعلقة بالدفع ويتولى الاسترداد.",
+        "الاشتراك يتجدد تلقائيًا بنهاية كل دورة بالسعر المعلن وقتها، إلى أن تلغيه. تستطيع الإلغاء في أي وقت، ويبقى الاشتراك فعالًا حتى نهاية الدورة المدفوعة.",
+        "إن تغيّر السعر نبلغك قبل التجديد بوقت كافٍ، ولا نخصم سعرًا جديدًا دون موافقتك.",
+        "الاسترداد خلال 7 أيام من الدفع، وفق سياسة الاسترداد.",
+      ]],
+      ["الملكية", [
+        "التطبيق وتصميمه واسمه وشعاره ملك لنا. تحصل على حق شخصي غير حصري لاستخدامه، ولا يحق لك نسخه أو بيعه أو إعادة نشره.",
+      ]],
+      ["إخلاء المسؤولية", [
+        "نقدّم الخدمة «كما هي» و«حسب توفرها»، دون ضمان لاستمرارها دون انقطاع أو خلوّها من الأخطاء. قد نوقفها مؤقتًا للصيانة.",
+        "في الحدود التي يسمح بها النظام، لا نتحمل مسؤولية أي ضرر غير مباشر ينتج عن استخدام الخدمة أو تعذّرها، ولا تتجاوز مسؤوليتنا المبلغ الذي دفعته في آخر 12 شهرًا.",
+        "لا يحدّ هذا من أي حق يمنحه لك نظام حماية المستهلك في بلدك.",
+      ]],
+      ["إيقاف الاستخدام", [
+        "تستطيع التوقف عن استخدام الخدمة في أي وقت، وحذف بياناتك من «عن التطبيق» ← «حذف بياناتي».",
+        "إن أوقفنا الخدمة نهائيًا، نبلغ المشتركين مسبقًا ونرد المبلغ عن الفترة المدفوعة غير المستخدمة.",
+      ]],
+      ["تغييرات هذه الشروط", [
+        "إذا غيّرنا هذه الشروط سننشر النسخة الجديدة في هذه الصفحة مع تاريخ التحديث. التغييرات الجوهرية على الاشتراك نبلغ بها المشتركين قبل سريانها.",
+      ]],
+    ],
+  },
+  en: {
+    title: "Terms of Use and Subscription — Mawja",
+    description: "Terms of use for the Mawja app and the Mawja Plus subscription.",
+    heading: "Terms of Use and Subscription",
+    intro: `The Mawja app and service are provided by ${OWNER.en} (“we”). By using the app or subscribing to Mawja Plus, you agree to these terms. If you do not agree, do not use the service.`,
+    sections: [
+      ["The service", [
+        "Mawja is an app for direct voice calls between two devices. Audio travels directly between the devices; our server only delivers invitations and helps calls get started.",
+        "A direct connection may not be possible on some restricted networks. We do not guarantee that every call connects or its audio quality, as both depend on the two parties' networks.",
+        "Mawja is not a replacement for telephone service and cannot call emergency numbers.",
+      ]],
+      ["Acceptable use", [
+        "Use the service for lawful purposes only. Do not use it to harass, threaten, or impersonate anyone.",
+        "Do not try to disrupt the server, access other people's identifiers, or get around a block.",
+        "We may stop access to the service for anyone who breaks these terms.",
+      ]],
+      ["Account and data", [
+        "There is no account and no sign-up. The app creates a random identifier on your phone, and you are responsible for the device that holds it.",
+        "How data is handled is described in the privacy policy, which forms part of these terms.",
+      ]],
+      ["Subscription and payment", [
+        "Mawja Plus is a subscription with a monthly or yearly plan, at the price shown on the pricing page at the time of purchase. The current price is zero.",
+        "Our order process is conducted by our online reseller Paddle.com. Paddle.com is the Merchant of Record for all our orders. Paddle provides all customer service inquiries and handles returns.",
+        "The subscription renews automatically at the end of each period at the price shown at that time, until you cancel. You can cancel at any time, and the subscription stays active until the end of the paid period.",
+        "If the price changes, we will tell you well before your renewal, and we will not charge a new price without your consent.",
+        "Refunds are available within 7 days of payment, under the refund policy.",
+      ]],
+      ["Ownership", [
+        "The app, its design, name, and logo belong to us. You receive a personal, non-exclusive right to use it, and you may not copy, sell, or republish it.",
+      ]],
+      ["Disclaimer", [
+        "We provide the service “as is” and “as available”, without any guarantee that it will be uninterrupted or error-free. We may pause it for maintenance.",
+        "To the extent permitted by law, we are not liable for any indirect damage arising from using the service or from it being unavailable, and our liability does not exceed the amount you paid in the last 12 months.",
+        "This does not limit any right you have under the consumer protection laws of your country.",
+      ]],
+      ["Ending use", [
+        "You can stop using the service at any time, and delete your data from About > “Delete my data”.",
+        "If we shut the service down permanently, we will tell subscribers in advance and refund any paid period that has not been used.",
+      ]],
+      ["Changes to these terms", [
+        "If we change these terms, we will publish the new version on this page with the updated date. Material changes to the subscription will be announced to subscribers before they take effect.",
+      ]],
+    ],
+  },
+};
+
+// ---------- الاسترداد ----------
+const refund = {
+  ar: {
+    title: "سياسة الاسترداد — موجة",
+    description: "سياسة الاسترداد لاشتراك موجة بلس: 7 أيام عبر Paddle.",
+    heading: "سياسة الاسترداد",
+    intro: "اشتراك موجة بلس يُدفع عبر Paddle، البائع المسجّل لكل طلباتنا، وهو الذي ينفّذ الاسترداد.",
+    sections: [
+      ["المدة", [
+        "تستطيع طلب استرداد كامل خلال 7 أيام من تاريخ أي دفعة، سواء كانت أول اشتراك أو تجديدًا شهريًا أو سنويًا.",
+        "بعد 7 أيام لا يُرد مبلغ تلك الدفعة، إلا إذا فرض ذلك نظام حماية المستهلك في بلدك.",
+        "السعر الحالي للخطتين صفر، فلا يوجد ما يُسترد حتى يتغير السعر.",
+      ]],
+      ["طريقة الطلب", [
+        "من رسالة الإيصال التي أرسلها Paddle إلى بريدك عند الدفع، أو من موقع Paddle لخدمة المشترين: <a href=\"https://paddle.net\">paddle.net</a>، حيث تبحث عن طلبك ببريدك.",
+        "أو راسلنا وسنحيل طلبك إلى Paddle.",
+        "اذكر البريد الذي استخدمته في الدفع ورقم الطلب إن وُجد.",
+      ]],
+      ["بعد الموافقة", [
+        "يُرد المبلغ إلى وسيلة الدفع نفسها. مدة ظهوره في حسابك تعتمد على البنك أو مزود الدفع.",
+        "الاسترداد يلغي الاشتراك عن تلك الدفعة.",
+      ]],
+      ["الإلغاء دون استرداد", [
+        "إن أردت فقط إيقاف التجديد، ألغِ الاشتراك من رابط إدارة الاشتراك في رسالة Paddle. يبقى الاشتراك فعالًا حتى نهاية الدورة المدفوعة، ولا يُخصم بعدها شيء.",
+      ]],
+    ],
+  },
+  en: {
+    title: "Refund Policy — Mawja",
+    description: "Refund policy for the Mawja Plus subscription: 7 days, through Paddle.",
+    heading: "Refund Policy",
+    intro: "Mawja Plus is paid through Paddle, the Merchant of Record for all our orders, and Paddle processes refunds.",
+    sections: [
+      ["Time limit", [
+        "You can request a full refund within 7 days of any payment, whether it is the first subscription payment or a monthly or yearly renewal.",
+        "After 7 days, that payment is not refunded, unless the consumer protection laws of your country require it.",
+        "Both plans are currently priced at zero, so there is nothing to refund until the price changes.",
+      ]],
+      ["How to request a refund", [
+        "Use the receipt email Paddle sent you when you paid, or Paddle's buyer support site, <a href=\"https://paddle.net\">paddle.net</a>, where you can look up your order with your email.",
+        "Or contact us, and we will pass your request to Paddle.",
+        "Include the email you used to pay and the order number if you have it.",
+      ]],
+      ["Once approved", [
+        "The money is returned to the same payment method. How long it takes to appear depends on your bank or payment provider.",
+        "A refund cancels the subscription for that payment.",
+      ]],
+      ["Cancelling without a refund", [
+        "If you only want to stop renewal, cancel from the subscription management link in Paddle's email. The subscription stays active until the end of the paid period, and nothing further is charged.",
+      ]],
+    ],
+  },
+};
+
 // ---------- القالب ----------
 function layout(lang, page, content, body) {
   const c = common[lang];
@@ -281,6 +499,7 @@ function layout(lang, page, content, body) {
 <header class="top">
   <a class="brand" href="${p.home}"><img src="/assets/icon.svg" alt="" width="34" height="34"><span>${c.name}</span></a>
   <nav>
+    <a href="${p.pricing}">${c.nav.pricing}</a>
     <a href="${p.privacy}">${c.nav.privacy}</a>
     <a href="${p.support}">${c.nav.support}</a>
     <a class="lang" href="${otherPath}" lang="${c.otherLang}" hreflang="${c.otherLang}">${c.other}</a>
@@ -290,7 +509,7 @@ ${body}
 <footer>
   <img class="wave" src="/assets/wave.svg" alt="">
   <p class="by">${c.by} <a href="${DEV_SITE}"><b>${c.dev}</b></a><span>${c.role}</span></p>
-  <p class="links"><a href="${p.home}">${c.name}</a> · <a href="${p.privacy}">${c.nav.privacy}</a> · <a href="${p.support}">${c.nav.support}</a> · <a href="${DEV_SITE}">alshaye.ai</a></p>
+  <p class="links"><a href="${p.home}">${c.name}</a> · <a href="${p.pricing}">${c.nav.pricing}</a> · <a href="${p.privacy}">${c.nav.privacy}</a> · <a href="${p.terms}">${c.nav.terms}</a> · <a href="${p.refund}">${c.nav.refund}</a> · <a href="${p.support}">${c.nav.support}</a> · <a href="${DEV_SITE}">alshaye.ai</a></p>
   <p class="copy">© 2026 ${c.dev}. ${c.rights}</p>
 </footer>
 </body>
@@ -341,6 +560,40 @@ function privacyPage(lang) {
   <p class="updated">${c.updated}: ${UPDATED[lang]}</p>
   <p>${d.intro}</p>
   ${d.sections.map(([t, items]) => `<section><h2>${t}</h2><ul>${items.map((i) => `<li>${i}</li>`).join("")}</ul></section>`).join("\n  ")}
+  <section><h2>${c.contactTitle}</h2><p>${c.contact}</p></section>
+</main>`);
+}
+
+// صفحة وثيقة: أقسام كل منها قائمة نقاط، ثم التواصل
+function docPage(lang, page, d) {
+  const c = common[lang];
+  return layout(lang, page, d, `<main class="doc">
+  <h1>${d.heading}</h1>
+  <p class="updated">${c.updated}: ${UPDATED[lang]}</p>
+  <p>${d.intro}</p>
+  ${d.sections.map(([t, items]) => `<section><h2>${t}</h2><ul>${items.map((i) => `<li>${i}</li>`).join("")}</ul></section>`).join("\n  ")}
+  <section><h2>${c.contactTitle}</h2><p>${c.contact}</p></section>
+</main>`);
+}
+
+function pricingPage(lang) {
+  const d = pricing[lang], c = common[lang], p = paths[lang];
+  const plan = ([name, price, period, renew]) => `<article class="plan">
+      <h2>${name}</h2>
+      <p class="price"><b>${price}</b> <span>${lang === "ar" ? "دولار" : "USD"} ${period}</span></p>
+      <p class="free">${d.freeNow}</p>
+      <p>${renew}</p>
+    </article>`;
+  return layout(lang, "pricing", d, `<main class="doc">
+  <h1>${d.heading}</h1>
+  <p class="updated">${c.updated}: ${UPDATED[lang]}</p>
+  <p>${d.intro}</p>
+  <div class="plans">
+    ${d.plans.map(plan).join("\n    ")}
+  </div>
+  <section><h2>${d.includesTitle}</h2><ul>${d.includes.map((i) => `<li>${i}</li>`).join("")}</ul></section>
+  <section><h2>${d.notesTitle}</h2><ul>${d.notes.map((i) => `<li>${i}</li>`).join("")}</ul></section>
+  <section><h2>${d.links}</h2><p><a href="${p.terms}">${c.nav.terms}</a> · <a href="${p.refund}">${c.nav.refund}</a> · <a href="${p.privacy}">${c.nav.privacy}</a></p></section>
   <section><h2>${c.contactTitle}</h2><p>${c.contact}</p></section>
 </main>`);
 }
@@ -403,6 +656,14 @@ main{max-width:68rem;margin:0 auto;padding:0 20px}
 .doc ul{margin:0;padding-inline-start:1.2rem;color:rgba(255,255,255,.82)}
 .doc li{margin:.35rem 0}
 .updated{color:var(--sub);font-size:.95rem}
+.plans{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin:18px 0 4px}
+.plan{background:var(--glass);border:1px solid var(--edge);border-radius:22px;padding:20px 22px;text-align:center}
+.plan h2{font-size:1.2rem;color:#fff;margin:0}
+.price{margin:.5rem 0 0 !important;color:#fff !important}
+.price b{font-size:3rem;line-height:1.1;color:var(--glow)}
+.price span{color:var(--sub);font-size:1rem}
+.free{display:inline-block;margin:.4rem 0 .6rem !important;padding:3px 14px;border-radius:16px;background:linear-gradient(180deg,var(--glow),var(--mint));color:var(--ink) !important;font-weight:700;font-size:.9rem}
+.plan p:last-child{color:var(--sub);font-size:.95rem}
 footer{text-align:center;padding:10px 20px 40px;color:var(--sub)}
 footer .wave{height:110px;opacity:.7}
 .by{margin:0;font-size:.95rem}
@@ -416,7 +677,7 @@ footer .wave{height:110px;opacity:.7}
 @media (max-width:760px){
   .hero{grid-template-columns:1fr;text-align:center;padding-top:14px}
   .lead{margin-inline:auto}
-  .features,.how ol{grid-template-columns:1fr}
+  .features,.how ol,.plans{grid-template-columns:1fr}
   .shots{justify-content:flex-start;padding-inline:8px}
   .top{padding:14px 14px}
   nav a{padding:6px 9px}
@@ -443,6 +704,9 @@ for (const lang of ["ar", "en"]) {
   write(`${prefix}index.html`, homePage(lang));
   write(`${prefix}privacy/index.html`, privacyPage(lang));
   write(`${prefix}support/index.html`, supportPage(lang));
+  write(`${prefix}pricing/index.html`, pricingPage(lang));
+  write(`${prefix}terms/index.html`, docPage(lang, "terms", terms[lang]));
+  write(`${prefix}refund/index.html`, docPage(lang, "refund", refund[lang]));
 }
 write("assets/site.css", css);
 write("assets/wave.svg", ribbon(1200, 150, false, "w"));
