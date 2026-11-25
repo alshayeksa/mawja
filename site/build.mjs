@@ -142,7 +142,7 @@ const privacy = {
         "خادمنا يعمل على شبكة Cloudflare، التي تعالج بيانات الاتصال التقنية (مثل عنوان IP) لتوصيل الطلبات وحماية الخدمة، وفق سياسة Cloudflare. لم نفعّل تسجيل الطلبات في خدمتنا.",
         "خدمة Apple للإشعارات (الآيفون) وFirebase Cloud Messaging من Google (أندرويد) توصلان إشعار المكالمة إلى جهازك وفق سياستيهما. لا نستخدم من Firebase غير الإشعارات: لا تحليلات ولا تقارير أعطال.",
         "متاجر التطبيقات (Apple و Google) تعالج بيانات التنزيل والتحديث وفق سياساتها.",
-        "اشتراك «موجة بلس»، عند إطلاقه، يُدفع عبر App Store أو Google Play. المتجر يعالج الدفع وبياناته وفق سياسته، ولا تصلنا بيانات بطاقتك ولا حسابك في المتجر.",
+        "إن اشتركت في «موجة بلس»، يعالج Paddle بيانات الدفع والفوترة (مثل البريد وبلد الفوترة ووسيلة الدفع) بصفته البائع المسجّل، وفق سياسته. لا تصلنا بيانات بطاقتك.",
         "رابط الدعوة الذي تشاركه يحتوي معرّفك واسم العرض. من يحصل عليه يستطيع الاتصال بك.",
       ]],
       ["الاحتفاظ والحذف", [
@@ -207,7 +207,7 @@ const privacy = {
         "Our server runs on Cloudflare's network, which processes technical connection data (such as IP addresses) to deliver requests and protect the service, under Cloudflare's own policy. We have not enabled request logging on our service.",
         "Apple's push notification service (iPhone) and Google's Firebase Cloud Messaging (Android) deliver the call notification to your device under their own policies. We use Firebase for notifications only: no analytics and no crash reporting.",
         "App stores (Apple and Google) process download and update data under their own policies.",
-        "The Mawja Plus subscription, once launched, is paid through the App Store or Google Play. The store processes the payment and its data under its own policy. We never receive your card details or your store account.",
+        "If you subscribe to Mawja Plus, Paddle processes payment and billing data (such as your email, billing country, and payment method) as the Merchant of Record, under its own policy. We never receive your card details.",
         "The invite link you share contains your identifier and display name. Anyone who has it can call you.",
       ]],
       ["Retention and deletion", [
@@ -265,19 +265,21 @@ const support = {
 
 
 // ---------- الأسعار ----------
-// موجة مجاني بالكامل الآن. «موجة بلس» سيُباع عبر App Store و Google Play (شهري وسنوي)، والسعر يُعلن عند إطلاقه.
+// السعر الحالي صفر للخطتين. عند تغييره تُحدَّث هذه القيم، ويُبلَّغ المشتركون قبل أي خصم.
+const PRICE = { monthly: "0", yearly: "0", currency: "USD" };
 const pricing = {
   ar: {
     title: "الأسعار — موجة",
-    description: "أسعار موجة: التطبيق مجاني بالكامل حاليًا، وموجة بلس اشتراك شهري أو سنوي عبر App Store و Google Play.",
+    description: "أسعار موجة بلس: اشتراك شهري أو سنوي، مجاني حاليًا.",
     heading: "الأسعار",
-    intro: "موجة مجاني بالكامل الآن، بكل مزاياه، ولا يوجد اشتراك مدفوع بعد. «موجة بلس» اشتراك بخطة شهرية أو سنوية سيُباع عبر App Store و Google Play.",
+    intro: "موجة بلس اشتراك بخطة شهرية أو سنوية. السعر الحالي للخطتين صفر.",
     plans: [
-      ["موجة بلس — شهري", "0", "شهريًا", "عند إطلاقه: يتجدد تلقائيًا كل شهر حتى تلغيه من متجرك."],
-      ["موجة بلس — سنوي", "0", "سنويًا", "عند إطلاقه: يتجدد تلقائيًا كل سنة حتى تلغيه من متجرك."],
+      ["موجة بلس — شهري", PRICE.monthly, "شهريًا", "يتجدد تلقائيًا كل شهر حتى تلغيه."],
+      ["موجة بلس — سنوي", PRICE.yearly, "سنويًا", "يتجدد تلقائيًا كل سنة حتى تلغيه."],
     ],
-    freeNow: "مجاني حاليًا",
-    includesTitle: "المتاح لك الآن مجانًا",
+    currency: "دولار أمريكي",
+    freeNow: "مجانًا حاليًا",
+    includesTitle: "ما يشمله الاشتراك",
     includes: [
       "مكالمات صوتية مباشرة بين الجوالين، مشفّرة بين الجهازين.",
       "رنين المكالمة الواردة حتى والتطبيق مغلق.",
@@ -286,27 +288,28 @@ const pricing = {
       "حظر المتصلين، وحذف بياناتك من الخادم متى شئت.",
       "العربية والإنجليزية، على الآيفون وأندرويد.",
     ],
-    notesTitle: "الدفع والتجديد عند إطلاق موجة بلس",
+    notesTitle: "الدفع والتجديد",
     notes: [
-      "الشراء داخل التطبيق عبر App Store في الآيفون، وعبر Google Play في أندرويد، ويُخصم المبلغ من حسابك في المتجر. السعر يظهر بعملة بلدك في المتجر قبل الشراء.",
-      "الاشتراك يتجدد تلقائيًا بنهاية كل دورة (شهر أو سنة) ما لم تلغِه قبل نهايتها بـ24 ساعة على الأقل.",
-      "الإلغاء من إعدادات متجرك: في الآيفون الإعدادات ← اسمك ← الاشتراكات، وفي أندرويد متجر Google Play ← الدفعات والاشتراكات ← الاشتراكات. يبقى الاشتراك فعالًا حتى نهاية الدورة المدفوعة.",
-      "لا يُخصم أي مبلغ قبل إطلاق موجة بلس وموافقتك على الشراء في المتجر.",
-      "الاسترداد يخضع لقواعد المتجر الذي اشتريت منه. التفاصيل في سياسة الاسترداد.",
+      "الدفع يتم عبر Paddle، البائع المسجّل (Merchant of Record) لكل الطلبات. Paddle يصدر الفاتورة ويحتسب الضريبة حسب بلدك.",
+      "الاشتراك يتجدد تلقائيًا بنهاية كل دورة (شهر أو سنة) بالسعر المعلن وقتها، إلى أن تلغيه.",
+      "تستطيع الإلغاء في أي وقت من رابط إدارة الاشتراك في رسالة Paddle، ويبقى الاشتراك فعالًا حتى نهاية الدورة المدفوعة.",
+      "إذا تغيّر السعر بعد ذلك، نبلغك قبل التجديد بوقت كافٍ، ولا نخصم السعر الجديد دون موافقتك.",
+      "الاسترداد خلال 7 أيام من الدفع عبر Paddle. التفاصيل في سياسة الاسترداد.",
     ],
     links: "اقرأ أيضًا",
   },
   en: {
     title: "Pricing — Mawja",
-    description: "Mawja pricing: the app is completely free for now, and Mawja Plus is a monthly or yearly subscription through the App Store and Google Play.",
+    description: "Mawja Plus pricing: a monthly or yearly subscription, currently free.",
     heading: "Pricing",
-    intro: "Mawja is completely free right now, with all of its features, and there is no paid subscription yet. Mawja Plus is a subscription with a monthly or yearly plan that will be sold through the App Store and Google Play.",
+    intro: "Mawja Plus is a subscription with a monthly or a yearly plan. Both plans are currently priced at zero.",
     plans: [
-      ["Mawja Plus — Monthly", "0", "per month", "Once launched: renews automatically every month until you cancel in your store."],
-      ["Mawja Plus — Yearly", "0", "per year", "Once launched: renews automatically every year until you cancel in your store."],
+      ["Mawja Plus — Monthly", PRICE.monthly, "per month", "Renews automatically every month until you cancel."],
+      ["Mawja Plus — Yearly", PRICE.yearly, "per year", "Renews automatically every year until you cancel."],
     ],
+    currency: "US dollars",
     freeNow: "Free for now",
-    includesTitle: "Available to you now, for free",
+    includesTitle: "What the subscription includes",
     includes: [
       "Direct voice calls between phones, encrypted between the two devices.",
       "Incoming calls ring even when the app is closed.",
@@ -315,13 +318,13 @@ const pricing = {
       "Block callers, and delete your data from the server at any time.",
       "Arabic and English, on iPhone and Android.",
     ],
-    notesTitle: "Payment and renewal once Mawja Plus launches",
+    notesTitle: "Payment and renewal",
     notes: [
-      "You buy inside the app through the App Store on iPhone, or Google Play on Android, and the payment is charged to your store account. The price is shown in your local currency in the store before you buy.",
-      "The subscription renews automatically at the end of each period (month or year) unless you cancel at least 24 hours before it ends.",
-      "Cancel from your store settings: on iPhone, Settings > your name > Subscriptions; on Android, Google Play > Payments & subscriptions > Subscriptions. The subscription stays active until the end of the paid period.",
-      "Nothing is charged before Mawja Plus launches and you confirm a purchase in the store.",
-      "Refunds follow the rules of the store you bought from. See the refund policy for details.",
+      "Payments are handled by Paddle, the Merchant of Record for all orders. Paddle issues the invoice and calculates tax for your country.",
+      "The subscription renews automatically at the end of each period (month or year) at the price shown at that time, until you cancel.",
+      "You can cancel at any time from the subscription management link in Paddle's email. The subscription stays active until the end of the paid period.",
+      "If the price changes later, we will tell you well before your renewal, and we will not charge a new price without your consent.",
+      "Refunds are available within 7 days of payment, through Paddle. See the refund policy for details.",
     ],
     links: "See also",
   },
@@ -331,7 +334,7 @@ const pricing = {
 const terms = {
   ar: {
     title: "شروط الاستخدام والاشتراك — موجة",
-    description: "شروط استخدام تطبيق موجة والاشتراك في موجة بلس عبر App Store و Google Play.",
+    description: "شروط استخدام تطبيق موجة والاشتراك في موجة بلس.",
     heading: "شروط الاستخدام والاشتراك",
     intro: `تطبيق موجة وخدمته يقدّمهما ${OWNER.ar} («نحن»). باستخدامك التطبيق أو اشتراكك في موجة بلس توافق على هذه الشروط. إن لم توافق عليها فلا تستخدم الخدمة.`,
     sections: [
@@ -350,11 +353,11 @@ const terms = {
         "معالجة البيانات موضّحة في سياسة الخصوصية، وهي جزء من هذه الشروط.",
       ]],
       ["الاشتراك والدفع", [
-        "موجة مجاني الآن. «موجة بلس» اشتراك بخطة شهرية أو سنوية، يُشترى داخل التطبيق عبر App Store أو Google Play بالسعر الذي يعرضه المتجر وقت الشراء.",
-        "الدفع والفوترة يتولاهما المتجر، ويُخصم المبلغ من حسابك فيه. شراؤك يخضع أيضًا لشروط المتجر.",
-        "الاشتراك يتجدد تلقائيًا بنهاية كل دورة ما لم تلغِه قبل نهايتها بـ24 ساعة على الأقل. تديره وتلغيه من إعدادات حسابك في المتجر، ويبقى فعالًا حتى نهاية الدورة المدفوعة.",
-        "إن تغيّر السعر يبلغك المتجر وفق قواعده، ولا يُطبَّق السعر الأعلى دون موافقتك حيث يشترط المتجر ذلك.",
-        "الاسترداد وفق سياسة الاسترداد وقواعد المتجر.",
+        "موجة بلس اشتراك بخطة شهرية أو سنوية، بالسعر المعلن في صفحة الأسعار وقت الشراء. السعر الحالي صفر.",
+        "تتم عملية الطلب عبر البائع المعتمد Paddle.com، وهو البائع المسجّل (Merchant of Record) لكل طلباتنا. Paddle يقدّم خدمة العملاء المتعلقة بالدفع ويتولى الاسترداد.",
+        "الاشتراك يتجدد تلقائيًا بنهاية كل دورة بالسعر المعلن وقتها، إلى أن تلغيه. تستطيع الإلغاء في أي وقت، ويبقى الاشتراك فعالًا حتى نهاية الدورة المدفوعة.",
+        "إن تغيّر السعر نبلغك قبل التجديد بوقت كافٍ، ولا نخصم سعرًا جديدًا دون موافقتك.",
+        "الاسترداد خلال 7 أيام من الدفع، وفق سياسة الاسترداد.",
       ]],
       ["الملكية", [
         "التطبيق وتصميمه واسمه وشعاره ملك لنا. تحصل على حق شخصي غير حصري لاستخدامه، ولا يحق لك نسخه أو بيعه أو إعادة نشره.",
@@ -366,7 +369,7 @@ const terms = {
       ]],
       ["إيقاف الاستخدام", [
         "تستطيع التوقف عن استخدام الخدمة في أي وقت، وحذف بياناتك من «عن التطبيق» ← «حذف بياناتي».",
-        "إن أوقفنا الخدمة نهائيًا، نبلغ المشتركين مسبقًا ونوقف التجديد، ونطلب رد المبلغ عن الفترة غير المستخدمة حيث يسمح المتجر بذلك.",
+        "إن أوقفنا الخدمة نهائيًا، نبلغ المشتركين مسبقًا ونرد المبلغ عن الفترة المدفوعة غير المستخدمة.",
       ]],
       ["تغييرات هذه الشروط", [
         "إذا غيّرنا هذه الشروط سننشر النسخة الجديدة في هذه الصفحة مع تاريخ التحديث. التغييرات الجوهرية على الاشتراك نبلغ بها المشتركين قبل سريانها.",
@@ -375,7 +378,7 @@ const terms = {
   },
   en: {
     title: "Terms of Use and Subscription — Mawja",
-    description: "Terms of use for the Mawja app and the Mawja Plus subscription through the App Store and Google Play.",
+    description: "Terms of use for the Mawja app and the Mawja Plus subscription.",
     heading: "Terms of Use and Subscription",
     intro: `The Mawja app and service are provided by ${OWNER.en} (“we”). By using the app or subscribing to Mawja Plus, you agree to these terms. If you do not agree, do not use the service.`,
     sections: [
@@ -394,11 +397,11 @@ const terms = {
         "How data is handled is described in the privacy policy, which forms part of these terms.",
       ]],
       ["Subscription and payment", [
-        "Mawja is free now. Mawja Plus is a subscription with a monthly or yearly plan, bought inside the app through the App Store or Google Play at the price the store shows at the time of purchase.",
-        "Payment and billing are handled by the store and charged to your store account. Your purchase is also subject to the store's terms.",
-        "The subscription renews automatically at the end of each period unless you cancel at least 24 hours before it ends. Manage and cancel it in your store account settings; it stays active until the end of the paid period.",
-        "If the price changes, the store will notify you under its rules, and a higher price will not apply without your consent where the store requires it.",
-        "Refunds follow the refund policy and the store's rules.",
+        "Mawja Plus is a subscription with a monthly or yearly plan, at the price shown on the pricing page at the time of purchase. The current price is zero.",
+        "Our order process is conducted by our online reseller Paddle.com. Paddle.com is the Merchant of Record for all our orders. Paddle provides all customer service inquiries and handles returns.",
+        "The subscription renews automatically at the end of each period at the price shown at that time, until you cancel. You can cancel at any time, and the subscription stays active until the end of the paid period.",
+        "If the price changes, we will tell you well before your renewal, and we will not charge a new price without your consent.",
+        "Refunds are available within 7 days of payment, under the refund policy.",
       ]],
       ["Ownership", [
         "The app, its design, name, and logo belong to us. You receive a personal, non-exclusive right to use it, and you may not copy, sell, or republish it.",
@@ -410,7 +413,7 @@ const terms = {
       ]],
       ["Ending use", [
         "You can stop using the service at any time, and delete your data from About > “Delete my data”.",
-        "If we shut the service down permanently, we will tell subscribers in advance, stop renewals, and refund any unused paid period where the store allows it.",
+        "If we shut the service down permanently, we will tell subscribers in advance and refund any paid period that has not been used.",
       ]],
       ["Changes to these terms", [
         "If we change these terms, we will publish the new version on this page with the updated date. Material changes to the subscription will be announced to subscribers before they take effect.",
@@ -420,57 +423,54 @@ const terms = {
 };
 
 // ---------- الاسترداد ----------
-// الشراء عبر المتجرين: Apple تقرر الاسترداد في App Store، وفي Google Play نرد خلال 7 أيام من الدفع.
 const refund = {
   ar: {
     title: "سياسة الاسترداد — موجة",
-    description: "سياسة الاسترداد لاشتراك موجة بلس عبر App Store و Google Play.",
+    description: "سياسة الاسترداد لاشتراك موجة بلس: 7 أيام عبر Paddle.",
     heading: "سياسة الاسترداد",
-    intro: "اشتراك موجة بلس يُشترى عبر App Store أو Google Play، فالاسترداد يمر عبر المتجر الذي دفعت فيه. موجة مجاني الآن، فلا يوجد ما يُسترد حتى إطلاق موجة بلس.",
+    intro: "اشتراك موجة بلس يُدفع عبر Paddle، البائع المسجّل لكل طلباتنا، وهو الذي ينفّذ الاسترداد.",
     sections: [
-      ["App Store (الآيفون)", [
-        "Apple تتولى طلبات الاسترداد وتقرر فيها، ولا نستطيع رد المبلغ مباشرة.",
-        "اطلبه من <a href=\"https://reportaproblem.apple.com\">reportaproblem.apple.com</a>: سجّل الدخول بحساب Apple، واختر «طلب استرداد»، ثم الاشتراك.",
-        "يُستحسن تقديم الطلب خلال 7 أيام من الدفع. إن واجهت مشكلة في الطلب راسلنا ونساعدك.",
-      ]],
-      ["Google Play (أندرويد)", [
-        "خلال 48 ساعة من الدفع: تستطيع طلب الاسترداد بنفسك من صفحة الطلب في Google Play، أو من سجل الطلبات في حسابك على Google Play.",
-        "بعد ذلك وحتى 7 أيام من تاريخ الدفع: راسلنا وسنرد المبلغ كاملًا عبر Google Play. اذكر رقم الطلب (يبدأ بـ GPA.) من رسالة الإيصال.",
+      ["المدة", [
+        "تستطيع طلب استرداد كامل خلال 7 أيام من تاريخ أي دفعة، سواء كانت أول اشتراك أو تجديدًا شهريًا أو سنويًا.",
         "بعد 7 أيام لا يُرد مبلغ تلك الدفعة، إلا إذا فرض ذلك نظام حماية المستهلك في بلدك.",
+        "السعر الحالي للخطتين صفر، فلا يوجد ما يُسترد حتى يتغير السعر.",
+      ]],
+      ["طريقة الطلب", [
+        "من رسالة الإيصال التي أرسلها Paddle إلى بريدك عند الدفع، أو من موقع Paddle لخدمة المشترين: <a href=\"https://paddle.net\">paddle.net</a>، حيث تبحث عن طلبك ببريدك.",
+        "أو راسلنا وسنحيل طلبك إلى Paddle.",
+        "اذكر البريد الذي استخدمته في الدفع ورقم الطلب إن وُجد.",
       ]],
       ["بعد الموافقة", [
-        "يُرد المبلغ إلى وسيلة الدفع المسجلة في حسابك بالمتجر. مدة ظهوره تعتمد على المتجر والبنك.",
-        "الاسترداد ينهي الاشتراك عن تلك الدفعة.",
+        "يُرد المبلغ إلى وسيلة الدفع نفسها. مدة ظهوره في حسابك تعتمد على البنك أو مزود الدفع.",
+        "الاسترداد يلغي الاشتراك عن تلك الدفعة.",
       ]],
       ["الإلغاء دون استرداد", [
-        "لإيقاف التجديد فقط ألغِ الاشتراك من إعدادات متجرك قبل نهاية الدورة بـ24 ساعة على الأقل. في الآيفون: الإعدادات ← اسمك ← الاشتراكات. في أندرويد: Google Play ← الدفعات والاشتراكات ← الاشتراكات.",
-        "يبقى الاشتراك فعالًا حتى نهاية الدورة المدفوعة، ولا يُخصم بعدها شيء.",
+        "إن أردت فقط إيقاف التجديد، ألغِ الاشتراك من رابط إدارة الاشتراك في رسالة Paddle. يبقى الاشتراك فعالًا حتى نهاية الدورة المدفوعة، ولا يُخصم بعدها شيء.",
       ]],
     ],
   },
   en: {
     title: "Refund Policy — Mawja",
-    description: "Refund policy for the Mawja Plus subscription through the App Store and Google Play.",
+    description: "Refund policy for the Mawja Plus subscription: 7 days, through Paddle.",
     heading: "Refund Policy",
-    intro: "Mawja Plus is bought through the App Store or Google Play, so refunds go through the store where you paid. Mawja is free right now, so there is nothing to refund until Mawja Plus launches.",
+    intro: "Mawja Plus is paid through Paddle, the Merchant of Record for all our orders, and Paddle processes refunds.",
     sections: [
-      ["App Store (iPhone)", [
-        "Apple handles and decides refund requests, and we cannot refund App Store purchases directly.",
-        "Request one at <a href=\"https://reportaproblem.apple.com\">reportaproblem.apple.com</a>: sign in with your Apple Account, choose “Request a refund”, then select the subscription.",
-        "We recommend requesting within 7 days of payment. If you have trouble with the request, contact us and we will help.",
-      ]],
-      ["Google Play (Android)", [
-        "Within 48 hours of payment, you can request a refund yourself from the order page in Google Play, or from your order history in your Google Play account.",
-        "After that, up to 7 days from the payment date, contact us and we will issue a full refund through Google Play. Include the order number (starting with GPA.) from your receipt email.",
+      ["Time limit", [
+        "You can request a full refund within 7 days of any payment, whether it is the first subscription payment or a monthly or yearly renewal.",
         "After 7 days, that payment is not refunded, unless the consumer protection laws of your country require it.",
+        "Both plans are currently priced at zero, so there is nothing to refund until the price changes.",
+      ]],
+      ["How to request a refund", [
+        "Use the receipt email Paddle sent you when you paid, or Paddle's buyer support site, <a href=\"https://paddle.net\">paddle.net</a>, where you can look up your order with your email.",
+        "Or contact us, and we will pass your request to Paddle.",
+        "Include the email you used to pay and the order number if you have it.",
       ]],
       ["Once approved", [
-        "The money is returned to the payment method on your store account. How long it takes depends on the store and your bank.",
-        "A refund ends the subscription for that payment.",
+        "The money is returned to the same payment method. How long it takes to appear depends on your bank or payment provider.",
+        "A refund cancels the subscription for that payment.",
       ]],
       ["Cancelling without a refund", [
-        "To stop renewal only, cancel in your store settings at least 24 hours before the period ends. On iPhone: Settings > your name > Subscriptions. On Android: Google Play > Payments & subscriptions > Subscriptions.",
-        "The subscription stays active until the end of the paid period, and nothing further is charged.",
+        "If you only want to stop renewal, cancel from the subscription management link in Paddle's email. The subscription stays active until the end of the paid period, and nothing further is charged.",
       ]],
     ],
   },
@@ -580,7 +580,7 @@ function pricingPage(lang) {
   const d = pricing[lang], c = common[lang], p = paths[lang];
   const plan = ([name, price, period, renew]) => `<article class="plan">
       <h2>${name}</h2>
-      <p class="price"><b>${price}</b> <span>${period}</span></p>
+      <p class="price"><b>${price}</b> <span>${lang === "ar" ? "دولار" : "USD"} ${period}</span></p>
       <p class="free">${d.freeNow}</p>
       <p>${renew}</p>
     </article>`;
