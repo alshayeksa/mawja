@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: xcode-27 # Xcode 27 و iOS 27 SDK، مطلوب للرفع من أبريل 2027 (ITMS-90725). الصورة ما زالت تجريبية عند GitHub
     timeout-minutes: 30
     defaults:
       run:
@@ -71,7 +71,7 @@ jobs:
   testflight:
     needs: build
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/next'
-    runs-on: macos-26
+    runs-on: xcode-27 # Xcode 27 و iOS 27 SDK، مطلوب للرفع من أبريل 2027 (ITMS-90725). الصورة ما زالت تجريبية عند GitHub
     timeout-minutes: 30
     defaults:
       run:
