@@ -53,18 +53,30 @@ function slide(lang, [name, title, sub]) {
   return `<div id="slide" dir="${dir}" style="width:${W}px;height:${H}px;position:relative;overflow:hidden;color:#fff;background:radial-gradient(130% 55% at 50% 0%,#0B2A20 0%,#04100C 55%,#020504 100%)">${heading}${body}</div>`;
 }
 
+// مقاسان تطلبهما Apple: 6.9 بوصة (1290×2796) و 6.1/6.3 بوصة (1179×2556). الشريحة نفسها تُصغَّر للمقاس الثاني.
+const SIZES = [
+  { dir: "", w: W, h: H },
+  { dir: "iphone-6.1-6.3", w: 393, h: 852 },
+];
+
 const exe = process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe";
 const browser = await chromium.launch({ executablePath: exe, headless: true });
-const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: SCALE });
-for (const lang of ["ar", "en"]) {
-  mkdirSync(join(out, lang), { recursive: true });
-  let index = 1;
-  for (const item of slides[lang]) {
-    await page.setContent(`<style>${fonts}body{margin:0;background:#020504;font-family:Tajawal,sans-serif}</style>${slide(lang, item)}`);
-    await page.evaluate(() => document.fonts.ready);
-    await page.locator("#slide").screenshot({ path: join(out, lang, `${index}-${item[0]}.png`) });
-    index++;
+for (const size of SIZES) {
+  const page = await browser.newPage({ viewport: { width: size.w, height: size.h }, deviceScaleFactor: SCALE });
+  const zoom = size.w / W;
+  for (const lang of ["ar", "en"]) {
+    const folder = join(out, size.dir, lang);
+    mkdirSync(folder, { recursive: true });
+    let index = 1;
+    for (const item of slides[lang]) {
+      await page.setContent(`<style>${fonts}body{margin:0;background:#020504;font-family:Tajawal,sans-serif}</style>
+        <div id="frame" style="width:${size.w}px;height:${size.h}px;overflow:hidden;background:#020504"><div style="zoom:${zoom}">${slide(lang, item)}</div></div>`);
+      await page.evaluate(() => document.fonts.ready);
+      await page.locator("#frame").screenshot({ path: join(folder, `${index}-${item[0]}.png`) });
+      index++;
+    }
   }
+  await page.close();
 }
 await browser.close();
 console.log("store screenshots rendered to", out);

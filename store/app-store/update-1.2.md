@@ -209,6 +209,13 @@ Name، Subtitle، Category، Support URL، Marketing URL، Privacy Policy URL، 
 
 للغة الإنجليزية، من المجلد `d:\projects\mawja\store\app-store\screenshots\en\`، بالأسماء نفسها والترتيب نفسه.
 
+### خانة iPhone 6.1" أو 6.3" Display
+
+احذف الصور القديمة في هذه الخانة لكل لغة، وارفع السبع نفسها بمقاس `1179 × 2556`، بالأسماء والترتيب نفسيهما:
+
+- العربية: `d:\projects\mawja\store\app-store\screenshots\iphone-6.1-6.3\ar\`
+- الإنجليزية: `d:\projects\mawja\store\app-store\screenshots\iphone-6.1-6.3\en\`
+
 **تنبيه لصاحب التطبيق:** الصور مرسومة مطابقة لتصميم التطبيق، وليست لقطات من جهاز حقيقي، والأسماء فيها وهمية.
 
 ## 4. App Review Information
