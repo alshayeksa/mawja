@@ -19,6 +19,7 @@ struct ChatView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     @State private var replyingTo: ChatMessage?
+    @State private var reactingTo: ChatMessage?
     @State private var reporting = false
     @State private var reported = false
     @State private var reportFailed = false
@@ -66,6 +67,12 @@ struct ChatView: View {
             if chat.openPeer == peer.id { chat.openPeer = nil }
         }
         // الإبلاغ: السبب، ثم يُرسل البلاغ ومعه آخر ثلاث رسائل وصلت من هذا الشخص
+        .sheet(item: $reactingTo) { message in
+            EmojiPickerView(selected: message.reactionMine) { emoji in
+                reactingTo = nil
+                chat.react(emoji, to: message.id, with: peer.id)
+            }
+        }
         .confirmationDialog(tr("الإبلاغ عن \(peer.name)", "Report \(peer.name)"), isPresented: $reporting, titleVisibility: .visible) {
             Button(tr("إزعاج", "Spam")) { sendReport("spam") }
             Button(tr("محتوى مسيء", "Abusive content")) { sendReport("abuse") }
@@ -272,6 +279,7 @@ struct ChatView: View {
                         ForEach(ChatCenter.reactions, id: \.self) { emoji in
                             Button(emoji) { chat.react(emoji, to: message.id, with: peer.id) }
                         }
+                        Button { reactingTo = message } label: { Label(tr("المزيد", "More"), systemImage: "plus.circle") }
                         if message.reactionMine != nil {
                             Button(role: .destructive) { chat.react(nil, to: message.id, with: peer.id) } label: {
                                 Label(tr("إزالة تفاعلي", "Remove my reaction"), systemImage: "xmark")
@@ -475,5 +483,57 @@ struct ChatRow: View {
             formatter.dateStyle = .short
         }
         return formatter.string(from: date)
+    }
+}
+
+/// كل رموز التفاعل: الأخيرة ثم الأقسام. الرمز المختار حاليًا عليه حلقة، والضغط عليه يزيله.
+struct EmojiPickerView: View {
+    let selected: String?
+    let onPick: (String) -> Void
+
+    static let sections: [(String, String, [String])] = [
+        ("الوجوه", "Faces", ["😀", "😃", "😄", "😁", "😆", "🥹", "😅", "🤣", "😂", "🙂", "😉", "😊", "😇", "🥰", "😍", "🤩", "😘", "😋", "😛", "😜", "🤪", "😎", "🥳", "🤗",
+                            "🤭", "🫢", "🤫", "🤔", "🫡", "🤨", "😐", "😑", "😶", "🙄", "😏", "😬", "😮‍💨", "😌", "😔", "😪", "😴", "🤤", "😷", "🤒", "🥴", "😵‍💫", "🤯", "🥱",
+                            "😕", "🫤", "😟", "🙁", "😮", "😯", "😲", "😳", "🥺", "😦", "😧", "😨", "😰", "😥", "😢", "😭", "😱", "😖", "😣", "😞", "😓", "😩", "😫", "😤",
+                            "😡", "😠", "🤬", "😈", "💀", "🤡", "👻", "👽", "🤖", "💩", "🙈", "🙉", "🙊"]),
+        ("القلوب", "Hearts", ["❤️", "🧡", "💛", "💚", "🩵", "💙", "💜", "🤎", "🖤", "🩶", "🤍", "🩷", "💔", "❤️‍🔥", "❤️‍🩹", "💕", "💞", "💓", "💗", "💖", "💘", "💝", "💯", "💢"]),
+        ("الأيدي", "Hands", ["👍", "👎", "👏", "🙌", "🫶", "🙏", "🤝", "👌", "🤌", "🤏", "✌️", "🤞", "🫰", "🤟", "🤘", "🤙", "👋", "✋", "🖐️", "👊", "✊", "💪", "👆", "☝️",
+                            "👇", "👈", "👉", "🫵", "✍️", "🫂"]),
+        ("المناسبات", "Celebrate", ["🎉", "🎊", "🥳", "🎂", "🎁", "🎈", "✨", "🌟", "⭐", "🔥", "⚡", "🏆", "🥇", "🎯", "👑", "💐", "🌹", "🌸", "🌙", "☀️", "🌈", "🕌", "🤲", "📿"]),
+        ("أشياء", "Things", ["☕", "🍵", "🫖", "🍽️", "🍰", "🍫", "🍉", "🌴", "🐪", "🏜️", "🚗", "✈️", "⚽", "🎮", "🎵", "📞", "📱", "💡", "📌", "✅", "❌", "❓", "❗", "👀",
+                            "💤", "💬", "🇸🇦"]),
+    ]
+
+    var body: some View {
+        SheetScaffold(title: tr("اختر تفاعلًا", "Choose a reaction"), closeTitle: tr("إلغاء", "Cancel")) {
+            VStack(alignment: .leading, spacing: 8) {
+                let recent = ChatCenter.recentReactions
+                if !recent.isEmpty { section(tr("الأخيرة", "Recent"), recent) }
+                ForEach(Self.sections, id: \.0) { item in
+                    section(tr(item.0, item.1), item.2)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func section(_ title: String, _ emojis: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.tajawal(.footnote)).foregroundStyle(Brand.secondaryText).padding(.horizontal, 4).padding(.top, 8)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 8), spacing: 2) {
+                ForEach(emojis, id: \.self) { emoji in
+                    Button { onPick(emoji) } label: {
+                        Text(emoji)
+                            .font(.system(size: 30))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background {
+                                if emoji == selected { Circle().fill(Brand.glow.opacity(0.22)) }
+                            }
+                    }
+                    .accessibilityLabel(emoji)
+                }
+            }
+        }
     }
 }

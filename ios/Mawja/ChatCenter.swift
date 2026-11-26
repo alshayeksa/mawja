@@ -215,12 +215,28 @@ final class ChatCenter: ObservableObject {
 
     // MARK: التفاعل والحذف والإبلاغ
 
-    static let reactions = ["👍", "❤️", "😂", "😮", "😢", "🙏"]
+    static let defaultReactions = ["👍", "❤️", "😂", "😮", "😢", "🙏"]
+    private static let recentKey = "chat.recentReactions"
+
+    /// التفاعلات السريعة في قائمة الضغط المطوّل: آخر ما استعملته أولًا ثم الأساسية، ستة فقط
+    static var reactions: [String] {
+        var seen = Set<String>()
+        return (recentReactions + defaultReactions).filter { seen.insert($0).inserted }.prefix(6).map { $0 }
+    }
+
+    /// آخر الرموز المستعملة، الأحدث أولًا
+    static var recentReactions: [String] { UserDefaults.standard.stringArray(forKey: recentKey) ?? [] }
+
+    private static func noteRecent(_ emoji: String) {
+        let list = [emoji] + recentReactions.filter { $0 != emoji }
+        UserDefaults.standard.set(Array(list.prefix(24)), forKey: recentKey)
+    }
 
     /// يتفاعل برمز على رسالة. الرمز نفسه مرة ثانية، أو nil، يزيل التفاعل.
     func react(_ emoji: String?, to messageID: String, with peer: String) {
         guard available, let current = messages(with: peer).first(where: { $0.id == messageID }), current.note == nil else { return }
         let next = emoji == current.reactionMine ? nil : emoji
+        if let next { Self.noteRecent(next) }
         update(peer, messageID) { $0.reactionMine = next }
         sendControl(["t": "react", "m": messageID, "e": next ?? ""], to: peer, silent: next == nil) // إزالة التفاعل بلا إشعار
     }
