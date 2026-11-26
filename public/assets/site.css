@@ -19,6 +19,9 @@ main{max-width:68rem;margin:0 auto;padding:0 20px}
 .hero h1{font-size:clamp(3.6rem,11vw,6.2rem);line-height:1.1;margin:0;font-weight:700}
 .tagline{font-size:clamp(1.4rem,4vw,2rem);color:var(--glow);font-weight:500;margin:.2rem 0 .6rem}
 .lead{font-size:1.2rem;color:var(--sub);margin:0 0 1.4rem;max-width:30rem}
+.stores{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0}
+.store{display:inline-block;padding:10px 22px;border-radius:24px;background:var(--glow);color:var(--ink);font-weight:700;text-decoration:none;font-size:1.02rem}
+.store:hover{background:#7ff5c8}
 .soon{display:inline-block;margin:0;padding:9px 18px;border-radius:24px;background:var(--glass);border:1px solid var(--edge);color:#fff;font-size:.98rem}
 .hero-shot{justify-self:center;width:min(100%,300px);filter:drop-shadow(0 0 46px rgba(47,235,160,.22))}
 .wave{display:block;width:100vw;max-width:none;height:150px;margin:8px calc(50% - 50vw)}

@@ -38,10 +38,10 @@ By **Shaye Alshaye** · Developer & AI Expert · [alshaye.ai](https://alshaye.ai
 ```toml
 [vars]
 MIN_BUILD = "0"   # أقل رقم بناء مسموح (رقم النسخة في TestFlight)
-UPDATE_URL = "https://beta.itunes.apple.com/v1/app/6838544206"
+UPDATE_URL = "https://apps.apple.com/app/id6838544206"
 ```
 
-ارفع `MIN_BUILD` ثم `npm run deploy`. كل تطبيق رقم بنائه أقل تظهر له شاشة «يتوفر تحديث ضروري» بزر تحديث فقط. إذا تعذّر وصول التطبيق للخادم لا يُحجب. بعد النشر في App Store غيّر `UPDATE_URL` إلى رابط المتجر.
+ارفع `MIN_BUILD` ثم `npm run deploy`. كل تطبيق رقم بنائه أقل تظهر له شاشة «يتوفر تحديث ضروري» بزر تحديث فقط. إذا تعذّر وصول التطبيق للخادم لا يُحجب. `UPDATE_URL` رابط التطبيق في App Store.
 
 ## التشغيل والنشر
 

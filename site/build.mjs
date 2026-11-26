@@ -12,6 +12,8 @@ const out = join(root, "public");
 // بريد التواصل الذي يظهر في صفحتي الخصوصية والدعم. اتركه فارغًا لعرض رابط الموقع فقط.
 const CONTACT_EMAIL = "support@alshaye.ai";
 const DEV_SITE = "https://alshaye.ai";
+// رابط التطبيق في App Store (يحوّل الزائر إلى متجر بلده)
+const APP_STORE_URL = "https://apps.apple.com/app/id6838544206";
 const UPDATED = { ar: "25 نوفمبر 2026", en: "November 25, 2026" };
 
 const paths = {
@@ -49,7 +51,8 @@ const home = {
     description: "موجة: مكالمات صوتية مباشرة بين جوالك وجوال من تحب، بلا وسيط وبلا تسجيل.",
     tagline: "صوتك يصل مباشرة",
     lead: "مكالمات صوتية بين جوالك وجوال من تحب، بلا وسيط وبلا تسجيل.",
-    soon: "قريبًا على App Store و Google Play",
+    appStore: "حمّل من App Store",
+    playSoon: "قريبًا على Google Play",
     features: [
       ["مباشر", "صوتك يذهب من جوالك إلى جوال الطرف الآخر مباشرة، مشفّرًا بين الجهازين، ولا يمر بخوادمنا."],
       ["بلا تسجيل", "لا رقم جوال، ولا بريد، ولا كلمة سر. تفتح التطبيق وتبدأ."],
@@ -71,7 +74,8 @@ const home = {
     description: "Mawja: direct voice calls between your phone and theirs, with no middleman and no sign-up.",
     tagline: "Your voice, delivered directly",
     lead: "Voice calls between your phone and theirs, with no middleman and no sign-up.",
-    soon: "Coming soon to the App Store and Google Play",
+    appStore: "Download on the App Store",
+    playSoon: "Coming soon to Google Play",
     features: [
       ["Direct", "Your voice travels straight from your phone to theirs, encrypted between the two devices. It never passes through our servers."],
       ["No sign-up", "No phone number, no email, no password. Open the app and start."],
@@ -307,7 +311,7 @@ function homePage(lang) {
       <h1>${c.name}</h1>
       <p class="tagline">${h.tagline}</p>
       <p class="lead">${h.lead}</p>
-      <p class="soon">${h.soon}</p>
+      <p class="stores"><a class="store" href="${APP_STORE_URL}">${h.appStore}</a><span class="soon">${h.playSoon}</span></p>
     </div>
     <img class="hero-shot" src="/assets/shots/home-${lang}.png" alt="${h.shots[0]}" width="338" height="698">
   </section>
@@ -376,6 +380,9 @@ main{max-width:68rem;margin:0 auto;padding:0 20px}
 .hero h1{font-size:clamp(3.6rem,11vw,6.2rem);line-height:1.1;margin:0;font-weight:700}
 .tagline{font-size:clamp(1.4rem,4vw,2rem);color:var(--glow);font-weight:500;margin:.2rem 0 .6rem}
 .lead{font-size:1.2rem;color:var(--sub);margin:0 0 1.4rem;max-width:30rem}
+.stores{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0}
+.store{display:inline-block;padding:10px 22px;border-radius:24px;background:var(--glow);color:var(--ink);font-weight:700;text-decoration:none;font-size:1.02rem}
+.store:hover{background:#7ff5c8}
 .soon{display:inline-block;margin:0;padding:9px 18px;border-radius:24px;background:var(--glass);border:1px solid var(--edge);color:#fff;font-size:.98rem}
 .hero-shot{justify-self:center;width:min(100%,300px);filter:drop-shadow(0 0 46px rgba(47,235,160,.22))}
 .wave{display:block;width:100vw;max-width:none;height:150px;margin:8px calc(50% - 50vw)}

@@ -14,8 +14,8 @@ routes = [{ pattern = "mawja.alshaye.ai", custom_domain = true }]
 directory = "./public"
 
 [vars]
-# رابط زر «تحديث». التفعيل ورقم الإصدار من صفحة /forceupdate
-UPDATE_URL = "https://beta.itunes.apple.com/v1/app/6838544206"
+# رابط زر «تحديث» في الآيفون (صفحة التطبيق في App Store)، وزر التحميل في صفحة رابط الدعوة. التفعيل ورقم الإصدار من صفحة /forceupdate
+UPDATE_URL = "https://apps.apple.com/app/id6838544206"
 # رابط زر «تحديث» في أندرويد (صفحة التطبيق في Google Play)
 UPDATE_URL_ANDROID = "https://play.google.com/store/apps/details?id=ai.alshaye.mawja"
 # إشعارات VoIP عبر Apple. المفتاح نفسه سرّ: npx wrangler secret put APNS_KEY

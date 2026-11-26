@@ -85,13 +85,18 @@ ${extraHead}<style>
 const homePage = () => page(`<div class="tagline">صوتك يصل مباشرة</div>
   <p>مكالمات صوتية بين جوالك وجوال من تحب، بلا وسيط وبلا تسجيل.</p>`);
 
-// الرابط الشخصي: يحاول فتح التطبيق تلقائيًا، وإن لم يُفتح يبقى الزر
-function landingPage(id, name) {
+// الرابط الشخصي: يحاول فتح التطبيق تلقائيًا، وإن لم يُفتح يبقى الزر.
+// storeUrl رابط تحميل التطبيق لنظام الزائر، وفارغ إن لم يُنشر عليه بعد (أندرويد حتى النشر في Google Play).
+function landingPage(id, name, storeUrl) {
   const target = `mawja://u/${id}${name ? "?n=" + encodeURIComponent(name) : ""}`;
   const who = name ? `<b>${escapeHtml(name)}</b> يدعوك للتواصل عبر موجة.` : "دعوة للتواصل عبر موجة.";
+  const install = storeUrl
+    ? `<p>إذا لم يُفتح التطبيق، فهو غير مثبّت على هذا الجهاز. حمّله ثم ارجع إلى هذا الرابط واضغطه مرة أخرى.</p>
+  <a class="btn" href="${escapeHtml(storeUrl)}">تحميل موجة</a>`
+    : `<p>إذا لم يُفتح التطبيق، فهو غير مثبّت على هذا الجهاز.</p>`;
   return page(`<p style="margin-top:1.2rem">${who}</p>
   <a class="btn" href="${escapeHtml(target)}">فتح في التطبيق</a>
-  <p>إذا لم يُفتح التطبيق، فهو غير مثبّت على هذا الجهاز.</p>`,
+  ${install}`,
   `<meta http-equiv="refresh" content="0;url=${escapeHtml(target)}">\n`);
 }
 
@@ -578,7 +583,9 @@ export default {
     const link = LINK_PATH.exec(url.pathname);
     if (link && request.method === "GET") {
       const name = (url.searchParams.get("n") || "").trim().slice(0, MAX_NAME);
-      return html(landingPage(link[1], name));
+      // أندرويد بلا زر تحميل حتى يُنشر في Google Play؛ غيره يُعرض له رابط App Store
+      const android = /Android/i.test(request.headers.get("User-Agent") || "");
+      return html(landingPage(link[1], name, android ? "" : env.UPDATE_URL || ""));
     }
     // قناة المستخدم: يبقيها التطبيق مفتوحة ليستقبل الدعوات
     const user = USER_PATH.exec(url.pathname);
