@@ -15,6 +15,7 @@ enum Config {
     static var updateURL: URL { URL(string: "https://\(host)/update")! }
     /// صفحتا الخصوصية والدعم على الموقع بلغة الواجهة
     static var privacyURL: URL { URL(string: "https://\(host)/\(Lang.current == .ar ? "" : "en/")privacy/")! }
+    static var termsURL: URL { URL(string: "https://\(host)/\(Lang.current == .ar ? "" : "en/")terms/")! }
     static var supportURL: URL { URL(string: "https://\(host)/\(Lang.current == .ar ? "" : "en/")support/")! }
 
     /// الرابط الشخصي، ومعه اسم العرض حتى لا يكتب الطرف الآخر شيئًا

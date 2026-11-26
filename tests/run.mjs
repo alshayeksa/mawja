@@ -87,7 +87,8 @@ async function signalingTests() {
   await test("الموقع: الرئيسية والخصوصية والدعم بالعربية والإنجليزية", async () => {
     const pages = { "/": ['dir="rtl"', "صوتك يصل مباشرة"], "/en/": ['dir="ltr"', "Your voice, delivered directly"],
       "/privacy/": ["سياسة الخصوصية", "ما لا نجمعه"], "/en/privacy/": ["Privacy Policy", "What we do not collect"],
-      "/support/": ["الدعم", "كيف أضيف صديقًا"], "/en/support/": ["Support", "How do I add a friend"] };
+      "/support/": ["الدعم", "كيف أضيف صديقًا"], "/en/support/": ["Support", "How do I add a friend"],
+      "/terms/": ["شروط الاستخدام", "لا تسامح مع المحتوى المسيء"], "/en/terms/": ["Terms of Use", "Zero tolerance for objectionable content"] };
     for (const [path, expected] of Object.entries(pages)) {
       const r = await fetch(BASE + path);
       const html = await r.text();

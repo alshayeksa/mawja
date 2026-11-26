@@ -17,14 +17,14 @@ const APP_STORE_URL = "https://apps.apple.com/app/id6838544206";
 const UPDATED = { ar: "26 نوفمبر 2026", en: "November 26, 2026" };
 
 const paths = {
-  ar: { home: "/", privacy: "/privacy/", support: "/support/" },
-  en: { home: "/en/", privacy: "/en/privacy/", support: "/en/support/" },
+  ar: { home: "/", privacy: "/privacy/", support: "/support/", terms: "/terms/" },
+  en: { home: "/en/", privacy: "/en/privacy/", support: "/en/support/", terms: "/en/terms/" },
 };
 
 const common = {
   ar: {
     dir: "rtl", name: "موجة", latin: "MAWJA", other: "English", otherLang: "en",
-    nav: { privacy: "الخصوصية", support: "الدعم" },
+    nav: { privacy: "الخصوصية", support: "الدعم", terms: "شروط الاستخدام" },
     by: "تطوير", dev: "شايع الشايع", role: "مطوّر وخبير ذكاء اصطناعي",
     rights: "جميع الحقوق محفوظة.", updated: "آخر تحديث",
     contactTitle: "التواصل",
@@ -34,7 +34,7 @@ const common = {
   },
   en: {
     dir: "ltr", name: "Mawja", latin: "موجة", other: "العربية", otherLang: "ar",
-    nav: { privacy: "Privacy", support: "Support" },
+    nav: { privacy: "Privacy", support: "Support", terms: "Terms of Use" },
     by: "By", dev: "Shaye Alshaye", role: "Developer & AI Expert",
     rights: "All rights reserved.", updated: "Last updated",
     contactTitle: "Contact",
@@ -240,6 +240,95 @@ const privacy = {
   },
 };
 
+
+// ---------- شروط الاستخدام ----------
+const terms = {
+  ar: {
+    title: "شروط الاستخدام — موجة",
+    description: "شروط استخدام تطبيق موجة للمكالمات الصوتية والمحادثات المباشرة.",
+    heading: "شروط الاستخدام",
+    intro: "باستخدامك تطبيق موجة توافق على هذه الشروط. يطلب التطبيق موافقتك الصريحة عليها قبل أول محادثة نصية. إن لم توافق عليها فلا تستخدم المحادثات.",
+    sections: [
+      ["الخدمة", [
+        "موجة تطبيق مكالمات صوتية ومحادثات نصية مباشرة بين أشخاص أضاف بعضهم بعضًا برابط دعوة.",
+        "المكالمات تنتقل مباشرة بين الجهازين، والرسائل مشفّرة بين الجوالين. لا نستطيع الاستماع إلى مكالماتك ولا قراءة رسائلك. التفاصيل في سياسة الخصوصية.",
+        "موجة ليس بديلًا عن الاتصال بخدمات الطوارئ، ولا يتصل بأرقام الهاتف.",
+      ]],
+      ["العمر", [
+        "يجب أن يكون عمرك 13 عامًا على الأقل لاستخدام التطبيق، أو السن الأدنى المطلوب في بلدك إن كان أعلى.",
+      ]],
+      ["لا تسامح مع المحتوى المسيء", [
+        "يُمنع منعًا باتًا إرسال أي محتوى مسيء أو مرفوض عبر المكالمات أو الرسائل أو الاسم الظاهر، ومن ذلك:",
+        "الإساءة والتحرش والتهديد والتنمر، أو إهانة أي شخص بسبب دينه أو أصله أو جنسه أو غير ذلك.",
+        "المحتوى الإباحي أو الجنسي، وأي محتوى يستغل الأطفال أو يعرّضهم للخطر.",
+        "الدعوة إلى العنف أو الإرهاب أو إيذاء النفس، أو الترويج للمخدرات أو الأسلحة أو أي نشاط مخالف للأنظمة.",
+        "الاحتيال والتصيّد وانتحال شخصية غيرك، والرسائل المزعجة والإعلانات غير المرغوبة.",
+        "نشر بيانات شخص آخر الخاصة دون إذنه.",
+      ]],
+      ["البلاغ والحظر والإيقاف", [
+        "تستطيع حظر أي شخص من داخل المحادثة أو من جهات الاتصال، فلا تصلك مكالماته ولا رسائله.",
+        "تستطيع الإبلاغ عن أي شخص من قائمة المحادثة. يصلنا البلاغ مع آخر ثلاث رسائل وصلتك منه، لأننا لا نستطيع قراءة الرسائل بغير ذلك.",
+        "نراجع البلاغات خلال 24 ساعة. ومن يخالف هذه الشروط نوقف حسابه فورًا ودون إنذار، فلا يستطيع الاتصال ولا المراسلة.",
+      ]],
+      ["مسؤوليتك", [
+        "أنت مسؤول عن كل ما ترسله وعن الأشخاص الذين تشارك معهم رابط دعوتك. من يحصل على رابطك يستطيع إضافتك.",
+        "لا تحاول تعطيل الخدمة أو اختراقها أو استخدامها بطريقة آلية.",
+      ]],
+      ["إخلاء المسؤولية", [
+        "نقدّم الخدمة كما هي، ونعمل على استمرارها وجودتها، لكننا لا نضمن أن تعمل دائمًا دون انقطاع، لأن المكالمات المباشرة تعتمد على الشبكات بين الجهازين.",
+        "لسنا مسؤولين عن محتوى يرسله المستخدمون بعضهم لبعض، لكننا نتخذ الإجراء المناسب عند البلاغ.",
+      ]],
+      ["التغييرات والإنهاء", [
+        "قد نحدّث هذه الشروط، وننشر النسخة الجديدة في هذه الصفحة مع تاريخ التحديث. استمرارك في الاستخدام بعد التحديث موافقة عليها.",
+        "تستطيع التوقف عن استخدام موجة متى شئت، وحذف بياناتك من «الإعدادات» ثم «حذف بياناتي».",
+        "تخضع هذه الشروط لأنظمة المملكة العربية السعودية.",
+      ]],
+    ],
+  },
+  en: {
+    title: "Terms of Use — Mawja",
+    description: "Terms of use for Mawja, the direct voice calling and chat app.",
+    heading: "Terms of Use",
+    intro: "By using Mawja you agree to these terms. The app asks for your explicit agreement before your first text chat. If you do not agree, do not use chats.",
+    sections: [
+      ["The service", [
+        "Mawja is an app for direct voice calls and text chats between people who added each other with an invite link.",
+        "Calls travel directly between the two devices, and messages are encrypted between the two phones. We cannot listen to your calls or read your messages. See the privacy policy for details.",
+        "Mawja is not a replacement for calling emergency services, and it does not call phone numbers.",
+      ]],
+      ["Age", [
+        "You must be at least 13 years old to use the app, or the minimum age required in your country if it is higher.",
+      ]],
+      ["Zero tolerance for objectionable content", [
+        "Sending any abusive or objectionable content through calls, messages, or your display name is strictly prohibited, including:",
+        "Abuse, harassment, threats, or bullying, or insulting anyone because of their religion, origin, gender, or anything else.",
+        "Pornographic or sexual content, and any content that exploits or endangers children.",
+        "Promoting violence, terrorism, or self-harm, or promoting drugs, weapons, or any unlawful activity.",
+        "Fraud, phishing, impersonating someone else, spam, and unwanted advertising.",
+        "Sharing someone else's private information without their permission.",
+      ]],
+      ["Reporting, blocking, and suspension", [
+        "You can block anyone from the chat or from your contacts, so their calls and messages no longer reach you.",
+        "You can report anyone from the chat menu. The report reaches us with the last three messages you received from them, because we cannot otherwise read messages.",
+        "We review reports within 24 hours. Anyone who violates these terms has their account suspended immediately and without notice, so they can no longer call or send messages.",
+      ]],
+      ["Your responsibility", [
+        "You are responsible for everything you send and for the people you share your invite link with. Anyone who has your link can add you.",
+        "Do not try to disrupt or break into the service, or use it in an automated way.",
+      ]],
+      ["Disclaimer", [
+        "We provide the service as is. We work to keep it running well, but we cannot guarantee it will always work without interruption, because direct calls depend on the networks between the two devices.",
+        "We are not responsible for content users send to each other, but we take appropriate action when it is reported.",
+      ]],
+      ["Changes and termination", [
+        "We may update these terms and will publish the new version on this page with the update date. Continuing to use the app after an update means you accept it.",
+        "You can stop using Mawja at any time and delete your data from “Settings”, then “Delete my data”.",
+        "These terms are governed by the laws of the Kingdom of Saudi Arabia.",
+      ]],
+    ],
+  },
+};
+
 // ---------- الدعم ----------
 const support = {
   ar: {
@@ -255,6 +344,8 @@ const support = {
       ["لا أسمع الرنين", "في الآيفون تظهر المكالمة الواردة بشاشة مكالمات النظام وترنّ مثل أي مكالمة. في أندرويد تظهر بإشعار مكالمة واردة فيه «قبول» و«رفض»، فتأكد من السماح لموجة بالإشعارات. إذا كان الجوال على الصامت أو في وضع تركيز أو عدم الإزعاج فقد لا تسمع الرنين."],
       ["كيف أغيّر اللغة؟", "من الشاشة الرئيسية اضغط زر 🌐 في الأعلى. يتبدل التطبيق بين العربية والإنجليزية فورًا ويحفظ اختيارك."],
       ["كيف أحذف جهة اتصال أو بياناتي؟", "لحذف جهة اتصال: اضغط عليها مطوّلًا ثم «حذف». لحذف كل بياناتك من الجوال ومن الخادم: اضغط علامة الترس لفتح «الإعدادات»، ثم «حذف بياناتي». في الإصدارات الأقدم تجدها في «عن التطبيق» (i). بعدها يبدأ التطبيق بمعرّف جديد، وروابط دعوتك القديمة تتوقف عن العمل."],
+      ["هل يستطيع أحد قراءة رسائلي؟", "لا. الرسائل مشفّرة بين جوالك وجوال صديقك، ولا نستطيع نحن قراءتها. إذا كان صديقك غير متصل تنتظره الرسالة مشفّرة في الخادم حتى 7 أيام ثم تُحذف."],
+      ["كيف أبلّغ عن شخص أو أحظره؟", "افتح المحادثة معه واضغط (⋯) في الأعلى، ثم «إبلاغ» أو «حظر». نراجع البلاغات خلال 24 ساعة، ونوقف حساب من يخالف شروط الاستخدام."],
       ["ظهرت «الخدمة متوقفة مؤقتًا» أو «يتوفر تحديث ضروري»", "الأولى تعني أننا أوقفنا الخدمة مؤقتًا للصيانة، وسيعود التطبيق تلقائيًا. الثانية تعني أن نسختك قديمة، فاضغط «تحديث»."],
     ],
   },
@@ -271,6 +362,8 @@ const support = {
       ["I can't hear the ringtone", "On iPhone, an incoming call appears on the system call screen and rings like any other call. On Android, it appears as an incoming call notification with Accept and Decline, so make sure Mawja is allowed to show notifications. If the phone is on silent, in a Focus mode, or in Do Not Disturb, you may not hear it ring."],
       ["How do I change the language?", "On the home screen, tap the 🌐 button at the top. The app switches between Arabic and English immediately and remembers your choice."],
       ["How do I delete a contact or my data?", "To delete a contact, touch and hold it, then choose “Delete”. To delete all your data from the phone and the server, tap the gear to open “Settings”, then “Delete my data”. In older versions it is under “About” (i). The app then starts with a new identifier, and your old invite links stop working."],
+      ["Can anyone read my messages?", "No. Messages are encrypted between your phone and your friend's, and we cannot read them. If your friend is offline, the message waits encrypted on the server for up to 7 days and is then deleted."],
+      ["How do I report or block someone?", "Open your chat with them, tap (⋯) at the top, then “Report” or “Block”. We review reports within 24 hours and suspend accounts that violate the Terms of Use."],
       ["I see “Service is temporarily paused” or “An update is required”", "The first means we have paused the service for maintenance, and the app will resume automatically. The second means your version is out of date, so tap “Update”."],
     ],
   },
@@ -308,7 +401,7 @@ ${body}
 <footer>
   <img class="wave" src="/assets/wave.svg" alt="">
   <p class="by">${c.by} <a href="${DEV_SITE}"><b>${c.dev}</b></a><span>${c.role}</span></p>
-  <p class="links"><a href="${p.home}">${c.name}</a> · <a href="${p.privacy}">${c.nav.privacy}</a> · <a href="${p.support}">${c.nav.support}</a> · <a href="${DEV_SITE}">alshaye.ai</a></p>
+  <p class="links"><a href="${p.home}">${c.name}</a> · <a href="${p.privacy}">${c.nav.privacy}</a> · <a href="${p.support}">${c.nav.support}</a> · <a href="${p.terms}">${c.nav.terms}</a> · <a href="${DEV_SITE}">alshaye.ai</a></p>
   <p class="copy">© 2026 ${c.dev}. ${c.rights}</p>
 </footer>
 </body>
@@ -355,6 +448,17 @@ function homePage(lang) {
 function privacyPage(lang) {
   const d = privacy[lang], c = common[lang];
   return layout(lang, "privacy", d, `<main class="doc">
+  <h1>${d.heading}</h1>
+  <p class="updated">${c.updated}: ${UPDATED[lang]}</p>
+  <p>${d.intro}</p>
+  ${d.sections.map(([t, items]) => `<section><h2>${t}</h2><ul>${items.map((i) => `<li>${i}</li>`).join("")}</ul></section>`).join("\n  ")}
+  <section><h2>${c.contactTitle}</h2><p>${c.contact}</p></section>
+</main>`);
+}
+
+function termsPage(lang) {
+  const d = terms[lang], c = common[lang];
+  return layout(lang, "terms", d, `<main class="doc">
   <h1>${d.heading}</h1>
   <p class="updated">${c.updated}: ${UPDATED[lang]}</p>
   <p>${d.intro}</p>
@@ -464,6 +568,7 @@ for (const lang of ["ar", "en"]) {
   write(`${prefix}index.html`, homePage(lang));
   write(`${prefix}privacy/index.html`, privacyPage(lang));
   write(`${prefix}support/index.html`, supportPage(lang));
+  write(`${prefix}terms/index.html`, termsPage(lang));
 }
 write("assets/site.css", css);
 write("assets/wave.svg", ribbon(1200, 150, false, "w"));

@@ -24,6 +24,7 @@ struct ChatView: View {
     @State private var reported = false
     @State private var reportFailed = false
     @State private var blocking = false
+    @State private var showTerms = !ChatTerms.accepted
     @FocusState private var focused: Bool
 
     private var messages: [ChatMessage] { chat.messages(with: peer.id) }
@@ -60,19 +61,23 @@ struct ChatView: View {
         .environment(\.layoutDirection, Lang.current.direction)
         .onAppear {
             chat.openPeer = peer.id
-            model.prepareNotifications(prompt: true) // يسأل النظام مرة واحدة، عند أول محادثة
+            if ChatTerms.accepted { model.prepareNotifications(prompt: true) } // يسأل النظام مرة واحدة، عند أول محادثة
         }
         .onDisappear {
             chat.typingChanged("", to: peer.id)
             if chat.openPeer == peer.id { chat.openPeer = nil }
         }
-        // الإبلاغ: السبب، ثم يُرسل البلاغ ومعه آخر ثلاث رسائل وصلت من هذا الشخص
+        // الموافقة على الشروط قبل أول محادثة. بلا موافقة تُغلق المحادثة.
+        .sheet(isPresented: $showTerms, onDismiss: {
+            if ChatTerms.accepted { model.prepareNotifications(prompt: true) } else { dismiss() }
+        }) { ChatTermsView() }
         .sheet(item: $reactingTo) { message in
             EmojiPickerView(selected: message.reactionMine) { emoji in
                 reactingTo = nil
                 chat.react(emoji, to: message.id, with: peer.id)
             }
         }
+        // الإبلاغ: السبب، ثم يُرسل البلاغ ومعه آخر ثلاث رسائل وصلت من هذا الشخص
         .confirmationDialog(tr("الإبلاغ عن \(peer.name)", "Report \(peer.name)"), isPresented: $reporting, titleVisibility: .visible) {
             Button(tr("إزعاج", "Spam")) { sendReport("spam") }
             Button(tr("محتوى مسيء", "Abusive content")) { sendReport("abuse") }
@@ -396,6 +401,7 @@ struct ChatView: View {
                 .glass(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .onChange(of: draft) { value in chat.typingChanged(value, to: peer.id) }
             Button {
+                guard ChatTerms.accepted else { showTerms = true; return }
                 chat.send(draft, to: peer.id, replyTo: replyingTo?.id)
                 draft = ""
                 replyingTo = nil
@@ -535,5 +541,104 @@ struct EmojiPickerView: View {
                 }
             }
         }
+    }
+}
+
+/// موافقة المستخدم على شروط المحادثة، محفوظة في الجوال. رفع الإصدار يطلب الموافقة من جديد.
+enum ChatTerms {
+    private static let key = "chat.termsAccepted"
+    private static let version = 1
+
+    static var accepted: Bool { UserDefaults.standard.integer(forKey: key) >= version }
+    static func accept() { UserDefaults.standard.set(version, forKey: key) }
+}
+
+/// نافذة الموافقة على شروط الاستخدام: تظهر مرة واحدة قبل أول محادثة، كما تطلب Apple للتطبيقات التي فيها محتوى من المستخدمين
+struct ChatTermsView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            AppBackground()
+            ScrollView {
+                VStack(spacing: 0) {
+                    Image(systemName: "bubble.left.and.bubble.right.fill")
+                        .font(.system(size: 24, weight: .medium))
+                        .foregroundStyle(Brand.ink)
+                        .frame(width: 60, height: 60)
+                        .background(LinearGradient(colors: [Brand.glow, Brand.mint], startPoint: .top, endPoint: .bottom), in: Circle())
+                        .shadow(color: Brand.glow.opacity(0.45), radius: 14)
+                        .padding(.top, 28)
+                    Text(tr("قبل أن تبدأ المحادثة", "Before you start chatting"))
+                        .font(.tajawal(.title2, weight: .bold))
+                        .foregroundStyle(Brand.text)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 14)
+                    Text(tr("موجة مكان آمن ومحترم للجميع", "Mawja is a safe, respectful place for everyone"))
+                        .font(.tajawal(.subheadline))
+                        .foregroundStyle(Brand.glow)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 2)
+
+                    VStack(spacing: 8) {
+                        point("lock.fill", tr("رسائلك مشفّرة بين الجوالين", "Your messages are encrypted"),
+                              tr("لا نستطيع نحن ولا غيرنا قراءتها.", "Neither we nor anyone else can read them."))
+                        point("nosign", tr("لا تسامح مع المحتوى المسيء", "Zero tolerance for abuse"),
+                              tr("يُمنع المحتوى المهين أو المسيء أو المخالف للأنظمة.", "Offensive, abusive, or unlawful content is not allowed."))
+                        point("shield.lefthalf.filled", tr("البلاغ والحظر بين يديك", "Report and block anytime"),
+                              tr("بلّغ عن أي شخص أو احظره، وقد نوقف الحساب المسيء.", "Report or block anyone. We may suspend abusive accounts."))
+                    }
+                    .padding(.top, 20)
+
+                    Link(tr("شروط الاستخدام كاملة", "Full Terms of Use"), destination: Config.termsURL)
+                        .font(.tajawal(.subheadline, weight: .medium))
+                        .foregroundStyle(Brand.glow)
+                        .underline()
+                        .padding(.top, 16)
+
+                    Button(tr("أوافق وأبدأ", "I agree, start chatting")) {
+                        ChatTerms.accept()
+                        dismiss()
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .padding(.top, 16)
+
+                    Button(tr("ليس الآن", "Not now")) { dismiss() }
+                        .font(.tajawal(.subheadline))
+                        .foregroundStyle(Brand.secondaryText)
+                        .padding(.top, 12)
+
+                    Text(tr("بالضغط على «أوافق» تقبل شروط الاستخدام وسياسة الخصوصية.",
+                            "By tapping “I agree” you accept the Terms of Use and Privacy Policy."))
+                        .font(.tajawal(.caption2))
+                        .foregroundStyle(Brand.text.opacity(0.4))
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 10)
+                        .padding(.bottom, 20)
+                }
+                .padding(.horizontal, 18)
+            }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .environment(\.layoutDirection, Lang.current.direction)
+    }
+
+    private func point(_ symbol: String, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Brand.glow)
+                .frame(width: 38, height: 38)
+                .background(Brand.glow.opacity(0.12), in: Circle())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.tajawal(.headline, weight: .bold)).foregroundStyle(Brand.text)
+                Text(detail).font(.tajawal(.footnote)).foregroundStyle(Brand.secondaryText).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .glass(RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }

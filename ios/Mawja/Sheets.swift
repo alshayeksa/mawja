@@ -300,6 +300,8 @@ struct AboutView: View {
                     Link(tr("سياسة الخصوصية", "Privacy Policy"), destination: Config.privacyURL)
                     Text("·").foregroundStyle(Brand.secondaryText)
                     Link(tr("الدعم", "Support"), destination: Config.supportURL)
+                    Text("·").foregroundStyle(Brand.secondaryText)
+                    Link(tr("الشروط", "Terms"), destination: Config.termsURL)
                 }
                 .font(.tajawal(.subheadline))
                 .foregroundStyle(Brand.glow)
