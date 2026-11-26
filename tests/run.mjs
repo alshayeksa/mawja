@@ -407,6 +407,39 @@ async function accessTests() {
       const page = await (await fetch(BASE + "/update", { headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 15)" } })).text();
       assert(page.includes("play.google.com"), "android browser should get the Play link");
     });
+    await test("إلزام الخادم برقم النسخة: يرفض الأقدم والتي لا ترسل رقمها عند التفعيل فقط", async () => {
+      const key = () => roomId() + roomId();
+      // يسجّل ويعيد أول رد: registered أو rejected
+      const register = async (extra) => {
+        const c = client(roomId(), null, null);
+        await new Promise((r) => c.ws.addEventListener("open", r));
+        c.send({ type: "register", key: key(), ...extra });
+        const answer = await Promise.race([c.next("registered", 4000).catch(() => null), c.next("rejected", 4000).catch(() => null)]);
+        c.close();
+        return answer ? answer.type + (answer.reason ? ":" + answer.reason : "") : "none";
+      };
+      // الإعدادات تُحفظ في ذاكرة الخادم ثوانيَ، فننتظر حتى يسري التغيير
+      const until = async (extra, expected) => {
+        let got;
+        for (let i = 0; i < 14; i++) { got = await register(extra); if (got === expected) return; await sleep(1000); }
+        throw new Error(`expected ${expected} for ${JSON.stringify(extra)}, got ${got}`);
+      };
+      // الإلزام مفعّل بلا رفض من الخادم: الكل يُقبل كما كان
+      await save(token(), { section: "update", enabled: "1", build: "30" });
+      await until({}, "registered");
+      await until({ build: 5, platform: "ios" }, "registered");
+      // مع الرفض: الأقدم والتي لا ترسل رقمها تُرفضان، والأحدث تُقبل، وأندرويد لا يتأثر برقم الآيفون
+      const on = await save(token(), { section: "update", enabled: "1", build: "30", enforce: "1" });
+      assert(on.ok && (await on.text()).includes("والخادم يرفض اتصاله أيضًا"), "page should show enforcement");
+      await until({ build: 29, platform: "ios" }, "rejected:update-required");
+      await until({}, "rejected:update-required");
+      await until({ build: 30, platform: "ios" }, "registered");
+      await until({ build: 1, platform: "android" }, "registered");
+      // إيقاف الإلزام كله يوقف الرفض
+      await save(token(), { section: "update", build: "30" });
+      await until({ build: 29, platform: "ios" }, "registered");
+      await until({}, "registered");
+    });
     await test("إيقاف الخدمة من صفحة التحكم يرفض الاتصالات، وتشغيلها يعيدها", async () => {
       const info = async () => (await fetch(BASE + "/update", { headers: { Accept: "application/json" } })).json();
       const opens = async (path) => { const c = client(roomId(), path === "user" ? null : "host", null); const e = await Promise.race([c.closed, new Promise((r) => c.ws.addEventListener("open", () => r({ open: true })))]); c.close(); return Boolean(e.open); };

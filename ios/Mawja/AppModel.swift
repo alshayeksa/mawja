@@ -166,7 +166,9 @@ final class AppModel: ObservableObject {
         channel = socket
         socket.onOpen = { [weak self, weak socket] in
             guard let self else { return }
-            socket?.send(["type": "register", "key": self.identity.key])
+            // الخادم قد يرفض النسخ الأقدم من المطلوب، فنعرّفه برقم بنائنا ونظامنا
+            let build = Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0
+            socket?.send(["type": "register", "key": self.identity.key, "build": build, "platform": "ios"])
         }
         socket.onMessage = { [weak self] message in self?.handleChannel(message) }
         socket.onClose = { [weak self, weak socket] in
@@ -218,6 +220,11 @@ final class AppModel: ObservableObject {
             let queued = pendingMessages
             pendingMessages = []
             queued.forEach { channel?.send($0) }
+        case "rejected" where message["reason"] as? String == "update-required":
+            // الخادم رفض هذه النسخة لأنها أقدم من المطلوب: نعرض شاشة التحديث ولا نعيد المحاولة
+            isActive = false
+            if requiredUpdate == nil { requiredUpdate = Config.updateURL }
+            checkStatus() // يجلب رابط المتجر الصحيح
         case "rejected", "replaced":
             // هوية مستخدمة من جهاز آخر: لا نعيد المحاولة تلقائيًا
             isActive = false

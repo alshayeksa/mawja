@@ -101,9 +101,9 @@ function landingPage(id, name, storeUrl) {
 }
 
 // قسم التحديث الإلزامي لنظام واحد. أرقام بناء الآيفون وأندرويد مستقلة، فلكل نظام تفعيله ورقمه.
-function updateSection(title, section, enabled, build, hint) {
+function updateSection(title, section, enabled, build, hint, enforce) {
   const status = enabled
-    ? `<div class="state on">التحديث الإلزامي <b>مفعّل</b>: كل تطبيق رقم بنائه أقل من <b>${build}</b> تظهر له شاشة التحديث.</div>`
+    ? `<div class="state on">التحديث الإلزامي <b>مفعّل</b>: كل تطبيق رقم بنائه أقل من <b>${build}</b> تظهر له شاشة التحديث.${enforce ? " <b>والخادم يرفض اتصاله أيضًا.</b>" : ""}</div>`
     : `<div class="state">التحديث الإلزامي <b>متوقف</b>: لا أحد محجوب.</div>`;
   return `<div class="tagline" style="margin-top:2.2rem">${title}</div>
   ${status}
@@ -112,6 +112,8 @@ function updateSection(title, section, enabled, build, hint) {
     <label class="switch"><input type="checkbox" name="enabled" value="1"${enabled ? " checked" : ""}> تفعيل التحديث الإلزامي</label>
     <label for="build-${section}">${hint}</label>
     <input id="build-${section}" name="build" type="number" inputmode="numeric" min="1" max="100000" value="${build || ""}" required>
+    <label class="switch"><input type="checkbox" name="enforce" value="1"${enforce ? " checked" : ""}> ارفض النسخ القديمة من الخادم أيضًا</label>
+    <p style="margin:.2rem 0 0">مع هذا الخيار لا تتصل النسخة الأقدم بالخدمة إطلاقًا، حتى لو تجاوزت شاشة التحديث. النسخ التي لا ترسل رقمها (1.0 و1.1 في الآيفون) تُعامل كقديمة مهما كان الرقم، فلا تفعّله قبل أن تُنشر نسخة ترسل رقمها ويحدّث إليها الناس.</p>
     <button class="btn" type="submit">حفظ</button>
   </form>`;
 }
@@ -133,8 +135,8 @@ function forceUpdatePage(state, message, ok, accessUser, stats) {
   <div class="tagline" style="margin-top:1.6rem">حالة الخدمة</div>
   ${service}
   ${message ? `<div class="msg ${ok ? "ok" : "err"}">${escapeHtml(message)}</div>` : ""}
-  ${updateSection("التحديث الإلزامي: الآيفون", "update", state.enabled, state.build, "رقم آخر إصدار (رقم البناء بين القوسين في TestFlight، مثل 10)")}
-  ${updateSection("التحديث الإلزامي: أندرويد", "update-android", state.androidEnabled, state.androidBuild, "رقم آخر إصدار (الرقم بين القوسين في «عن التطبيق»، وهو رقم الإصدار في Google Play)")}
+  ${updateSection("التحديث الإلزامي: الآيفون", "update", state.enabled, state.build, "رقم آخر إصدار (رقم البناء بين القوسين في TestFlight، مثل 10)", state.enforce)}
+  ${updateSection("التحديث الإلزامي: أندرويد", "update-android", state.androidEnabled, state.androidBuild, "رقم آخر إصدار (الرقم بين القوسين في «عن التطبيق»، وهو رقم الإصدار في Google Play)", state.androidEnforce)}
   <p>دخلت عبر Cloudflare Access باسم <b dir="ltr">${escapeHtml(accessUser)}</b>.</p>
   <p>فعّله فقط بعد أن يكون هذا الإصدار متاحًا للتحميل، وإلا يُحجب المستخدمون بلا تحديث.</p>`);
 }
@@ -561,7 +563,9 @@ export default {
         return adminHtml(forceUpdatePage(current, "رقم الإصدار غير صالح.", false, accessUser, stats), 400);
       }
       const on = form.get("enabled") === "1";
-      const next = form.get("section") === "update-android" ? { ...current, androidEnabled: on, androidBuild: build } : { ...current, enabled: on, build };
+      const enforce = form.get("enforce") === "1";
+      const next = form.get("section") === "update-android" ? { ...current, androidEnabled: on, androidBuild: build, androidEnforce: enforce }
+        : { ...current, enabled: on, build, enforce };
       await writeSettings(env, next);
       return adminHtml(forceUpdatePage(next, "تم الحفظ، والتغيير يسري الآن.", true, accessUser, stats));
     }
@@ -720,15 +724,29 @@ export class Stats extends DurableObject {
 export class Settings extends DurableObject {
   async fetch(request) {
     if (new URL(request.url).pathname === "/set") {
-      const { enabled, build, androidEnabled, androidBuild, serviceOn } = await request.json();
+      const { enabled, build, androidEnabled, androidBuild, serviceOn, enforce, androidEnforce } = await request.json();
       await this.ctx.storage.put("forceUpdate", { enabled: Boolean(enabled), build: Number(build) || 0,
-        androidEnabled: Boolean(androidEnabled), androidBuild: Number(androidBuild) || 0, serviceOn: serviceOn !== false });
+        androidEnabled: Boolean(androidEnabled), androidBuild: Number(androidBuild) || 0, serviceOn: serviceOn !== false,
+        enforce: Boolean(enforce), androidEnforce: Boolean(androidEnforce) });
       return new Response(null, { status: 204 });
     }
     const saved = (await this.ctx.storage.get("forceUpdate")) || {};
     return Response.json({ enabled: Boolean(saved.enabled), build: Number(saved.build) || 0,
-      androidEnabled: Boolean(saved.androidEnabled), androidBuild: Number(saved.androidBuild) || 0, serviceOn: saved.serviceOn !== false });
+      androidEnabled: Boolean(saved.androidEnabled), androidBuild: Number(saved.androidBuild) || 0, serviceOn: saved.serviceOn !== false,
+      enforce: Boolean(saved.enforce), androidEnforce: Boolean(saved.androidEnforce) });
   }
+}
+
+// إلزام الخادم برقم النسخة: التطبيق يرسل رقم بنائه ونظامه في register، والخادم يرفض الأقدم من المطلوب
+// إذا فعّل صاحب التطبيق «ارفض النسخ القديمة» لذلك النظام. نسخة لا تعرّف بنفسها (قبل 1.2) تُعامل كقديمة
+// متى فُعّل الرفض لأي نظام، لأننا لا نعرف نظامها.
+function buildRejected(settings, msg) {
+  const build = Number.isInteger(msg.build) ? msg.build : 0;
+  const ios = settings.enabled && settings.enforce;
+  const android = settings.androidEnabled && settings.androidEnforce;
+  if (msg.platform === "ios") return ios && build < settings.build;
+  if (msg.platform === "android") return android && build < settings.androidBuild;
+  return ios || android;
 }
 
 // كائن لكل مستخدم: يثبت ملكية المعرّف بمفتاح سري، ويوصل الدعوات لصاحبه ما دام تطبيقه مفتوحًا.
@@ -810,6 +828,10 @@ export class User extends DurableObject {
       // أول رسالة يجب أن تكون register. أول من يسجّل المعرّف يملكه، وبعدها لا يدخل إلا بنفس المفتاح.
       if (msg?.type !== "register" || typeof msg.key !== "string" || msg.key.length < 32 || msg.key.length > 200) {
         return ws.close(1008, "Register first");
+      }
+      if (buildRejected(await readSettings(this.env), msg)) {
+        reply({ type: "rejected", reason: "update-required" });
+        return ws.close(4004, "update-required");
       }
       const hash = await sha256(msg.key);
       const stored = await this.ctx.storage.get("keyHash");
