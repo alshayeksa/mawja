@@ -131,9 +131,22 @@ function forceUpdatePage(state, message, ok, accessUser, stats) {
     <input type="hidden" name="section" value="service"><input type="hidden" name="serviceOn" value="1">
     <button class="btn" type="submit">تشغيل الخدمة</button>
   </form>`;
+  const chat = state.chatStore
+    ? `<div class="state">تخزين الرسائل المنتظرة <b>يعمل</b>: رسالة من تطبيقه مغلق تنتظر مشفّرة في الخادم حتى يتصل، ثم تُحذف.</div>
+  <form method="post" action="/forceupdate">
+    <input type="hidden" name="section" value="chat-store"><input type="hidden" name="chatStore" value="0">
+    <button class="btn danger" type="submit">إيقاف تخزين الرسائل</button>
+  </form>`
+    : `<div class="state on">تخزين الرسائل المنتظرة <b>متوقف</b>: الخادم يمرّر الرسائل للمتصلين فقط، وما عداها ينتظر في جوال المرسل.</div>
+  <form method="post" action="/forceupdate">
+    <input type="hidden" name="section" value="chat-store"><input type="hidden" name="chatStore" value="1">
+    <button class="btn" type="submit">تشغيل تخزين الرسائل</button>
+  </form>`;
   return page(`${stats || ""}
   <div class="tagline" style="margin-top:1.6rem">حالة الخدمة</div>
   ${service}
+  <div class="tagline" style="margin-top:2.2rem">المحادثات النصية</div>
+  ${chat}
   ${message ? `<div class="msg ${ok ? "ok" : "err"}">${escapeHtml(message)}</div>` : ""}
   ${updateSection("التحديث الإلزامي: الآيفون", "update", state.enabled, state.build, "رقم آخر إصدار (رقم البناء بين القوسين في TestFlight، مثل 10)", state.enforce)}
   ${updateSection("التحديث الإلزامي: أندرويد", "update-android", state.androidEnabled, state.androidBuild, "رقم آخر إصدار (الرقم بين القوسين في «عن التطبيق»، وهو رقم الإصدار في Google Play)", state.androidEnforce)}
@@ -553,6 +566,11 @@ export default {
         return adminHtml(forceUpdatePage(current, "رُفض الحفظ: الطلب لم يأتِ من هذه الصفحة. حدّث الصفحة وحاول مرة ثانية.", false, accessUser, stats), 403);
       }
       const form = await request.formData();
+      if (form.get("section") === "chat-store") {
+        const next = { ...current, chatStore: form.get("chatStore") === "1" };
+        await writeSettings(env, next);
+        return adminHtml(forceUpdatePage(next, next.chatStore ? "تخزين الرسائل المنتظرة يعمل الآن." : "أُوقف تخزين الرسائل. تنتظر في جوال المرسل حتى يتصل الطرفان.", true, accessUser, stats));
+      }
       if (form.get("section") === "service") {
         const next = { ...current, serviceOn: form.get("serviceOn") === "1" };
         await writeSettings(env, next);
@@ -724,16 +742,16 @@ export class Stats extends DurableObject {
 export class Settings extends DurableObject {
   async fetch(request) {
     if (new URL(request.url).pathname === "/set") {
-      const { enabled, build, androidEnabled, androidBuild, serviceOn, enforce, androidEnforce } = await request.json();
+      const { enabled, build, androidEnabled, androidBuild, serviceOn, enforce, androidEnforce, chatStore } = await request.json();
       await this.ctx.storage.put("forceUpdate", { enabled: Boolean(enabled), build: Number(build) || 0,
         androidEnabled: Boolean(androidEnabled), androidBuild: Number(androidBuild) || 0, serviceOn: serviceOn !== false,
-        enforce: Boolean(enforce), androidEnforce: Boolean(androidEnforce) });
+        enforce: Boolean(enforce), androidEnforce: Boolean(androidEnforce), chatStore: chatStore !== false });
       return new Response(null, { status: 204 });
     }
     const saved = (await this.ctx.storage.get("forceUpdate")) || {};
     return Response.json({ enabled: Boolean(saved.enabled), build: Number(saved.build) || 0,
       androidEnabled: Boolean(saved.androidEnabled), androidBuild: Number(saved.androidBuild) || 0, serviceOn: saved.serviceOn !== false,
-      enforce: Boolean(saved.enforce), androidEnforce: Boolean(saved.androidEnforce) });
+      enforce: Boolean(saved.enforce), androidEnforce: Boolean(saved.androidEnforce), chatStore: saved.chatStore !== false });
   }
 }
 
@@ -753,6 +771,12 @@ function buildRejected(settings, msg) {
 // لا يمر عبره صوت ولا وصف SDP؛ المكالمة نفسها تتم في غرفة Room ثم مباشرة بين الجهازين.
 const MAX_BLOCKED = 100; // أقصى عدد للمعرّفات المحظورة لكل مستخدم
 const AVAILABLE_MS = 30 * 60000; // «متاح للحديث» يدوم نصف ساعة ثم ينطفئ وحده
+// المحادثات النصية: الخادم يمرّر رسائل مشفّرة بين الجوالين ولا يملك مفاتيحها.
+// المستلم المتصل تصله فورًا بلا تخزين. غير المتصل تنتظره مشفّرة ثم تُحذف عند استلامه.
+const CHAT_KEY_RE = /^[A-Za-z0-9_-]{80,100}$/;   // مفتاح التشفير العام (P-256، 65 بايت base64url)
+const MAX_CHAT_PAYLOAD = 12000;                  // أقصى حجم لرسالة مشفّرة واحدة
+const MAX_QUEUE = 500;                           // أقصى عدد من الرسائل المنتظرة لكل مستخدم
+const QUEUE_TTL_MS = 7 * 86400000;               // الرسالة المنتظرة تُحذف بعد 7 أيام إن لم تُستلم
 const MAX_PRESENCE = 40;         // أقصى عدد معرّفات في سؤال واحد عن المتاحين (أقل من حد الطلبات الفرعية في الخطة المجانية)
 
 export class User extends DurableObject {
@@ -761,6 +785,30 @@ export class User extends DurableObject {
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     this.recentInvites = []; // حد بسيط للإزعاج: 10 دعوات في الدقيقة لكل مستخدم
     this.recentPresence = []; // و30 سؤالًا عن المتاحين في الدقيقة
+    this.recentChat = [];     // و120 رسالة محادثة في الدقيقة
+  }
+
+  // ---- طابور الرسائل المنتظرة (SQLite). الجدول يُنشأ عند أول رسالة فقط، حتى لا تُنشأ قاعدة لمعرّف لا صاحب له ----
+  queueRows(query, ...params) {
+    try { return this.ctx.storage.sql.exec(query, ...params).toArray(); } catch { return []; } // لا جدول بعد
+  }
+
+  queueAdd(sender, id, kind, payload) {
+    const sql = this.ctx.storage.sql;
+    sql.exec("CREATE TABLE IF NOT EXISTS queue (seq INTEGER PRIMARY KEY AUTOINCREMENT, sender TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL, at INTEGER NOT NULL, UNIQUE(sender, id, kind))");
+    sql.exec("DELETE FROM queue WHERE at < ?", Date.now() - QUEUE_TTL_MS);
+    if (sql.exec("SELECT COUNT(*) AS n FROM queue").toArray()[0].n >= MAX_QUEUE) return false;
+    sql.exec("INSERT OR IGNORE INTO queue (sender, id, kind, payload, at) VALUES (?, ?, ?, ?, ?)", sender, id, kind, payload, Date.now());
+    return true;
+  }
+
+  /// ما ينتظر صاحب هذا المعرّف، بالترتيب: رسائل، وإشعارات وصول وقراءة
+  queueFlush(ws) {
+    for (const row of this.queueRows("SELECT sender, id, kind, payload, at FROM queue WHERE at >= ? ORDER BY seq", Date.now() - QUEUE_TTL_MS)) {
+      const message = row.kind === "chat" ? { type: "chat", from: row.sender, id: row.id, payload: row.payload, at: row.at }
+        : { type: "chat-ack", from: row.sender, ids: JSON.parse(row.payload), state: row.kind };
+      try { ws.send(JSON.stringify(message)); } catch {}
+    }
   }
 
   online() {
@@ -777,7 +825,7 @@ export class User extends DurableObject {
       const message = JSON.parse(body);
       // الحظر: دعوة أو إضافة من معرّف محظور لا تُسلَّم ولا يُرسل لها إشعار.
       // الرد مطابق لحالة «غير متصل»، فلا يعرف المرسل أنه محظور.
-      if (message.type === "invite" || message.type === "hello") {
+      if (message.type === "invite" || message.type === "hello" || message.type === "typing") {
         const blocked = (await this.ctx.storage.get("blocked")) || [];
         if (blocked.includes(message.from)) return Response.json({ claimed, delivered: false });
       }
@@ -804,6 +852,39 @@ export class User extends DurableObject {
       const blocked = (await this.ctx.storage.get("blocked")) || [];
       return Response.json({ until: blocked.includes(url.searchParams.get("from")) ? 0 : until });
     }
+    // مفتاح التشفير العام لصاحب هذا المعرّف. من حظره صاحب المعرّف لا يأخذه.
+    if (url.pathname === "/chat-key") {
+      const blocked = (await this.ctx.storage.get("blocked")) || [];
+      if (blocked.includes(url.searchParams.get("from"))) return Response.json({ key: null });
+      return Response.json({ key: (await this.ctx.storage.get("chatKey")) || null });
+    }
+    // رسالة محادثة مشفّرة، أو إشعار وصول/قراءة، من كائن مستخدم آخر
+    if (url.pathname === "/chat") {
+      const message = await request.json();
+      const blocked = (await this.ctx.storage.get("blocked")) || [];
+      // المحظور لا يعرف أنه محظور: يرى الرسالة «أُرسلت» ولا تصل
+      if (blocked.includes(message.from)) return Response.json({ status: "stored" });
+      if ((await this.ctx.storage.get("keyHash")) === undefined) return Response.json({ status: "not-found" });
+      const sockets = this.online();
+      const isAck = message.type === "chat-ack";
+      const wire = isAck ? { type: "chat-ack", from: message.from, ids: message.ids, state: message.state }
+        : { type: "chat", from: message.from, id: message.id, payload: message.payload, at: Date.now() };
+      // المتصل تصله فورًا بلا تخزين. المرسل يعيد الإرسال مع store إن لم يصله تأكيد الاستلام (اتصال معلّق في تطبيق نائم).
+      if (sockets.length && !message.store) {
+        for (const ws of sockets) { try { ws.send(JSON.stringify(wire)); } catch {} }
+        return Response.json({ status: "relayed" });
+      }
+      // غير متصل: تنتظر مشفّرة، إن لم يوقف صاحب التطبيق التخزين ولم يمتلئ الطابور. أي خطأ في التخزين لا يُفشل الطلب.
+      let stored = false;
+      if ((await readSettings(this.env)).chatStore) {
+        try {
+          stored = isAck ? this.queueAdd(message.from, message.ids[0], message.state, JSON.stringify(message.ids))
+            : this.queueAdd(message.from, message.id, "chat", message.payload);
+        } catch {}
+      }
+      if (stored) for (const ws of sockets) { try { ws.send(JSON.stringify(wire)); } catch {} }
+      return Response.json({ status: stored ? "stored" : "unavailable" });
+    }
     const id = USER_PATH.exec(url.pathname)[1];
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
@@ -818,7 +899,7 @@ export class User extends DurableObject {
   }
 
   async webSocketMessage(ws, raw) {
-    if (typeof raw !== "string" || raw.length > 4096) return ws.close(1008, "Invalid");
+    if (typeof raw !== "string" || raw.length > 16384) return ws.close(1008, "Invalid");
     let msg;
     try { msg = JSON.parse(raw); } catch { return ws.close(1008, "Invalid"); }
     const att = ws.deserializeAttachment();
@@ -849,6 +930,7 @@ export class User extends DurableObject {
         await this.ctx.storage.delete("lastCancelled");
         if (Date.now() - cancelled.at < 60000) reply({ type: "cancelled", from: cancelled.from, room: cancelled.room });
       }
+      this.queueFlush(ws); // رسائل المحادثة التي انتظرت صاحبها. تُحذف حين يؤكد استلامها
       return;
     }
 
@@ -879,6 +961,60 @@ export class User extends DurableObject {
       if (ids.length) await this.ctx.storage.put("blocked", ids);
       else await this.ctx.storage.delete("blocked");
       return reply({ type: "blocked-saved", count: ids.length });
+    }
+    // ---- المحادثات النصية ----
+    // مفتاح التشفير العام لهذا الجهاز. الخاص لا يغادر الجوال.
+    if (msg?.type === "chat-key") {
+      if (typeof msg.key !== "string" || !CHAT_KEY_RE.test(msg.key)) return;
+      if ((await this.ctx.storage.get("chatKey")) !== msg.key) await this.ctx.storage.put("chatKey", msg.key);
+      return reply({ type: "chat-key-saved" });
+    }
+    // مفاتيح جهات الاتصال، ليشفّر التطبيق لهم. من لم ينشر مفتاحًا (نسخة قديمة) لا يظهر في الرد.
+    if (msg?.type === "chat-keys") {
+      const now = Date.now();
+      this.recentPresence = this.recentPresence.filter((t) => now - t < 60000);
+      if (this.recentPresence.length >= 30) return;
+      this.recentPresence.push(now);
+      const ids = Array.isArray(msg.ids) ? [...new Set(msg.ids.filter((id) => typeof id === "string" && ID_RE.test(id) && id !== att.id))].slice(0, MAX_PRESENCE) : [];
+      const answers = await Promise.all(ids.map((id) => this.env.USER.get(this.env.USER.idFromName(id))
+        .fetch("https://user/chat-key?from=" + att.id).then((r) => r.json()).catch(() => ({ key: null }))));
+      return reply({ type: "chat-keys", keys: ids.map((id, i) => ({ id, key: answers[i]?.key })).filter((entry) => typeof entry.key === "string") });
+    }
+    // رسالة مشفّرة لمستخدم آخر. payload نص لا يفهمه الخادم. store: إعادة إرسال تطلب التخزين لأن تأكيد الاستلام لم يصل.
+    if (msg?.type === "chat") {
+      if (typeof to !== "string" || !ID_RE.test(to) || to === att.id || typeof msg.id !== "string" || !ID_RE.test(msg.id)
+        || typeof msg.payload !== "string" || !msg.payload || msg.payload.length > MAX_CHAT_PAYLOAD) return;
+      const now = Date.now();
+      this.recentChat = this.recentChat.filter((t) => now - t < 60000);
+      if (this.recentChat.length >= 120) return reply({ type: "chat-sent", to, id: msg.id, status: "rate-limited" });
+      this.recentChat.push(now);
+      const res = await this.env.USER.get(this.env.USER.idFromName(to))
+        .fetch("https://user/chat", { method: "POST", body: JSON.stringify({ type: "chat", from: att.id, id: msg.id, payload: msg.payload, store: msg.store === true }) })
+        .then((r) => r.json()).catch(() => ({ status: "unavailable" }));
+      return reply({ type: "chat-sent", to, id: msg.id, status: res.status });
+    }
+    // تأكيد من المستلم: delivered (وصلت جواله) أو read (قرأها). يحذف الرسائل من طابوره ويبلّغ المرسل.
+    if (msg?.type === "chat-ack") {
+      const ids = Array.isArray(msg.ids) ? [...new Set(msg.ids.filter((id) => typeof id === "string" && ID_RE.test(id)))].slice(0, 100) : [];
+      const state = msg.state === "read" ? "read" : "delivered";
+      if (typeof to !== "string" || !ID_RE.test(to) || to === att.id || !ids.length) return;
+      for (const id of ids) this.queueRows("DELETE FROM queue WHERE sender = ? AND id = ? AND kind = 'chat'", to, id);
+      await this.env.USER.get(this.env.USER.idFromName(to))
+        .fetch("https://user/chat", { method: "POST", body: JSON.stringify({ type: "chat-ack", from: att.id, ids, state }) }).catch(() => {});
+      return;
+    }
+    // المرسل استلم إشعارات الوصول/القراءة التي انتظرته، فتُحذف من طابوره
+    if (msg?.type === "chat-ack-got") {
+      const ids = Array.isArray(msg.ids) ? msg.ids.filter((id) => typeof id === "string" && ID_RE.test(id)).slice(0, 100) : [];
+      if (typeof msg.from !== "string" || !ID_RE.test(msg.from)) return;
+      for (const id of ids) this.queueRows("DELETE FROM queue WHERE sender = ? AND id = ? AND kind != 'chat'", msg.from, id);
+      return;
+    }
+    // «يكتب الآن»: يُمرَّر للمتصل فقط ولا يُخزَّن
+    if (msg?.type === "typing") {
+      if (typeof to !== "string" || !ID_RE.test(to) || to === att.id) return;
+      await this.deliver(to, { type: "typing", from: att.id, on: msg.on === true });
+      return;
     }
     // «متاح للحديث»: يضيء نصف ساعة ثم ينطفئ وحده. نحفظ وقت الانتهاء فقط.
     if (msg?.type === "available") {

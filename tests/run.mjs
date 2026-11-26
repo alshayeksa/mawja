@@ -233,6 +233,117 @@ async function signalingTests() {
     assert((await b.next("presence")).available.length === 0, "deleted account is not available");
     for (const socket of [a, b, c]) socket.close();
   });
+  await test("المحادثات: مفاتيح التشفير، تمرير للمتصل، انتظار لغير المتصل، وإشعارات الوصول والقراءة", async () => {
+    const aId = roomId(), bId = roomId(), aKey = key(), bKey = key();
+    const chatKey = (seed) => Buffer.alloc(65, seed).toString("base64url"); // 87 حرفًا، بطول مفتاح P-256
+    let a = await app(aId, aKey); await a.next("registered");
+    let b = await app(bId, bKey); await b.next("registered");
+    // المفاتيح العامة: من نشر مفتاحه يظهر، ومن لم ينشر لا يظهر
+    a.send({ type: "chat-key", key: chatKey(1) }); await a.next("chat-key-saved");
+    b.send({ type: "chat-key", key: "short" });
+    b.send({ type: "chat-keys", ids: [aId, roomId()] });
+    const keys = (await b.next("chat-keys")).keys;
+    assert(keys.length === 1 && keys[0].id === aId && keys[0].key === chatKey(1), JSON.stringify(keys));
+    a.send({ type: "chat-keys", ids: [bId] });
+    assert((await a.next("chat-keys")).keys.length === 0, "an invalid key must not be stored");
+    // الطرفان متصلان: تُمرَّر فورًا بلا تخزين، والمحتوى كما هو
+    const m1 = roomId();
+    a.send({ type: "chat", to: bId, id: m1, payload: "ciphertext-1" });
+    const got = await b.next("chat");
+    assert(got.from === aId && got.id === m1 && got.payload === "ciphertext-1" && got.at > 0, JSON.stringify(got));
+    assert((await a.next("chat-sent")).status === "relayed", "online recipient: relayed");
+    b.send({ type: "chat-ack", to: aId, ids: [m1], state: "delivered" });
+    const ack = await a.next("chat-ack");
+    assert(ack.from === bId && ack.ids[0] === m1 && ack.state === "delivered", JSON.stringify(ack));
+    // «يكتب الآن» يُمرَّر
+    a.send({ type: "typing", to: bId, on: true });
+    const typing = await b.next("typing");
+    assert(typing.from === aId && typing.on === true, JSON.stringify(typing));
+    // المستلم غير متصل: تنتظره، وتصله عند اتصاله، وتبقى حتى يؤكد استلامها
+    b.close(); await b.closed; await sleep(300);
+    const m2 = roomId(), m3 = roomId();
+    a.send({ type: "chat", to: bId, id: m2, payload: "ciphertext-2" });
+    assert((await a.next("chat-sent")).status === "stored", "offline recipient: stored");
+    a.send({ type: "chat", to: bId, id: m3, payload: "ciphertext-3" }); await a.next("chat-sent");
+    a.send({ type: "chat", to: bId, id: m2, payload: "ciphertext-2", store: true }); await a.next("chat-sent"); // إعادة إرسال: لا تتكرر
+    b = await app(bId, bKey); await b.next("registered");
+    const first = await b.next("chat"), second = await b.next("chat");
+    assert(first.id === m2 && second.id === m3 && first.payload === "ciphertext-2", "queued messages arrive in order");
+    await sleep(300);
+    assert(!b.has("chat"), "a resent message must not be delivered twice");
+    b.close(); await b.closed; await sleep(300);
+    b = await app(bId, bKey); await b.next("registered");
+    assert((await b.next("chat")).id === m2, "unacknowledged messages stay queued");
+    await b.next("chat");
+    b.send({ type: "chat-ack", to: aId, ids: [m2, m3], state: "delivered" });
+    assert((await a.next("chat-ack")).ids.length === 2, "sender learns of delivery");
+    b.close(); await b.closed; await sleep(300);
+    b = await app(bId, bKey); await b.next("registered");
+    await sleep(400);
+    assert(!b.has("chat"), "acknowledged messages are deleted from the queue");
+    // إشعار القراءة ينتظر المرسل غير المتصل، ويُحذف حين يؤكد استلامه
+    a.close(); await a.closed; await sleep(300);
+    b.send({ type: "chat-ack", to: aId, ids: [m2, m3], state: "read" });
+    await sleep(300);
+    a = await app(aId, aKey); await a.next("registered");
+    const read = await a.next("chat-ack");
+    assert(read.state === "read" && read.from === bId && read.ids.length === 2, JSON.stringify(read));
+    a.send({ type: "chat-ack-got", from: bId, ids: read.ids });
+    a.close(); await a.closed; await sleep(300);
+    a = await app(aId, aKey); await a.next("registered");
+    await sleep(400);
+    assert(!a.has("chat-ack"), "received acks are deleted from the queue");
+    // المحظور: يرى «أُرسلت» ولا تصل رسالته ولا كتابته، ولا يأخذ المفتاح
+    b.send({ type: "chat-key", key: chatKey(2) }); await b.next("chat-key-saved");
+    b.send({ type: "blocked", ids: [aId] }); await b.next("blocked-saved");
+    a.send({ type: "chat", to: bId, id: roomId(), payload: "blocked" });
+    assert((await a.next("chat-sent")).status === "stored", "a blocked sender sees the same answer as a stored message");
+    a.send({ type: "typing", to: bId, on: true });
+    a.send({ type: "chat-keys", ids: [bId] });
+    assert((await a.next("chat-keys")).keys.length === 0, "a blocked user gets no key");
+    await sleep(300);
+    assert(!b.has("chat") && !b.has("typing"), "nothing from a blocked user is delivered");
+    // مستخدم غير موجود، ورسالة أكبر من الحد
+    a.send({ type: "chat", to: roomId(), id: roomId(), payload: "x" });
+    assert((await a.next("chat-sent")).status === "not-found", "unknown recipient");
+    a.send({ type: "chat", to: bId, id: roomId(), payload: "x".repeat(12001) });
+    await sleep(300);
+    assert(!a.has("chat-sent"), "oversized payload is ignored");
+    for (const socket of [a, b]) socket.close();
+  });
+  await test("تشفير المحادثات: المرجع يطابق المتجه الثابت، والرسالة تُفك عند المستلم وحده عبر الخادم", async () => {
+    const { generateKeyPair, seal, open, unb64, b64, VECTOR } = await import("./chat-crypto.mjs");
+    // المتجه الثابت: الناتج نفسه في كل مرة، وهو ما يفكّه التطبيق في selfTest
+    const fixed = { private: unb64(VECTOR.senderPrivate), public: unb64(VECTOR.senderPublic) };
+    const fixedRecipient = { private: unb64(VECTOR.recipientPrivate), public: unb64(VECTOR.recipientPublic) };
+    const again = await seal(VECTOR.content, { ...VECTOR, sender: fixed, recipientPublic: fixedRecipient.public,
+      ephemeral: { private: unb64(VECTOR.ephemeralPrivate), public: unb64(VECTOR.ephemeralPublic) }, nonce: unb64(VECTOR.nonce) });
+    assert(again === VECTOR.payload, "the reference no longer produces the fixed vector");
+    const opened = await open(VECTOR.payload, { ...VECTOR, recipient: fixedRecipient });
+    assert(opened.content.b === VECTOR.content.b && opened.senderPublic === VECTOR.senderPublic, JSON.stringify(opened));
+    // رسالة حقيقية عبر الخادم: الخادم يمرّر نصًا لا يحمل المحتوى، والمستلم وحده يفكّه
+    const aId = roomId(), bId = roomId(), messageId = roomId();
+    const aKeys = await generateKeyPair(), bKeys = await generateKeyPair(), stranger = await generateKeyPair();
+    const a = await app(aId, key()); await a.next("registered");
+    const b = await app(bId, key()); await b.next("registered");
+    b.send({ type: "chat-key", key: b64(bKeys.public) }); await b.next("chat-key-saved");
+    a.send({ type: "chat-keys", ids: [bId] });
+    const published = (await a.next("chat-keys")).keys[0].key;
+    const secret = "رسالة سرية " + roomId();
+    a.send({ type: "chat", to: bId, id: messageId, payload: await seal({ t: "text", b: secret, ts: Date.now() }, { fromId: aId, toId: bId, messageId, sender: aKeys, recipientPublic: unb64(published) }) });
+    const wire = await b.next("chat");
+    assert(!wire.payload.includes(secret) && !Buffer.from(wire.payload).toString("base64").includes(Buffer.from(secret).toString("base64")), "the server must not see the text");
+    const received = await open(wire.payload, { fromId: wire.from, toId: bId, messageId: wire.id, recipient: bKeys });
+    assert(received.content.b === secret && received.senderPublic === b64(aKeys.public), "recipient decrypts and sees the sender key");
+    // غير المستلم لا يفك، والتلاعب بالمعرّفات أو المحتوى يُكشف
+    const fails = async (work) => { try { await work(); return false; } catch { return true; } };
+    assert(await fails(() => open(wire.payload, { fromId: aId, toId: bId, messageId, recipient: stranger })), "another key must not decrypt");
+    assert(await fails(() => open(wire.payload, { fromId: roomId(), toId: bId, messageId, recipient: bKeys })), "a different sender id must fail");
+    assert(await fails(() => open(wire.payload, { fromId: aId, toId: bId, messageId: roomId(), recipient: bKeys })), "a different message id must fail");
+    const tampered = JSON.parse(wire.payload); tampered.c = tampered.c.slice(0, -2) + (tampered.c.endsWith("AA") ? "BB" : "AA");
+    assert(await fails(() => open(JSON.stringify(tampered), { fromId: aId, toId: bId, messageId, recipient: bKeys })), "tampered ciphertext must fail");
+    for (const socket of [a, b]) socket.close();
+  });
   await test("دعوة لمستخدم غير متصل أو غير موجود، والرفض والإلغاء", async () => {
     const mId = roomId(), kId = roomId(), kKey = key();
     const m = await app(mId, key()); await m.next("registered");
@@ -439,6 +550,40 @@ async function accessTests() {
       await save(token(), { section: "update", build: "30" });
       await until({ build: 29, platform: "ios" }, "registered");
       await until({}, "registered");
+    });
+    await test("المحادثات: إيقاف التخزين من صفحة التحكم يُبقي الرسالة عند المرسل", async () => {
+      const key = () => roomId() + roomId();
+      const open = async (id, k) => { const c = client(id, null, null); await new Promise((r) => c.ws.addEventListener("open", r)); c.send({ type: "register", key: k }); await c.next("registered"); return c; };
+      const aId = roomId(), bId = roomId(), bKey = key();
+      const a = await open(aId, key());
+      (await open(bId, bKey)).close(); // المستلم موجود لكنه غير متصل
+      await sleep(400);
+      // الإعدادات تُحفظ في ذاكرة الخادم ثوانيَ، فنعيد المحاولة حتى يسري التغيير
+      const statusBecomes = async (expected) => {
+        let status;
+        for (let i = 0; i < 14; i++) {
+          a.send({ type: "chat", to: bId, id: roomId(), payload: "ciphertext" });
+          status = (await a.next("chat-sent")).status;
+          if (status === expected) return;
+          await sleep(1000);
+        }
+        throw new Error(`expected ${expected}, got ${status}`);
+      };
+      await statusBecomes("stored");
+      const off = await save(token(), { section: "chat-store", chatStore: "0" });
+      assert(off.ok && (await off.text()).includes("تخزين الرسائل المنتظرة <b>متوقف</b>"), "page should show storage as stopped");
+      await statusBecomes("unavailable");
+      // المتصل ما زال يستلم بلا تخزين
+      const b = await open(bId, bKey);
+      const id = roomId();
+      a.send({ type: "chat", to: bId, id, payload: "live" });
+      let live; do { live = await b.next("chat"); } while (live.id !== id);
+      assert(live.payload === "live", "online delivery works without storage");
+      await save(token(), { section: "chat-store", chatStore: "1" });
+      b.close();
+      await sleep(400);
+      await statusBecomes("stored");
+      a.close();
     });
     await test("إيقاف الخدمة من صفحة التحكم يرفض الاتصالات، وتشغيلها يعيدها", async () => {
       const info = async () => (await fetch(BASE + "/update", { headers: { Accept: "application/json" } })).json();

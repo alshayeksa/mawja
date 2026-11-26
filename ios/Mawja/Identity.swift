@@ -20,6 +20,7 @@ struct Identity {
     static func reset() -> Identity {
         Keychain.delete("identity.id")
         Keychain.delete("identity.key")
+        ChatCrypto.resetKey()
         return loadOrCreate()
     }
 
