@@ -217,26 +217,35 @@ private struct EmptyState: View {
     }
 }
 
+/// شعار موجة المصغّر بزوايا أيقونة iOS
+private struct BrandLogo: View {
+    let size: CGFloat
+
+    var body: some View {
+        Image("WidgetLogo")
+            .resizable()
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.2237, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
 struct QuickCallView: View {
     let entry: CallEntry
 
     var body: some View {
-        home
-            .widgetURL(entry.contacts.first.flatMap { entry.url(for: $0) })
-    }
-
-    private var home: some View {
         Group {
             if let contact = entry.contacts.first {
-                VStack(spacing: 8) {
-                    Avatar(contact: contact, size: 74)
-                        .overlay(alignment: .bottomTrailing) { CallBadge(size: 28).offset(x: 4, y: 4) }
+                VStack(spacing: 7) {
+                    Avatar(contact: contact, size: 68)
+                        .overlay(alignment: .bottomTrailing) { CallBadge(size: 26).offset(x: 4, y: 4) }
                     Text(contact.name)
-                        .font(tajawal(17, bold: true))
+                        .font(tajawal(16, bold: true))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
+                .padding(.top, 12) // يترك مكانًا للشعار في الزاوية
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(entry.text("اتصال بـ \(contact.name)", "Call \(contact.name)"))
             } else {
@@ -244,7 +253,11 @@ struct QuickCallView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // في الصغير المساحة ضيقة: الشعار وحده في الزاوية بلا اسم
+        .overlay(alignment: .topLeading) { BrandLogo(size: 20) }
+        .environment(\.layoutDirection, entry.arabic ? .rightToLeft : .leftToRight)
         .containerBackground(for: .widget) { WidgetBackground() }
+        .widgetURL(entry.contacts.first.flatMap { entry.url(for: $0) })
     }
 }
 
@@ -252,9 +265,23 @@ struct ContactsView: View {
     let entry: CallEntry
 
     var body: some View {
-        Group {
+        VStack(spacing: 10) {
+            // اسم التطبيق باللغتين دائمًا: لغة الواجهة مع الشعار، والأخرى خافتة في الطرف المقابل
+            HStack(spacing: 6) {
+                BrandLogo(size: 18)
+                Text(entry.text("موجة", "Mawja"))
+                    .font(tajawal(14, bold: true))
+                    .foregroundStyle(Brand.glow)
+                Spacer(minLength: 6)
+                Text(entry.text("MAWJA", "موجة"))
+                    .font(tajawal(12))
+                    .tracking(entry.arabic ? 2 : 0)
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(entry.text("موجة", "Mawja"))
             if entry.contacts.isEmpty {
-                EmptyState(entry: entry)
+                EmptyState(entry: entry).frame(maxHeight: .infinity)
             } else {
                 HStack(alignment: .top, spacing: 0) {
                     ForEach(entry.contacts, id: \.id) { contact in
@@ -265,22 +292,25 @@ struct ContactsView: View {
                         }
                     }
                 }
-                .environment(\.layoutDirection, entry.arabic ? .rightToLeft : .leftToRight)
+                Spacer(minLength: 0)
             }
         }
+        .environment(\.layoutDirection, entry.arabic ? .rightToLeft : .leftToRight)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .containerBackground(for: .widget) { WidgetBackground() }
     }
 
     private func cell(_ contact: WidgetShare.Item) -> some View {
-        VStack(spacing: 8) {
-            Avatar(contact: contact, size: 56)
-                .overlay(alignment: .bottomTrailing) { CallBadge(size: 22).offset(x: 4, y: 4) }
+        VStack(spacing: 6) {
+            Avatar(contact: contact, size: 52)
+                .overlay(alignment: .bottomTrailing) { CallBadge(size: 21).offset(x: 3, y: 3) }
+            // الاسم الطويل ينزل سطرين بدل أن يتقلّص
             Text(contact.name)
                 .font(tajawal(13, bold: true))
                 .foregroundStyle(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)

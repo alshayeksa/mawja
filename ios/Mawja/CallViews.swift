@@ -28,11 +28,16 @@ struct CallView: View {
                     .glass(Capsule())
                     .padding(.top, 12)
                 }
-                // الموجة تتحرك أثناء الاتصال والمكالمة، وتسكن عند الانتهاء
-                WaveRibbon(mirrored: Lang.current == .en, animated: !isEnded)
-                    .frame(height: 150)
-                    .opacity(isEnded ? 0.35 : 1)
-                    .padding(.top, 22)
+                // الموجة تتحرك مع صوت الطرفين أثناء المكالمة، وتسكن عند الانتهاء
+                Group {
+                    if isEnded {
+                        WaveRibbon(mirrored: Lang.current == .en, animated: false).opacity(0.35)
+                    } else {
+                        VoiceWave(meter: call.meter, mirrored: Lang.current == .en)
+                    }
+                }
+                .frame(height: 150)
+                .padding(.top, 22)
                 Spacer()
                 if isEnded {
                     Button(tr("إغلاق", "Close")) { model.hangUp() }
@@ -93,6 +98,35 @@ struct CallView: View {
         case .ended(let message):
             return message
         }
+    }
+}
+
+/// موجة المكالمة: شريطان متقاطعان، الأخضر لصوتك والأزرق الفاتح لصوت الطرف الآخر.
+/// كل شريط يهدأ في الصمت ويكبر ويضيء مع الكلام. قبل الاتصال يتحركان بهدوء.
+struct VoiceWave: View {
+    let meter: VoiceMeter
+    var mirrored = false
+
+    private static let theirs: [Gradient.Stop] = [
+        .init(color: Color(red: 0.239, green: 0.659, blue: 0.918), location: 0),
+        .init(color: Color(red: 0.588, green: 0.867, blue: 1.0), location: 0.42),
+        .init(color: Color(red: 0.949, green: 0.984, blue: 1.0), location: 0.55),
+        .init(color: Color(red: 0.471, green: 0.808, blue: 0.980), location: 0.68),
+        .init(color: Color(red: 0.180, green: 0.561, blue: 0.839), location: 1),
+    ]
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { timeline in
+            Canvas { context, size in
+                let levels = meter.step()
+                let phase = timeline.date.timeIntervalSinceReferenceDate * 0.22
+                WaveRibbon.draw(in: &context, size: size, phase: phase + 1.7, mirrored: !mirrored,
+                                gain: 0.40 + 0.95 * levels.remote, strength: 0.45 + 0.75 * levels.remote, stops: Self.theirs)
+                WaveRibbon.draw(in: &context, size: size, phase: phase, mirrored: mirrored,
+                                gain: 0.40 + 0.95 * levels.local, strength: 0.45 + 0.75 * levels.local)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 

@@ -69,31 +69,42 @@ struct WaveRibbon: View {
         TimelineView(.animation(minimumInterval: 1.0 / 24, paused: !animated)) { timeline in
             Canvas { context, size in
                 let phase = animated ? timeline.date.timeIntervalSinceReferenceDate * 0.22 : 0
-                let paths = Self.paths(in: size, phase: phase, mirrored: mirrored)
-                let shading = GraphicsContext.Shading.linearGradient(
-                    Gradient(stops: [
-                        .init(color: Color(red: 0.122, green: 0.827, blue: 0.557), location: 0),
-                        .init(color: Color(red: 0.482, green: 1.0, blue: 0.788), location: 0.42),
-                        .init(color: Color(red: 0.949, green: 1.0, blue: 0.976), location: 0.55),
-                        .init(color: Color(red: 0.357, green: 0.941, blue: 0.706), location: 0.68),
-                        .init(color: Color(red: 0.090, green: 0.710, blue: 0.478), location: 1),
-                    ]),
-                    startPoint: CGPoint(x: mirrored ? size.width : 0, y: 0),
-                    endPoint: CGPoint(x: mirrored ? 0 : size.width, y: 0))
-                // التوهج: نفس الخطوط أعرض ومموّهة
-                context.drawLayer { layer in
-                    layer.addFilter(.blur(radius: 7))
-                    layer.opacity = 0.16
-                    for path in paths { layer.stroke(path, with: shading, lineWidth: 1.8) }
-                }
-                context.opacity = 0.6
-                for path in paths { context.stroke(path, with: shading, lineWidth: 0.6) }
+                Self.draw(in: &context, size: size, phase: phase, mirrored: mirrored)
             }
         }
         .accessibilityHidden(true)
     }
 
-    private static func paths(in size: CGSize, phase: Double, mirrored: Bool) -> [Path] {
+    /// ألوان موجة العلامة الخضراء
+    static let green: [Gradient.Stop] = [
+        .init(color: Color(red: 0.122, green: 0.827, blue: 0.557), location: 0),
+        .init(color: Color(red: 0.482, green: 1.0, blue: 0.788), location: 0.42),
+        .init(color: Color(red: 0.949, green: 1.0, blue: 0.976), location: 0.55),
+        .init(color: Color(red: 0.357, green: 0.941, blue: 0.706), location: 0.68),
+        .init(color: Color(red: 0.090, green: 0.710, blue: 0.478), location: 1),
+    ]
+
+    /// يرسم شريط الموجة. gain يكبّر تموّجه (1 هو شكل العلامة)، و strength يقوّي ظهوره.
+    static func draw(in context: inout GraphicsContext, size: CGSize, phase: Double, mirrored: Bool,
+                     gain: Double = 1, strength: Double = 1, stops: [Gradient.Stop] = green) {
+        let lines = paths(in: size, phase: phase, mirrored: mirrored, gain: gain)
+        let shading = GraphicsContext.Shading.linearGradient(
+            Gradient(stops: stops),
+            startPoint: CGPoint(x: mirrored ? size.width : 0, y: 0),
+            endPoint: CGPoint(x: mirrored ? 0 : size.width, y: 0))
+        // التوهج: نفس الخطوط أعرض ومموّهة
+        context.drawLayer { layer in
+            layer.addFilter(.blur(radius: 7))
+            layer.opacity = 0.16 * strength
+            for path in lines { layer.stroke(path, with: shading, lineWidth: 1.8) }
+        }
+        context.drawLayer { layer in
+            layer.opacity = 0.6 * strength
+            for path in lines { layer.stroke(path, with: shading, lineWidth: 0.6) }
+        }
+    }
+
+    private static func paths(in size: CGSize, phase: Double, mirrored: Bool, gain: Double = 1) -> [Path] {
         let count = 30
         let width = Double(size.width), height = Double(size.height)
         return (0..<count).map { index in
@@ -103,8 +114,8 @@ struct WaveRibbon: View {
             var first = true
             while x <= width + 10 {
                 let t = (mirrored ? width - x : x) / width
-                let center = height * 0.50 + height * 0.26 * sin(t * 2 * .pi * 0.95 + 0.4 + phase) - height * 0.06 * t
-                let spread = height * 0.30 * sin(t * 2 * .pi * 0.72 + 1.15 + phase * 0.6) * (0.75 + 0.25 * cos(t * 5))
+                let center = height * 0.50 + height * 0.26 * (0.6 + 0.4 * gain) * sin(t * 2 * .pi * 0.95 + 0.4 + phase) - height * 0.06 * t
+                let spread = height * 0.30 * gain * sin(t * 2 * .pi * 0.72 + 1.15 + phase * 0.6) * (0.75 + 0.25 * cos(t * 5))
                 let point = CGPoint(x: x, y: center + k * spread + k * k * 14)
                 if first { path.move(to: point); first = false } else { path.addLine(to: point) }
                 x += 6

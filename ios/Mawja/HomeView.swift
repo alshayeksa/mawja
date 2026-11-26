@@ -11,6 +11,7 @@ struct HomeView: View {
     @State private var showPaste = false
     @State private var showAbout = false
     @State private var showContacts = false
+    @State private var showAvailableInfo = false
     @State private var callAfterContacts: Contact? // اختير في نافذة جهات الاتصال، ويُتصل به بعد إغلاقها
     @State private var renaming: Contact?
     @State private var renameText = ""
@@ -60,6 +61,7 @@ struct HomeView: View {
         .sheet(isPresented: $showInvite) { InviteView() }
         .sheet(isPresented: $showPaste) { PasteLinkView() }
         .sheet(isPresented: $showAbout) { AboutView() }
+        .sheet(isPresented: $showAvailableInfo) { AvailableInfoView() }
         .sheet(isPresented: $showContacts, onDismiss: {
             // شاشة المكالمة تُعرض من هنا، فلا يبدأ الاتصال إلا بعد اكتمال إغلاق النافذة
             if let contact = callAfterContacts {
@@ -159,7 +161,7 @@ struct HomeView: View {
                 // أربع خانات متساوية دائمًا، فلا تتمدد الدوائر إذا كان المفضّلون أقل
                 HStack(alignment: .top, spacing: 4) {
                     ForEach(favorites) { contact in
-                        Button { model.call(contact) } label: { FavoriteCell(contact: contact) }
+                        Button { model.call(contact) } label: { FavoriteCell(contact: contact, available: model.isAvailable(contact)) }
                             .accessibilityLabel(tr("اتصال بـ \(contact.name)", "Call \(contact.name)"))
                             // الضغط المطوّل يعرض ما كان يعرضه السحب على الاسم
                             .contextMenu {
@@ -188,6 +190,9 @@ struct HomeView: View {
             Button { showContacts = true } label: { AllContactsButton(contacts: model.contacts) }
                 .buttonStyle(.plain)
                 .accessibilityLabel(tr("عرض جهات الاتصال", "Show contacts"))
+                .clearRow(horizontal: 14)
+            AvailableCard(until: model.availableUntil, onToggle: { model.toggleAvailable() }, onInfo: { showAvailableInfo = true })
+                .padding(.top, 10)
                 .clearRow(horizontal: 14)
             if favorites.isEmpty {
                 Text(tr("ضع نجمة على من تتصل بهم كثيرًا ليظهروا هنا، والاتصال بهم بضغطة واحدة.",

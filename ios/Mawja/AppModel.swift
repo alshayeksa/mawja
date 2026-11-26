@@ -52,6 +52,12 @@ final class AppModel: ObservableObject {
     @Published var pendingContact: PendingContact?
     @Published private(set) var requiredUpdate: URL? // تحديث إلزامي: يغطي التطبيق حتى يُحدَّث
     @Published private(set) var servicePaused = false // أوقف صاحب التطبيق الخدمة من صفحة التحكم
+    /// «متاح للحديث»: وقت انتهاء حالتي (nil = مطفأ). يُحفظ ليبقى ظاهرًا بعد إعادة فتح التطبيق.
+    @Published private(set) var availableUntil: Date? = AppModel.savedAvailableUntil() {
+        didSet { UserDefaults.standard.set(availableUntil?.timeIntervalSince1970 ?? 0, forKey: "availableUntil") }
+    }
+    /// المتاحون الآن من مفضّليّ: المعرّف ووقت انتهاء حالته
+    @Published private(set) var availableFriends: [String: Date] = [:]
 
     private(set) var identity = Identity.loadOrCreate()
     var personalLink: String { Config.personalLink(id: identity.id, name: displayName) }
@@ -79,6 +85,9 @@ final class AppModel: ObservableObject {
     private var audioActive = false
     private var ringTimeout: Task<Void, Never>?
     private var widgetCall: Task<Void, Never>?   // اتصال طلبه الودجت وينتظر جاهزية القناة
+    private var presenceLoop: Task<Void, Never>? // يسأل عن المتاحين كل دقيقة والتطبيق في الواجهة
+    private var availableExpiry: Task<Void, Never>?
+    private var availableReply: Task<Void, Never>? // مهلة انتظار رد الخادم على «متاح للحديث»
 
     private static let ringSeconds: UInt64 = 45
 
@@ -98,6 +107,7 @@ final class AppModel: ObservableObject {
         }
         push.start()
         WidgetBridge.sync(contacts: contacts, language: language)
+        scheduleAvailableExpiry()
     }
 
     func toggleLanguage() {
@@ -116,10 +126,13 @@ final class AppModel: ObservableObject {
         checkStatus()
         requestMicrophoneIfUndetermined()
         updateChannel()
+        startPresenceLoop()
     }
 
     func deactivate() {
         isActive = false
+        presenceLoop?.cancel()
+        presenceLoop = nil
         updateChannel()
     }
 
@@ -186,6 +199,7 @@ final class AppModel: ObservableObject {
             channelState = .online
             sendPushToken()
             sendBlockedList()
+            refreshPresence()
             let queued = pendingMessages
             pendingMessages = []
             queued.forEach { channel?.send($0) }
@@ -218,6 +232,19 @@ final class AppModel: ObservableObject {
             }
         case "account-deleted":
             finishDeletingData()
+        case "available":
+            // رد الخادم: وقت انتهاء حالتي بالميلي ثانية، أو 0 إذا أُطفئت
+            availableReply?.cancel()
+            let until = (message["until"] as? NSNumber)?.doubleValue ?? 0
+            availableUntil = until > 0 ? Date(timeIntervalSince1970: until / 1000) : nil
+            scheduleAvailableExpiry()
+        case "presence":
+            var friends: [String: Date] = [:]
+            for entry in message["available"] as? [[String: Any]] ?? [] {
+                guard let id = entry["id"] as? String, let until = (entry["until"] as? NSNumber)?.doubleValue else { continue }
+                friends[id] = Date(timeIntervalSince1970: until / 1000)
+            }
+            availableFriends = friends
         case "invite-sent":
             guard let room = message["room"] as? String, let to = message["to"] as? String else { return }
             guard let outgoing, outgoing.to == to else {
@@ -532,6 +559,63 @@ final class AppModel: ObservableObject {
         contacts[index].name = clean
     }
 
+    // MARK: متاح للحديث
+
+    var isAvailable: Bool { (availableUntil ?? .distantPast) > Date() }
+
+    func isAvailable(_ contact: Contact) -> Bool { (availableFriends[contact.id] ?? .distantPast) > Date() }
+
+    private nonisolated static func savedAvailableUntil() -> Date? {
+        let saved = UserDefaults.standard.double(forKey: "availableUntil")
+        let date = Date(timeIntervalSince1970: saved)
+        return saved > 0 && date > Date() ? date : nil
+    }
+
+    /// يشغّل «متاح للحديث» نصف ساعة أو يطفئه. الحالة تتغير عند رد الخادم.
+    func toggleAvailable() {
+        guard channelState == .online, let channel else {
+            notice = tr("لا يوجد اتصال بالخدمة حاليًا. تحقق من اتصالك بالإنترنت ثم حاول مرة أخرى.", "Not connected to the service right now. Check your internet connection and try again.")
+            return
+        }
+        channel.send(["type": "available", "on": !isAvailable])
+        availableReply?.cancel()
+        availableReply = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.notice = tr("تعذّر تغيير حالة «متاح للحديث» الآن. يُرجى المحاولة لاحقًا.", "Could not change “Available to talk” right now. Please try again later.")
+        }
+    }
+
+    /// عند انتهاء نصف الساعة تنطفئ الحالة في الواجهة (الخادم يتجاهلها من نفسه)
+    private func scheduleAvailableExpiry() {
+        availableExpiry?.cancel()
+        guard let until = availableUntil else { return }
+        availableExpiry = Task { @MainActor [weak self] in
+            let wait = max(0, until.timeIntervalSinceNow)
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            guard let self, !Task.isCancelled else { return }
+            self.availableUntil = nil
+        }
+    }
+
+    /// يسأل الخادم عن المتاحين من المفضّلين فقط
+    private func refreshPresence() {
+        let ids = favorites.map(\.id)
+        guard !ids.isEmpty else { availableFriends = [:]; return }
+        guard channelState == .online, let channel else { return }
+        channel.send(["type": "presence", "ids": ids])
+    }
+
+    private func startPresenceLoop() {
+        guard presenceLoop == nil else { return }
+        presenceLoop = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                self?.refreshPresence()
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+            }
+        }
+    }
+
     // MARK: المفضّلة
 
     static let maxFavorites = 4
@@ -547,6 +631,7 @@ final class AppModel: ObservableObject {
         }
         guard favorites.count < Self.maxFavorites else { return false }
         contacts[index].favorite = true
+        refreshPresence()
         return true
     }
 
@@ -608,6 +693,9 @@ final class AppModel: ObservableObject {
         contacts = []
         calls = []
         blocked = []
+        availableUntil = nil
+        availableFriends = [:]
+        scheduleAvailableExpiry()
         displayName = ""
         identity = Identity.reset()
         updateChannel() // تسجيل الهوية الجديدة ورمز الإشعارات

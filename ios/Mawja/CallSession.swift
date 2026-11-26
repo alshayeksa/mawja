@@ -3,6 +3,30 @@ import Foundation
 import UIKit
 import WebRTC
 
+/// مستوى الصوت عند الطرفين، لتتحرك موجة شاشة المكالمة مع الكلام. أرقام فقط، ولا يُسجَّل أي صوت.
+/// تُقرأ وتُعدَّل على الخيط الرئيسي. شاشة المكالمة تستدعي step مع كل إطار، فلا حاجة لإعادة بناء الواجهة.
+final class VoiceMeter {
+    private var targetLocal = 0.0, targetRemote = 0.0
+    private var local = 0.0, remote = 0.0
+
+    func set(local: Double, remote: Double) {
+        targetLocal = Self.shape(local)
+        targetRemote = Self.shape(remote)
+    }
+
+    /// يقرّب القيمة المعروضة من الحقيقية: صعود سريع مع الكلام وهبوط هادئ بعده
+    func step() -> (local: Double, remote: Double) {
+        local += (targetLocal - local) * (targetLocal > local ? 0.45 : 0.10)
+        remote += (targetRemote - remote) * (targetRemote > remote ? 0.45 : 0.10)
+        return (local, remote)
+    }
+
+    /// مستوى WebRTC (0 إلى 1) صغير في الكلام العادي، فنكبّره ليظهر
+    private static func shape(_ level: Double) -> Double {
+        min(1, max(0, level).squareRoot() * 1.6)
+    }
+}
+
 /// مكالمة واحدة: تنسيق عبر غرفة في الخادم، ثم صوت مباشر بين الجهازين (STUN فقط).
 /// نفس بروتوكول صفحة الويب (PROTOCOL.md)، فيمكن اختبار التطبيق مقابل المتصفح.
 /// كل الحالة تُعدَّل على الخيط الرئيسي؛ استدعاءات WebRTC تُحوَّل إليه.
@@ -27,6 +51,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
     let role: Role
     let room: String
     let peerName: String
+    let meter = VoiceMeter()
 
     private static let factory: RTCPeerConnectionFactory = {
         RTCInitializeSSL()
@@ -46,6 +71,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
     private var remoteCandidates: [RTCIceCandidate] = []   // وصلت قبل ضبط الوصف البعيد
     private var attemptTimer: Timer?
     private var statsTimer: Timer?
+    private var levelTimer: Timer?
 
     init(role: Role, room: String, peerName: String) {
         self.role = role
@@ -298,6 +324,9 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
         attemptTimer = nil
         statsTimer?.invalidate()
         statsTimer = nil
+        levelTimer?.invalidate()
+        levelTimer = nil
+        meter.set(local: 0, remote: 0)
         pc?.delegate = nil
         pc?.close()
         pc = nil
@@ -325,6 +354,26 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
         statsTimer?.invalidate()
         statsTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.readStats() }
         readStats()
+        levelTimer?.invalidate()
+        levelTimer = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in self?.readLevels() }
+    }
+
+    /// مستوى صوت الميكروفون وصوت الطرف الآخر من إحصاءات WebRTC، لموجة شاشة المكالمة
+    private func readLevels() {
+        guard let connection = pc else { return }
+        connection.statistics { [weak self] report in
+            var local = 0.0, remote = 0.0
+            for entry in report.statistics.values {
+                guard entry.values["kind"] as? String == "audio",
+                      let level = (entry.values["audioLevel"] as? NSNumber)?.doubleValue else { continue }
+                if entry.type == "media-source" { local = max(local, level) }
+                if entry.type == "inbound-rtp" { remote = max(remote, level) }
+            }
+            DispatchQueue.main.async {
+                guard let self, self.pc === connection else { return }
+                self.meter.set(local: self.isMuted ? 0 : local, remote: remote)
+            }
+        }
     }
 
     private func readStats() {

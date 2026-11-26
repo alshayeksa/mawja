@@ -184,14 +184,19 @@ struct ContactAlerts: ViewModifier {
     }
 }
 
-/// صف المفضّلة في الشاشة الرئيسية: دائرة كبيرة بالحرف الأول وشارة اتصال، والاسم تحتها
+/// صف المفضّلة في الشاشة الرئيسية: دائرة كبيرة بالحرف الأول وشارة اتصال، والاسم تحتها.
+/// من هو «متاح للحديث» تحيط به حلقة خضراء مضيئة وتحت اسمه «متاح الآن».
 struct FavoriteCell: View {
     let contact: Contact
+    var available = false
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: available ? 3 : 6) {
             AvatarView(name: contact.name, id: contact.id, size: 62)
-                .shadow(color: Brand.glow.opacity(0.18), radius: 8)
+                .shadow(color: Brand.glow.opacity(available ? 0.5 : 0.18), radius: available ? 12 : 8)
+                .overlay {
+                    if available { Circle().strokeBorder(Brand.glow, lineWidth: 2.5).padding(-6) }
+                }
                 .overlay(alignment: .bottomTrailing) {
                     Image(systemName: "phone.fill")
                         .font(.system(size: 10, weight: .semibold))
@@ -201,13 +206,52 @@ struct FavoriteCell: View {
                         .overlay(Circle().strokeBorder(Color(red: 0.016, green: 0.063, blue: 0.047), lineWidth: 2))
                         .offset(x: 3, y: 3)
                 }
+                .padding(.top, 6) // مكان الحلقة
+                .padding(.bottom, available ? 5 : 0)
             Text(contact.name)
                 .font(.tajawal(size: 13, weight: .medium))
                 .foregroundStyle(.white)
                 .lineLimit(1)
+            if available {
+                Text(tr("متاح الآن", "Available"))
+                    .font(.tajawal(size: 11, weight: .bold))
+                    .foregroundStyle(Brand.glow)
+                    .lineLimit(1)
+            }
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
+    }
+}
+
+/// البطاقة الزجاجية الفخمة: تدرّج داكن، لمعة من الأعلى، وحافة مضيئة تخفت في الوسط. lit = أخضر مضيء (الحالة مفعّلة).
+struct PremiumGlass: ViewModifier {
+    var lit = false
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        let bright = Color(red: 0.482, green: 1.0, blue: 0.788)
+        return content
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .background {
+                ZStack {
+                    shape.fill(LinearGradient(
+                        colors: lit ? [Color(red: 0.361, green: 0.961, blue: 0.722), Color(red: 0.122, green: 0.659, blue: 0.486)]
+                                    : [Color(red: 0.086, green: 0.173, blue: 0.141), Color(red: 0.027, green: 0.063, blue: 0.051)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing))
+                    shape.fill(LinearGradient(colors: [.white.opacity(lit ? 0.25 : 0.08), .clear], startPoint: .top, endPoint: .center))
+                }
+            }
+            .overlay(shape.strokeBorder(
+                LinearGradient(stops: lit ? [.init(color: .white.opacity(0.85), location: 0), .init(color: Brand.mint, location: 1)]
+                                          : [.init(color: bright.opacity(0.75), location: 0),
+                                             .init(color: Brand.glow.opacity(0.12), location: 0.4),
+                                             .init(color: Brand.glow.opacity(0.08), location: 0.62),
+                                             .init(color: bright.opacity(0.5), location: 1)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
+            .shadow(color: lit ? Brand.glow.opacity(0.5) : Brand.mint.opacity(0.18), radius: 14, y: lit ? 0 : 6)
+            .contentShape(shape)
     }
 }
 
@@ -227,7 +271,6 @@ struct AllContactsButton: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
         let edge = Color(red: 0.039, green: 0.086, blue: 0.071)
         return HStack(spacing: 14) {
             HStack(spacing: -11) {
@@ -237,6 +280,7 @@ struct AllContactsButton: View {
                         .zIndex(Double(3 - index))
                 }
             }
+            .frame(minWidth: 74, alignment: .leading) // عرض ثابت ليصطفّ العنوان مع زر «متاح للحديث»
             VStack(alignment: .leading, spacing: 1) {
                 Text(tr("جهات الاتصال", "Contacts")).font(.tajawal(.headline, weight: .bold)).foregroundStyle(.white).lineLimit(1)
                 Text(countText).font(.tajawal(.caption)).foregroundStyle(Brand.secondaryText).lineLimit(1)
@@ -248,24 +292,120 @@ struct AllContactsButton: View {
                 .frame(width: 34, height: 34)
                 .glass(Circle())
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
-        .background {
-            ZStack {
-                shape.fill(LinearGradient(colors: [Color(red: 0.086, green: 0.173, blue: 0.141), Color(red: 0.027, green: 0.063, blue: 0.051)],
-                                          startPoint: .topLeading, endPoint: .bottomTrailing))
-                // لمعة خفيفة من الأعلى
-                shape.fill(LinearGradient(colors: [.white.opacity(0.08), .clear], startPoint: .top, endPoint: .center))
+        .modifier(PremiumGlass())
+    }
+}
+
+/// زر «متاح للحديث» تحت زر جهات الاتصال: ضغطة تشغّله نصف ساعة، وأخرى تطفئه. علامة i تشرح الميزة.
+struct AvailableCard: View {
+    let until: Date?
+    let onToggle: () -> Void
+    let onInfo: () -> Void
+
+    var body: some View {
+        // يُعاد الرسم كل 20 ثانية ليتحدّث الوقت الباقي
+        TimelineView(.periodic(from: Date(), by: 20)) { context in
+            let isOn = (until ?? .distantPast) > context.date
+            HStack(spacing: 14) {
+                Button(action: onToggle) {
+                    HStack(spacing: 14) {
+                        Circle()
+                            .fill(isOn ? Brand.ink : Brand.glow.opacity(0.10))
+                            .frame(width: 38, height: 38)
+                            .overlay {
+                                if isOn {
+                                    Circle().fill(Brand.glow).frame(width: 13, height: 13).shadow(color: Brand.glow, radius: 5)
+                                } else {
+                                    Circle().strokeBorder(Brand.glow, lineWidth: 1.5).frame(width: 13, height: 13)
+                                }
+                            }
+                            .overlay { if !isOn { Circle().strokeBorder(Brand.glow.opacity(0.22), lineWidth: 1) } }
+                            .frame(minWidth: 74)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(tr("متاح للحديث", "Available to talk"))
+                                .font(.tajawal(.headline, weight: .bold))
+                                .foregroundStyle(isOn ? Brand.ink : .white)
+                                .lineLimit(1)
+                            Text(isOn ? Self.remaining(until: until ?? context.date, now: context.date) : tr("لنصف ساعة", "For half an hour"))
+                                .font(.tajawal(.caption))
+                                .foregroundStyle(isOn ? Brand.ink.opacity(0.75) : Brand.secondaryText)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 6)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel(tr("متاح للحديث", "Available to talk"))
+                .accessibilityValue(isOn ? tr("مفعّل", "On") : tr("متوقف", "Off"))
+                Button(action: onInfo) {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 20))
+                        .foregroundStyle(isOn ? Brand.ink.opacity(0.7) : Color.white.opacity(0.5))
+                        .frame(width: 34, height: 34)
+                }
+                .accessibilityLabel(tr("شرح «متاح للحديث»", "About “Available to talk”"))
+            }
+            .buttonStyle(.borderless) // للزر ولعلامة i ضغطتان مستقلتان
+            .modifier(PremiumGlass(lit: isOn))
+        }
+    }
+
+    static func remaining(until: Date, now: Date) -> String {
+        let minutes = max(1, Int((until.timeIntervalSince(now) / 60).rounded(.up)))
+        if Lang.current == .en { return minutes == 1 ? "1 minute left" : "\(minutes) minutes left" }
+        switch minutes {
+        case 1: return "باقي دقيقة واحدة"
+        case 2: return "باقي دقيقتان"
+        case 3...10: return "باقي \(minutes) دقائق"
+        default: return "باقي \(minutes) دقيقة"
+        }
+    }
+}
+
+/// نافذة شرح «متاح للحديث»
+struct AvailableInfoView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            AppBackground()
+            VStack(alignment: .leading, spacing: 0) {
+                Text(tr("متاح للحديث", "Available to talk"))
+                    .font(.tajawal(.title2, weight: .bold))
+                    .foregroundStyle(.white)
+                Text(tr("أخبر أصدقاءك أنك فاضٍ الآن، ليتصلوا بك دون خوف من إزعاجك.",
+                        "Let your friends know you are free right now, so they can call without worrying about disturbing you."))
+                    .font(.tajawal(.subheadline))
+                    .foregroundStyle(Brand.secondaryText)
+                    .padding(.top, 4)
+                point(tr("نصف ساعة ثم ينطفئ وحده", "Half an hour, then it turns off"),
+                      tr("ويمكنك إطفاؤه قبلها بضغطة.", "You can turn it off sooner with one tap."))
+                point(tr("يراك من وضعك في مفضّلته", "Seen by people who starred you"),
+                      tr("بحلقة خضراء حول صورتك. المحظورون لا يرونك.", "As a green ring around your picture. Blocked people never see it."))
+                point(tr("بلا إشعارات", "No notifications"),
+                      tr("لا يُرسل تنبيه لأحد. من يفتح موجة يرى من هو متاح.", "Nobody gets an alert. Whoever opens Mawja sees who is available."))
+                Spacer(minLength: 18)
+                Button(tr("شكرًا على التوضيح", "Thanks for the explanation")) { dismiss() }
+                    .buttonStyle(PrimaryButtonStyle())
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 22)
+            .padding(.top, 30)
+            .padding(.bottom, 20)
+        }
+        .environment(\.layoutDirection, Lang.current.direction)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func point(_ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Circle().fill(Brand.glow).frame(width: 8, height: 8).padding(.top, 8)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.tajawal(.callout, weight: .bold)).foregroundStyle(.white)
+                Text(text).font(.tajawal(.footnote)).foregroundStyle(Brand.secondaryText)
             }
         }
-        // حافة مضيئة تخفت في الوسط
-        .overlay(shape.strokeBorder(
-            LinearGradient(stops: [.init(color: Color(red: 0.482, green: 1.0, blue: 0.788).opacity(0.75), location: 0),
-                                   .init(color: Brand.glow.opacity(0.12), location: 0.4),
-                                   .init(color: Brand.glow.opacity(0.08), location: 0.62),
-                                   .init(color: Color(red: 0.482, green: 1.0, blue: 0.788).opacity(0.5), location: 1)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
-        .shadow(color: Brand.mint.opacity(0.18), radius: 14, y: 6)
-        .contentShape(shape)
+        .padding(.top, 14)
     }
 }
