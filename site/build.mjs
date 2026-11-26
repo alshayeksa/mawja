@@ -119,8 +119,8 @@ const privacy = {
         "رسائل إعداد المكالمة بين الجهازين تمر عبر الخادم ولا تُخزَّن.",
         "رمز إشعارات المكالمات لجهازك، ليصلك الاتصال والتطبيق مغلق. عند ورود اتصال نرسل إشعارًا يحمل معرّف المتصل واسمه ورقم غرفة المكالمة، عبر خدمة Apple للإشعارات في الآيفون، وعبر Firebase Cloud Messaging من Google في أندرويد. نحتفظ بآخر رمز فقط، ويُستبدل أو يُحذف عند تغيّره.",
         "يسأل التطبيق الخادم عند فتحه عن حالة الخدمة وأحدث إصدار مطلوب.",
-        "«متاح للحديث» اختياري. إذا فعّلته يحفظ الخادم مع معرّفك وقت انتهاء الحالة فقط (نصف ساعة)، ثم يتجاهله. ويراك متاحًا من وضعك في مفضّلته، إلا من حظرته.",
-        "ليعرف تطبيقك من هو متاح، يسأل الخادم عن معرّفات مفضّليك فقط (أربعة على الأكثر) وهو مفتوح. الخادم يجيب ولا يحفظ السؤال ولا هذه المعرّفات.",
+        "«متاح للحديث» اختياري. إذا فعّلته يحفظ الخادم مع معرّفك وقت انتهاء الحالة فقط (نصف ساعة)، ثم يتجاهله. ويراك متاحًا من أضافك إلى جهات اتصاله، إلا من حظرته.",
+        "ليعرف تطبيقك من هو متاح، يسأل الخادم وهو مفتوح عن معرّفات مفضّليك، وعن معرّفات بقية جهات اتصالك حين تفتح قائمتها. الخادم يجيب ولا يحفظ السؤال ولا هذه المعرّفات، ولا تُرسل الأسماء.",
       ]],
       ["إحصاءات الاستخدام", [
         "نعدّ يوميًا لكل دولة: الأجهزة التي اتصل تطبيقها بالخادم، والأجهزة الجديدة، ومحاولات الاتصال، والمكالمات التي قبلها الطرف الآخر. هذا العدّ تلقائي لكل المستخدمين، وغرضه معرفة حجم الاستخدام وتوزيعه.",
@@ -185,8 +185,8 @@ const privacy = {
         "Call setup messages between the two devices pass through the server and are not stored.",
         "Your device's call notification token, so calls can reach you when the app is closed. When someone calls you, we send a notification containing the caller's identifier, name, and call room number, through Apple's push service on iPhone and through Google's Firebase Cloud Messaging on Android. We keep only the latest token, and it is replaced or deleted when it changes.",
         "When the app opens, it asks the server for the service status and the minimum required version.",
-        "“Available to talk” is optional. If you turn it on, the server stores only the time the status ends (half an hour) alongside your identifier, then ignores it. People who starred you can see that you are available, except anyone you blocked.",
-        "To show who is available, your app asks the server about the identifiers of your favorites only (four at most) while it is open. The server answers and does not store the question or those identifiers.",
+        "“Available to talk” is optional. If you turn it on, the server stores only the time the status ends (half an hour) alongside your identifier, then ignores it. People who have you in their contacts can see that you are available, except anyone you blocked.",
+        "To show who is available, your app asks the server while it is open about the identifiers of your favorites, and about the identifiers of your other contacts when you open the contacts list. The server answers and does not store the question or those identifiers. Names are never sent.",
       ]],
       ["Usage statistics", [
         "Each day, per country, we count: devices whose app connected to the server, new devices, call attempts, and calls the other person accepted. This counting is automatic for all users, and its purpose is to understand how much the app is used and where.",

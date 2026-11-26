@@ -735,7 +735,7 @@ export class Settings extends DurableObject {
 // لا يمر عبره صوت ولا وصف SDP؛ المكالمة نفسها تتم في غرفة Room ثم مباشرة بين الجهازين.
 const MAX_BLOCKED = 100; // أقصى عدد للمعرّفات المحظورة لكل مستخدم
 const AVAILABLE_MS = 30 * 60000; // «متاح للحديث» يدوم نصف ساعة ثم ينطفئ وحده
-const MAX_PRESENCE = 4;          // السؤال عن المتاحين يشمل مفضّلي السائل فقط (أربعة على الأكثر)
+const MAX_PRESENCE = 40;         // أقصى عدد معرّفات في سؤال واحد عن المتاحين (أقل من حد الطلبات الفرعية في الخطة المجانية)
 
 export class User extends DurableObject {
   constructor(ctx, env) {
@@ -865,7 +865,7 @@ export class User extends DurableObject {
       else await this.ctx.storage.delete("availableUntil");
       return reply({ type: "available", until });
     }
-    // من مِن هؤلاء متاح الآن؟ التطبيق يسأل عن مفضّليه فقط. نجيب ولا نحفظ السؤال ولا المعرّفات.
+    // من مِن هؤلاء متاح الآن؟ التطبيق يسأل عن جهات اتصاله. نجيب ولا نحفظ السؤال ولا المعرّفات.
     if (msg?.type === "presence") {
       const now = Date.now();
       this.recentPresence = this.recentPresence.filter((t) => now - t < 60000);

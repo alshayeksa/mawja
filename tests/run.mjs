@@ -213,9 +213,11 @@ async function signalingTests() {
     b.send({ type: "presence", ids: [aId, cId, roomId(), "not-an-id", bId] });
     const seen = (await b.next("presence")).available;
     assert(seen.length === 1 && seen[0].id === aId && seen[0].until === on.until, JSON.stringify(seen));
-    // أكثر من أربعة معرّفات: يُسأل عن الأربعة الأولى فقط
-    b.send({ type: "presence", ids: [roomId(), roomId(), roomId(), roomId(), aId] });
-    assert((await b.next("presence")).available.length === 0, "only the first four ids are checked");
+    // أكثر من 40 معرّفًا في سؤال واحد: يُسأل عن الأربعين الأولى فقط
+    b.send({ type: "presence", ids: [...Array.from({ length: 39 }, roomId), aId] });
+    assert((await b.next("presence")).available.length === 1, "the fortieth id is checked");
+    b.send({ type: "presence", ids: [...Array.from({ length: 40 }, roomId), aId] });
+    assert((await b.next("presence")).available.length === 0, "only the first forty ids are checked");
     // المحظور لا يرى أن من حظره متاح
     a.send({ type: "blocked", ids: [cId] }); await a.next("blocked-saved");
     c.send({ type: "presence", ids: [aId] });
