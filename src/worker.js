@@ -119,7 +119,30 @@ function updateSection(title, section, enabled, build, hint, enforce) {
 }
 
 // صفحة التحكم بالتحديث الإلزامي. نموذج HTML عادي بلا JavaScript، محمي بـ Cloudflare Access.
-function forceUpdatePage(state, message, ok, accessUser, stats) {
+const REASON_LABEL = { spam: "إزعاج", abuse: "محتوى مسيء", fraud: "احتيال", other: "سبب آخر" };
+// قسم البلاغات: آخر 30 بلاغًا عن مستخدمين، مع زر إيقاف الحساب المبلَّغ عنه
+function abuseSection(reports) {
+  const rows = reports.length ? reports.map((r) => `<div class="state" style="text-align:start">
+      <b>${escapeHtml(REASON_LABEL[r.reason] || "سبب آخر")}</b> · <span dir="ltr">${escapeHtml(String(r.at).slice(0, 16).replace("T", " "))}</span> · ${escapeHtml(r.country || "")}
+      <div dir="ltr" style="font-size:.8rem;word-break:break-all">المبلَّغ عنه: ${escapeHtml(r.reported || "")}<br>المبلِّغ: ${escapeHtml(r.reporter || "")}</div>
+      ${r.text ? `<div style="white-space:pre-wrap;margin-top:.4rem">${escapeHtml(r.text)}</div>` : ""}
+      <form method="post" action="/forceupdate">
+        <input type="hidden" name="section" value="ban"><input type="hidden" name="banned" value="1"><input type="hidden" name="id" value="${escapeHtml(r.reported || "")}">
+        <button class="btn danger" type="submit">إيقاف هذا الحساب</button>
+      </form>
+    </div>`).join("") : `<div class="state">لا توجد بلاغات.</div>`;
+  return `<div class="tagline" style="margin-top:2.2rem">البلاغات</div>
+  ${rows}
+  <form method="post" action="/forceupdate">
+    <input type="hidden" name="section" value="ban"><input type="hidden" name="banned" value="0">
+    <label for="unban">إعادة حساب موقوف (المعرّف)</label>
+    <input id="unban" name="id" type="text" dir="ltr" maxlength="22" style="width:100%;padding:.8rem;border-radius:12px;border:1px solid #c9d6d1;font:inherit" required>
+    <button class="btn" type="submit">إعادة الحساب</button>
+  </form>
+  <p>الحساب الموقوف لا يتصل بالخدمة. صاحبه يستطيع إعادة تثبيت التطبيق بمعرّف جديد، فالإيقاف يردع ولا يمنع نهائيًا.</p>`;
+}
+
+function forceUpdatePage(state, message, ok, accessUser, stats, reports = []) {
   const service = state.serviceOn
     ? `<div class="state">الخدمة <b>تعمل</b>.</div>
   <form method="post" action="/forceupdate">
@@ -150,6 +173,7 @@ function forceUpdatePage(state, message, ok, accessUser, stats) {
   ${message ? `<div class="msg ${ok ? "ok" : "err"}">${escapeHtml(message)}</div>` : ""}
   ${updateSection("التحديث الإلزامي: الآيفون", "update", state.enabled, state.build, "رقم آخر إصدار (رقم البناء بين القوسين في TestFlight، مثل 10)", state.enforce)}
   ${updateSection("التحديث الإلزامي: أندرويد", "update-android", state.androidEnabled, state.androidBuild, "رقم آخر إصدار (الرقم بين القوسين في «عن التطبيق»، وهو رقم الإصدار في Google Play)", state.androidEnforce)}
+  ${abuseSection(reports)}
   <p>دخلت عبر Cloudflare Access باسم <b dir="ltr">${escapeHtml(accessUser)}</b>.</p>
   <p>فعّله فقط بعد أن يكون هذا الإصدار متاحًا للتحميل، وإلا يُحجب المستخدمون بلا تحديث.</p>`);
 }
@@ -221,7 +245,7 @@ const paused = () => new Response("Service paused", { status: 503 });
 // ---------- إحصاءات الاستخدام المجمّعة ----------
 // أعداد يومية حسب الدولة لكل المستخدمين. لا نقرأ عنوان IP: نأخذ رمز الدولة الذي توفّره Cloudflare للطلب.
 // رمز الدولة يبقى مع الاتصال المفتوح أو غرفة المكالمة فقط، ولا يُخزَّن مع المعرّف.
-const STAT_METRICS = ["active", "new", "attempts", "accepted"];
+const STAT_METRICS = ["active", "new", "attempts", "accepted", "stored"];
 
 function countryOf(request, env) {
   const test = env.STATS_TEST_HEADER ? request.headers.get(env.STATS_TEST_HEADER) : null; // للاختبارات المحلية فقط
@@ -251,7 +275,7 @@ const statsStub = (env) => env.STATS.get(env.STATS.idFromName("global"));
 // زر واضح في صفحة التحكم يفتح لوحة الإحصاءات
 const STATS_BUTTON = `<a class="btn stats-link" href="/forceupdate?view=stats">📊 لوحة الإحصاءات</a>`;
 
-const METRIC_LABEL = { active: "نشاط الأجهزة", new: "أجهزة جديدة", attempts: "محاولات الاتصال", accepted: "مكالمات مقبولة" };
+const METRIC_LABEL = { active: "نشاط الأجهزة", new: "أجهزة جديدة", attempts: "محاولات الاتصال", accepted: "مكالمات مقبولة", stored: "رسائل مخزَّنة" };
 const RANGES = [["1", "اليوم"], ["7", "7 أيام"], ["30", "30 يومًا"], ["90", "90 يومًا"], ["all", "الكل"]];
 const CHART_COLORS = ["#4FF0B0", "#5B8DEF", "#F2B84B", "#E5687A", "#A78BFA", "#38BDF8", "#F472B6", "#94A3B8"];
 
@@ -314,7 +338,7 @@ async function statsPage(env, url) {
     const params = { view: "stats", range, metric, country, q, sort, ...changes };
     return "/forceupdate?" + Object.entries(params).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
   };
-  const total = report.days.reduce((t, d) => { for (const m of STAT_METRICS) t[m] += d[m]; return t; }, { active: 0, new: 0, attempts: 0, accepted: 0 });
+  const total = report.days.reduce((t, d) => { for (const m of STAT_METRICS) t[m] += d[m]; return t; }, { active: 0, new: 0, attempts: 0, accepted: 0, stored: 0 });
   const peak = report.days.reduce((best, d) => (d.active > best.active ? d : best), report.days[0]);
   const average = report.days.length ? Math.round((total.active / report.days.length) * 10) / 10 : 0;
   const kpi = (label, value, note = "") => `<div class="kpi"><span>${label}</span><b>${value}</b>${note ? `<em>${note}</em>` : ""}</div>`;
@@ -327,8 +351,8 @@ async function statsPage(env, url) {
     .sort((x, y) => y[sort] - x[sort]);
   const th = (m, label) => `<th><a href="${link({ sort: m })}" class="${sort === m ? "on" : ""}">${label}</a></th>`;
   const table = rows.length
-    ? rows.map((r) => `<tr data-country="${r.country}"><th><a href="${link({ country: r.country === country ? "" : r.country })}" class="${r.country === country ? "on" : ""}">${escapeHtml(r.nameAr)}</a> <small>${r.country === "OTHER" ? "" : r.country}</small></th><td data-m="active">${r.active}</td><td data-m="new">${r.new}</td><td data-m="attempts">${r.attempts}</td><td data-m="accepted">${r.accepted}</td><td>${pct(r.accepted, r.attempts)}</td></tr>`).join("")
-    : `<tr><td colspan="6" class="empty">لا توجد دولة مطابقة.</td></tr>`;
+    ? rows.map((r) => `<tr data-country="${r.country}"><th><a href="${link({ country: r.country === country ? "" : r.country })}" class="${r.country === country ? "on" : ""}">${escapeHtml(r.nameAr)}</a> <small>${r.country === "OTHER" ? "" : r.country}</small></th><td data-m="active">${r.active}</td><td data-m="new">${r.new}</td><td data-m="attempts">${r.attempts}</td><td data-m="accepted">${r.accepted}</td><td>${pct(r.accepted, r.attempts)}</td><td data-m="stored">${r.stored}</td></tr>`).join("")
+    : `<tr><td colspan="7" class="empty">لا توجد دولة مطابقة.</td></tr>`;
 
   const selected = country ? countryName(country, "ar") : "كل الدول";
   const donutItems = report.countries.map((r) => ({ label: countryName(r.country, "ar"), value: r[metric] })).sort((x, y) => y.value - x.value);
@@ -348,6 +372,7 @@ async function statsPage(env, url) {
     ${kpi("مكالمات مقبولة", fmt(total.accepted), "نسبة القبول " + pct(total.accepted, total.attempts))}
     ${kpi("أجهزة جديدة", fmt(total.new))}
     ${kpi("متوسط الأجهزة النشطة يوميًا", fmt(average), peak && peak.active ? `الأعلى ${fmt(peak.active)} يوم ${peak.day}` : "")}
+    ${kpi("رسائل انتظرت في الخادم", fmt(total.stored), "الحد المجاني نحو 40 ألف رسالة مخزَّنة يوميًا")}
   </section>
   <section class="grid">
     <div class="card">
@@ -366,7 +391,7 @@ async function statsPage(env, url) {
         <input type="search" name="q" value="${escapeHtml(q)}" placeholder="ابحث عن دولة (السعودية، SA، Kuwait)" aria-label="بحث عن دولة">
         <button type="submit">بحث</button>${q ? `<a href="${link({ q: "" })}">مسح</a>` : ""}
       </form></div>
-    <div class="scroll"><table id="by-country"><tr><th>الدولة</th>${th("active", "نشاط الأجهزة")}${th("new", "جديدة")}${th("attempts", "محاولات")}${th("accepted", "مقبولة")}<th>القبول</th></tr>${table}</table></div>
+    <div class="scroll"><table id="by-country"><tr><th>الدولة</th>${th("active", "نشاط الأجهزة")}${th("new", "جديدة")}${th("attempts", "محاولات")}${th("accepted", "مقبولة")}<th>القبول</th>${th("stored", "رسائل مخزَّنة")}</tr>${table}</table></div>
     <p class="note">اضغط على اسم دولة لفلترة البطاقات والمخطط اليومي بها، وعلى عنوان العمود للترتيب. «نشاط الأجهزة» لمدة أطول من يوم هو مجموع الأجهزة النشطة في كل يوم، فالجهاز الذي استُخدم ثلاثة أيام يُعدّ ثلاث مرات.</p>
   </section>
   <section class="card">
@@ -586,38 +611,46 @@ export default {
       settingsCache = { at: 0, value: null }; // صفحة التحكم تقرأ الحالة الفعلية دائمًا
       const current = await readSettings(env);
       const stats = STATS_BUTTON;
+      const reports = await env.REPORTS.get(env.REPORTS.idFromName("abuse")).fetch("https://reports/list").then((r) => r.json()).catch(() => []);
       if (request.method === "GET" && url.searchParams.get("view") === "stats") return adminHtml(await statsPage(env, url));
       if (request.method === "GET" && url.searchParams.get("export") === "csv") {
         const csv = await (await statsStub(env).fetch("https://stats/export")).text();
         return new Response(csv, { headers: { "Content-Type": "text/csv; charset=utf-8", "Cache-Control": "no-store",
           "Content-Disposition": `attachment; filename="mawja-stats-${riyadhDay()}.csv"` } });
       }
-      if (request.method === "GET") return adminHtml(forceUpdatePage(current, "", true, accessUser, stats));
+      if (request.method === "GET") return adminHtml(forceUpdatePage(current, "", true, accessUser, stats, reports));
       // الحفظ يجب أن يأتي من الصفحة نفسها (حماية من نموذج في موقع آخر يستغل دخولك)
       if (request.headers.get("Origin") !== url.origin) {
-        return adminHtml(forceUpdatePage(current, "رُفض الحفظ: الطلب لم يأتِ من هذه الصفحة. حدّث الصفحة وحاول مرة ثانية.", false, accessUser, stats), 403);
+        return adminHtml(forceUpdatePage(current, "رُفض الحفظ: الطلب لم يأتِ من هذه الصفحة. حدّث الصفحة وحاول مرة ثانية.", false, accessUser, stats, reports), 403);
       }
       const form = await request.formData();
+      if (form.get("section") === "ban") {
+        const target = String(form.get("id") || "").trim();
+        if (!ID_RE.test(target)) return adminHtml(forceUpdatePage(current, "المعرّف غير صالح.", false, accessUser, stats, reports), 400);
+        const banned = form.get("banned") === "1";
+        await env.USER.get(env.USER.idFromName(target)).fetch("https://user/ban", { method: "POST", body: JSON.stringify({ banned }) });
+        return adminHtml(forceUpdatePage(current, banned ? "أُوقف الحساب، ولن يتصل بالخدمة." : "أُعيد الحساب.", true, accessUser, stats, reports));
+      }
       if (form.get("section") === "chat-store") {
         const next = { ...current, chatStore: form.get("chatStore") === "1" };
         await writeSettings(env, next);
-        return adminHtml(forceUpdatePage(next, next.chatStore ? "تخزين الرسائل المنتظرة يعمل الآن." : "أُوقف تخزين الرسائل. تنتظر في جوال المرسل حتى يتصل الطرفان.", true, accessUser, stats));
+        return adminHtml(forceUpdatePage(next, next.chatStore ? "تخزين الرسائل المنتظرة يعمل الآن." : "أُوقف تخزين الرسائل. تنتظر في جوال المرسل حتى يتصل الطرفان.", true, accessUser, stats, reports));
       }
       if (form.get("section") === "service") {
         const next = { ...current, serviceOn: form.get("serviceOn") === "1" };
         await writeSettings(env, next);
-        return adminHtml(forceUpdatePage(next, next.serviceOn ? "الخدمة تعمل الآن." : "أُوقفت الخدمة. المستخدمون يرون شاشة التوقف.", true, accessUser, stats));
+        return adminHtml(forceUpdatePage(next, next.serviceOn ? "الخدمة تعمل الآن." : "أُوقفت الخدمة. المستخدمون يرون شاشة التوقف.", true, accessUser, stats, reports));
       }
       const build = Number(form.get("build"));
       if (!Number.isInteger(build) || build < 1 || build > 100000) {
-        return adminHtml(forceUpdatePage(current, "رقم الإصدار غير صالح.", false, accessUser, stats), 400);
+        return adminHtml(forceUpdatePage(current, "رقم الإصدار غير صالح.", false, accessUser, stats, reports), 400);
       }
       const on = form.get("enabled") === "1";
       const enforce = form.get("enforce") === "1";
       const next = form.get("section") === "update-android" ? { ...current, androidEnabled: on, androidBuild: build, androidEnforce: enforce }
         : { ...current, enabled: on, build, enforce };
       await writeSettings(env, next);
-      return adminHtml(forceUpdatePage(next, "تم الحفظ، والتغيير يسري الآن.", true, accessUser, stats));
+      return adminHtml(forceUpdatePage(next, "تم الحفظ، والتغيير يسري الآن.", true, accessUser, stats, reports));
     }
 
     // التحديث الإلزامي: التطبيق يسأل عن أقل رقم بناء مسموح. من يفتح العنوان في المتصفح يرى صفحة التحديث.
@@ -721,7 +754,7 @@ export class Stats extends DurableObject {
       return new Response(null, { status: 204 });
     }
 
-    const empty = () => ({ active: 0, new: 0, attempts: 0, accepted: 0 });
+    const empty = () => ({ active: 0, new: 0, attempts: 0, accepted: 0, stored: 0 });
     const today = riyadhDay();
 
     // تصدير كل الأيام وكل الدول
@@ -730,9 +763,9 @@ export class Stats extends DurableObject {
       for (const row of sql.exec("SELECT day, country, metric, n FROM counts ORDER BY day, country")) {
         ((table[row.day] ||= {})[row.country] ||= empty())[row.metric] = row.n;
       }
-      const lines = ["day,country,active_devices,new_devices,call_attempts,accepted_calls"];
+      const lines = ["day,country,active_devices,new_devices,call_attempts,accepted_calls,stored_messages"];
       for (const [dayKey, countries] of Object.entries(table)) {
-        for (const [code, r] of Object.entries(countries)) lines.push([dayKey, code, r.active, r.new, r.attempts, r.accepted].join(","));
+        for (const [code, r] of Object.entries(countries)) lines.push([dayKey, code, r.active, r.new, r.attempts, r.accepted, r.stored].join(","));
       }
       return new Response(lines.join("\n") + "\n");
     }
@@ -818,6 +851,7 @@ export class User extends DurableObject {
     this.recentInvites = []; // حد بسيط للإزعاج: 10 دعوات في الدقيقة لكل مستخدم
     this.recentPresence = []; // و30 سؤالًا عن المتاحين في الدقيقة
     this.recentChat = [];     // و120 رسالة محادثة في الدقيقة
+    this.recentReports = [];  // و5 بلاغات في الساعة
   }
 
   // ---- طابور الرسائل المنتظرة (SQLite). الجدول يُنشأ عند أول رسالة فقط، حتى لا تُنشأ قاعدة لمعرّف لا صاحب له ----
@@ -884,6 +918,19 @@ export class User extends DurableObject {
       const blocked = (await this.ctx.storage.get("blocked")) || [];
       return Response.json({ until: blocked.includes(url.searchParams.get("from")) ? 0 : until });
     }
+    // إيقاف حساب مسيء أو إعادته، من صفحة التحكم فقط (لا يصل من الإنترنت: المسار العام دائمًا /user/<id>)
+    if (url.pathname === "/ban") {
+      const { banned } = await request.json();
+      if (banned) {
+        await this.ctx.storage.put("banned", true);
+        for (const ws of this.ctx.getWebSockets()) {
+          try { ws.send(JSON.stringify({ type: "rejected", reason: "banned" })); ws.close(4005, "banned"); } catch {}
+        }
+      } else {
+        await this.ctx.storage.delete("banned");
+      }
+      return new Response(null, { status: 204 });
+    }
     // مفتاح التشفير العام لصاحب هذا المعرّف. من حظره صاحب المعرّف لا يأخذه.
     if (url.pathname === "/chat-key") {
       const blocked = (await this.ctx.storage.get("blocked")) || [];
@@ -895,7 +942,7 @@ export class User extends DurableObject {
       const message = await request.json();
       const blocked = (await this.ctx.storage.get("blocked")) || [];
       // المحظور لا يعرف أنه محظور: يرى الرسالة «أُرسلت» ولا تصل
-      if (blocked.includes(message.from)) return Response.json({ status: "stored" });
+      if (blocked.includes(message.from)) return Response.json({ status: "stored", masked: true });
       if ((await this.ctx.storage.get("keyHash")) === undefined) return Response.json({ status: "not-found" });
       const sockets = this.online();
       const isAck = message.type === "chat-ack";
@@ -916,7 +963,7 @@ export class User extends DurableObject {
       }
       if (stored) for (const ws of sockets) { try { ws.send(JSON.stringify(wire)); } catch {} }
       // رسالة تنتظر صاحبها: إشعار يوقظ جواله. لا إشعار لتأكيدات الوصول والقراءة.
-      if (stored && !isAck) {
+      if (stored && !isAck && !message.silent) {
         const alert = await this.ctx.storage.get("alertPush");
         if (alert) {
           this.ctx.waitUntil(sendChatPush(this.env, alert, message).then(async (result) => {
@@ -951,6 +998,10 @@ export class User extends DurableObject {
       if (msg?.type !== "register" || typeof msg.key !== "string" || msg.key.length < 32 || msg.key.length > 200) {
         return ws.close(1008, "Register first");
       }
+      if (await this.ctx.storage.get("banned")) {
+        reply({ type: "rejected", reason: "banned" });
+        return ws.close(4005, "banned");
+      }
       if (buildRejected(await readSettings(this.env), msg)) {
         reply({ type: "rejected", reason: "update-required" });
         return ws.close(4004, "update-required");
@@ -978,6 +1029,7 @@ export class User extends DurableObject {
     const to = msg?.to;
     // «حذف بياناتي»: يمحو كل ما يحتفظ به الخادم عن هذا المعرّف (بصمة المفتاح ورمز الإشعارات)
     if (msg?.type === "delete-account") {
+      this.queueRows("DELETE FROM queue"); // الرسائل المنتظرة تُحذف صراحة مع بقية البيانات
       await this.ctx.storage.deleteAll();
       reply({ type: "account-deleted" });
       for (const socket of this.ctx.getWebSockets()) { try { socket.close(4003, "deleted"); } catch {} }
@@ -1037,8 +1089,10 @@ export class User extends DurableObject {
       if (this.recentChat.length >= 120) return reply({ type: "chat-sent", to, id: msg.id, status: "rate-limited" });
       this.recentChat.push(now);
       const res = await this.env.USER.get(this.env.USER.idFromName(to))
-        .fetch("https://user/chat", { method: "POST", body: JSON.stringify({ type: "chat", from: att.id, id: msg.id, payload: msg.payload, store: msg.store === true }) })
+        .fetch("https://user/chat", { method: "POST", body: JSON.stringify({ type: "chat", from: att.id, id: msg.id, payload: msg.payload, store: msg.store === true, silent: msg.silent === true }) })
         .then((r) => r.json()).catch(() => ({ status: "unavailable" }));
+      // عدّاد يومي للرسائل التي انتظرت في الخادم، ليرى صاحب التطبيق قربه من الحد المجاني
+      if (res.status === "stored" && !res.masked) bumpStat(this.env, this.ctx, { metric: "stored", country: att.country });
       return reply({ type: "chat-sent", to, id: msg.id, status: res.status });
     }
     // تأكيد من المستلم: delivered (وصلت جواله) أو read (قرأها). يحذف الرسائل من طابوره ويبلّغ المرسل.
@@ -1063,6 +1117,21 @@ export class User extends DurableObject {
       if (typeof to !== "string" || !ID_RE.test(to) || to === att.id) return;
       await this.deliver(to, { type: "typing", from: att.id, on: msg.on === true });
       return;
+    }
+    // بلاغ عن مستخدم مسيء. المحتوى مشفّر بين الجوالين فلا يراه الخادم: المبلِّغ يرفق ما يختاره من نص.
+    // يُحفظ آخر 100 بلاغ، ويراها صاحب التطبيق في صفحة التحكم ليوقف الحساب إن لزم.
+    if (msg?.type === "report") {
+      const reported = msg.id;
+      if (typeof reported !== "string" || !ID_RE.test(reported) || reported === att.id) return;
+      const now = Date.now();
+      this.recentReports = this.recentReports.filter((t) => now - t < 3600000);
+      if (this.recentReports.length >= 5) return reply({ type: "report-saved", id: reported });
+      this.recentReports.push(now);
+      const reason = ["spam", "abuse", "fraud", "other"].includes(msg.reason) ? msg.reason : "other";
+      const text = typeof msg.text === "string" ? msg.text.slice(0, 1500) : "";
+      await this.env.REPORTS.get(this.env.REPORTS.idFromName("abuse"))
+        .fetch("https://reports/add", { method: "POST", body: JSON.stringify({ reporter: att.id, reported, reason, text, country: att.country }) }).catch(() => {});
+      return reply({ type: "report-saved", id: reported });
     }
     // «متاح للحديث»: يضيء نصف ساعة ثم ينطفئ وحده. نحفظ وقت الانتهاء فقط.
     if (msg?.type === "available") {

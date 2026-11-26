@@ -109,7 +109,7 @@ const privacy = {
         "لا إعلانات، ولا تتبّع إعلاني، ولا أدوات تحليل من أطراف أخرى، ولا نبيع أي بيانات. نحتفظ بإحصاءات استخدام مجمّعة نشرحها أدناه.",
       ]],
       ["ما يبقى في جوالك فقط", [
-        "جهات الاتصال التي تضيفها داخل التطبيق وأسماؤها، وسجل مكالماتك، واللغة المختارة.",
+        "جهات الاتصال التي تضيفها داخل التطبيق وأسماؤها، وسجل مكالماتك، ومحادثاتك النصية، واللغة المختارة.",
         "هذه البيانات لا تُرفع إلى خادمنا.",
       ]],
       ["ما يصل إلى خادمنا", [
@@ -121,6 +121,10 @@ const privacy = {
         "يسأل التطبيق الخادم عند فتحه عن حالة الخدمة وأحدث إصدار مطلوب.",
         "«متاح للحديث» اختياري. إذا فعّلته يحفظ الخادم مع معرّفك وقت انتهاء الحالة فقط (نصف ساعة)، ثم يتجاهله. ويراك متاحًا من أضافك إلى جهات اتصاله، إلا من حظرته.",
         "ليعرف تطبيقك من هو متاح، يسأل الخادم وهو مفتوح عن معرّفات مفضّليك، وعن معرّفات بقية جهات اتصالك حين تفتح قائمتها. الخادم يجيب ولا يحفظ السؤال ولا هذه المعرّفات، ولا تُرسل الأسماء.",
+        "المحادثات النصية مشفّرة بين الجوالين. مفتاح التشفير الخاص يبقى في جوالك، والخادم يحتفظ بمفتاحك العام فقط ليشفّر لك أصدقاؤك رسائلهم. لا نستطيع قراءة رسائلك.",
+        "رسالة لمن تطبيقه مفتوح تُمرَّر ولا تُخزَّن. وإن كان غير متصل تنتظره مشفّرة في خادمنا حتى يستلمها ثم تُحذف، وبحد أقصى 7 أيام. ومعها تأكيدات الوصول والقراءة إن كانت مفعّلة. «يكتب الآن» يُمرَّر ولا يُخزَّن.",
+        "إشعار الرسالة يمر عبر خدمة Apple للإشعارات حاملًا الرسالة مشفّرة، ويفك جوالك تشفيرها قبل عرضها. نحتفظ برمز إشعارات جهازك لهذا الغرض، ونحذفه إن لم يعد صالحًا.",
+        "إذا بلّغت عن مستخدم نحتفظ ببلاغك: معرّفك ومعرّفه والسبب ودولتك التقريبية وآخر ثلاث رسائل وصلتك منه. نحتفظ بآخر 100 بلاغ، وقد نوقف حسابًا مسيئًا.",
       ]],
       ["إحصاءات الاستخدام", [
         "نعدّ يوميًا لكل دولة: الأجهزة التي اتصل تطبيقها بالخادم، والأجهزة الجديدة، ومحاولات الاتصال، والمكالمات التي قبلها الطرف الآخر. هذا العدّ تلقائي لكل المستخدمين، وغرضه معرفة حجم الاستخدام وتوزيعه.",
@@ -128,6 +132,7 @@ const privacy = {
         "رمز الدولة يبقى مع اتصال تطبيقك المفتوح بالخادم ومع غرفة المكالمة ما داما نشطين، ثم يزول. لا نخزّنه مع معرّفك.",
         "حتى لا يُعدّ جهازك مرتين في اليوم نحتفظ ببصمة مشفّرة لمعرّفك بمفتاح يتغير كل يوم، وتُحذف مع بداية اليوم التالي.",
         "ما يبقى بعد ذلك أعداد مجمّعة لكل دولة فقط، بلا معرّفات ولا عناوين.",
+        "نعدّ كذلك يوميًا لكل دولة عدد الرسائل النصية التي انتظرت في الخادم، بلا محتوى ولا معرّفات.",
       ]],
       ["المكالمات والاتصال المباشر", [
         "الصوت ينتقل مباشرة بين الجهازين ومشفّرًا بينهما (DTLS-SRTP)، ولا يمر بخادمنا.",
@@ -149,7 +154,7 @@ const privacy = {
       ]],
       ["الاحتفاظ والحذف", [
         "المعرّف وبصمة المفتاح ورمز الإشعارات وقائمة الحظر تبقى في الخادم إلى أن تحذفها.",
-        "من داخل التطبيق: «الإعدادات» ثم «حذف بياناتي» (في الإصدارات الأقدم: «عن التطبيق»). يحذف هذا من الخادم معرّفك وبصمة المفتاح ورمز الإشعارات وقائمة الحظر، ويحذف من جوالك المعرّف والمفتاح واسم العرض وجهات الاتصال وسجل المكالمات، ثم يبدأ التطبيق بمعرّف جديد. التطبيق يثبت ملكيتك للمعرّف بالمفتاح المحفوظ في جوالك.",
+        "من داخل التطبيق: «الإعدادات» ثم «حذف بياناتي» (في الإصدارات الأقدم: «عن التطبيق»). يحذف هذا من الخادم معرّفك وبصمة المفتاح ورمز الإشعارات وقائمة الحظر، ويحذف من جوالك المعرّف والمفتاح واسم العرض وجهات الاتصال وسجل المكالمات والمحادثات ومفتاح التشفير، ثم يبدأ التطبيق بمعرّف جديد. الرسائل التي تنتظرك في الخادم تُحذف معه. التطبيق يثبت ملكيتك للمعرّف بالمفتاح المحفوظ في جوالك.",
         "حذف التطبيق من الجوال يحذف جهات الاتصال وسجل المكالمات واسم العرض. في الآيفون، المعرّف والمفتاح محفوظان في سلسلة المفاتيح، وقد يُبقيهما النظام بعد حذف التطبيق فيُستخدمان من جديد عند إعادة التثبيت. في أندرويد يُحذفان مع التطبيق، ولا يُنسخان احتياطيًا. لحذفهما من الخادم أيضًا استخدم «حذف بياناتي» قبل حذف التطبيق.",
         "الأعداد المجمّعة السابقة تبقى بعد حذف بياناتك، لأنها لا ترتبط بك.",
         "إذا لم يعد التطبيق عندك، تواصل معنا. رابط الدعوة وحده لا يثبت أن المعرّف لك، فسنطلب تأكيدًا إضافيًا قبل الحذف.",
@@ -175,7 +180,7 @@ const privacy = {
         "No ads, no advertising tracking, no third-party analytics tools, and we do not sell any data. We keep aggregated usage statistics, described below.",
       ]],
       ["What stays on your phone only", [
-        "The contacts you add inside the app and their names, your call history, and your chosen language.",
+        "The contacts you add inside the app and their names, your call history, your text chats, and your chosen language.",
         "This data is not uploaded to our server.",
       ]],
       ["What reaches our server", [
@@ -187,6 +192,10 @@ const privacy = {
         "When the app opens, it asks the server for the service status and the minimum required version.",
         "“Available to talk” is optional. If you turn it on, the server stores only the time the status ends (half an hour) alongside your identifier, then ignores it. People who have you in their contacts can see that you are available, except anyone you blocked.",
         "To show who is available, your app asks the server while it is open about the identifiers of your favorites, and about the identifiers of your other contacts when you open the contacts list. The server answers and does not store the question or those identifiers. Names are never sent.",
+        "Text chats are encrypted between the two phones. The private encryption key stays on your phone, and the server keeps only your public key so friends can encrypt their messages to you. We cannot read your messages.",
+        "A message to someone whose app is open is passed along and not stored. If they are offline, it waits encrypted on our server until they receive it and is then deleted, after 7 days at most. Delivery and read receipts, if enabled, travel the same way. “Typing” is passed along and never stored.",
+        "The notification for a message goes through Apple's push service carrying the encrypted message, and your phone decrypts it before showing it. We keep your device's notification token for this purpose and delete it when it stops working.",
+        "If you report a user, we keep your report: your identifier, theirs, the reason, your approximate country, and the last three messages you received from them. We keep the latest 100 reports and may suspend an abusive account.",
       ]],
       ["Usage statistics", [
         "Each day, per country, we count: devices whose app connected to the server, new devices, call attempts, and calls the other person accepted. This counting is automatic for all users, and its purpose is to understand how much the app is used and where.",
@@ -194,6 +203,7 @@ const privacy = {
         "The country code stays with your app's open connection to the server and with the call room while they are active, then it is gone. We do not store it with your identifier.",
         "So that your device is not counted twice in a day, we keep a hash of your identifier made with a key that changes every day. It is deleted at the start of the next day.",
         "What remains afterwards is aggregated counts per country only, with no identifiers and no addresses.",
+        "We also count, per day and country, how many text messages waited on the server, with no content and no identifiers.",
       ]],
       ["Calls and direct connection", [
         "Audio travels directly between the two devices, encrypted between them (DTLS-SRTP). It does not pass through our server.",
@@ -215,7 +225,7 @@ const privacy = {
       ]],
       ["Retention and deletion", [
         "The identifier, key hash, notification token, and block list remain on the server until you delete them.",
-        "Inside the app: “Settings”, then “Delete my data” (in older versions: “About”). This deletes your identifier, key hash, notification token, and block list from the server, and deletes the identifier, key, display name, contacts, and call history from your phone. The app then starts with a new identifier. The app proves you own the identifier with the key stored on your phone.",
+        "Inside the app: “Settings”, then “Delete my data” (in older versions: “About”). This deletes your identifier, key hash, notification token, and block list from the server, and deletes the identifier, key, display name, contacts, call history, chats, and encryption key from your phone. The app then starts with a new identifier. Messages waiting for you on the server are deleted with it. The app proves you own the identifier with the key stored on your phone.",
         "Deleting the app from your phone deletes your contacts, call history, and display name. On iPhone, the identifier and key are stored in the Keychain, and the system may keep them after the app is deleted, so they can be used again if you reinstall. On Android they are deleted with the app and are not backed up. To delete them from the server as well, use “Delete my data” before deleting the app.",
         "Past aggregated counts remain after you delete your data, because they are not linked to you.",
         "If you no longer have the app, contact us. An invite link alone does not prove the identifier is yours, so we will ask for additional confirmation before deleting.",

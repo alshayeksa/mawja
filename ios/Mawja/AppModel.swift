@@ -286,6 +286,11 @@ final class AppModel: ObservableObject {
             isActive = false
             if requiredUpdate == nil { requiredUpdate = Config.updateURL }
             checkStatus() // يجلب رابط المتجر الصحيح
+        case "rejected" where message["reason"] as? String == "banned":
+            // أوقف صاحب التطبيق هذا الحساب بعد بلاغات
+            isActive = false
+            notice = tr("أُوقف هذا الحساب لمخالفته شروط الاستخدام. للاستفسار راسل الدعم من صفحة «عن التطبيق».",
+                        "This account has been suspended for violating the terms of use. To ask about it, contact support from the About page.")
         case "rejected", "replaced":
             // هوية مستخدمة من جهاز آخر: لا نعيد المحاولة تلقائيًا
             isActive = false

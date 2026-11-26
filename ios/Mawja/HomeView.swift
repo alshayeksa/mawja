@@ -307,7 +307,7 @@ struct HomeView: View {
             ForEach(peers, id: \.self) { id in
                 let peer = ChatPeer(id: id, name: model.chatName(for: id))
                 Button { openChat = peer } label: {
-                    ChatRow(name: peer.name, id: id, last: model.chat.messages(with: id).last,
+                    ChatRow(name: peer.name, id: id, last: model.chat.lastMessage(with: id),
                             unread: model.chat.unread(id), typing: model.chat.typing.contains(id))
                 }
                 .buttonStyle(.plain)

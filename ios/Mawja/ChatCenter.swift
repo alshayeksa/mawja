@@ -18,6 +18,21 @@ struct ChatMessage: Codable, Identifiable, Equatable {
     var replyTo: String?
     /// وصلت ولم يستطع هذا الجوال فكّها (مفتاح تغيّر)
     var unreadable: Bool?
+    /// تفاعلي وتفاعل الطرف الآخر برمز على هذه الرسالة
+    var reactionMine: String?
+    var reactionTheirs: String?
+    /// حذفها مرسلها عند الطرفين
+    var deleted: Bool?
+    /// سطر تنبيه من التطبيق لا رسالة (مثل تغيّر مفتاح تشفير الطرف الآخر)
+    var note: String?
+}
+
+/// رسالة تحكم لم يقبلها الخادم بعد (تفاعل أو حذف عند الطرفين). تُحفظ ليُعاد إرسالها.
+private struct PendingControl: Codable, Equatable {
+    let id: String
+    let peer: String
+    let json: String
+    let silent: Bool
 }
 
 /// المحادثات النصية: التخزين في الجوال، التشفير، والإرسال والاستقبال عبر قناة المستخدم.
@@ -46,6 +61,9 @@ final class ChatCenter: ObservableObject {
     private var keys: [String: String] = UserDefaults.standard.dictionary(forKey: "chat.keys") as? [String: String] ?? [:] {
         didSet { UserDefaults.standard.set(keys, forKey: "chat.keys") }
     }
+    private var controls: [PendingControl] = (UserDefaults.standard.data(forKey: "chat.controls")).flatMap { try? JSONDecoder().decode([PendingControl].self, from: $0) } ?? [] {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(controls), forKey: "chat.controls") }
+    }
     private var relayed: [String: Date] = [:]          // مُرّرت لتطبيق متصل وننتظر تأكيد استلامها
     private var typingExpiry: [String: Task<Void, Never>] = [:]
     private var lastTypingSent = Date.distantPast
@@ -70,7 +88,10 @@ final class ChatCenter: ObservableObject {
 
     func messages(with peer: String) -> [ChatMessage] { conversations[peer] ?? [] }
 
-    func unread(_ peer: String) -> Int { messages(with: peer).filter { !$0.mine && $0.state != .read }.count }
+    func unread(_ peer: String) -> Int { messages(with: peer).filter { !$0.mine && $0.state != .read && $0.note == nil }.count }
+
+    /// آخر رسالة حقيقية (لا سطر تنبيه) لعرضها في قائمة المحادثات
+    func lastMessage(with peer: String) -> ChatMessage? { messages(with: peer).last { $0.note == nil } ?? messages(with: peer).last }
 
     var totalUnread: Int { conversations.keys.reduce(0) { $0 + unread($1) } }
 
@@ -111,7 +132,7 @@ final class ChatCenter: ObservableObject {
     func handle(_ message: [String: Any]) -> Bool {
         guard let type = message["type"] as? String else { return false }
         switch type {
-        case "chat-key-saved":
+        case "chat-key-saved", "report-saved":
             return true
         case "chat-keys":
             var updated = keys
@@ -129,6 +150,12 @@ final class ChatCenter: ObservableObject {
             return true
         case "chat-sent":
             guard let peer = message["to"] as? String, let id = message["id"] as? String else { return true }
+            // رسالة تحكم: قبلها الخادم (أو لا مستلم لها) فتخرج من قائمة الانتظار
+            if controls.contains(where: { $0.id == id }) {
+                let status = message["status"] as? String
+                if status == "relayed" || status == "stored" || status == "not-found" { controls.removeAll { $0.id == id } }
+                return true
+            }
             switch message["status"] as? String {
             case "relayed":
                 relayed[id] = Date()
@@ -186,9 +213,70 @@ final class ChatCenter: ObservableObject {
         _ = transmit?(wire)
     }
 
+    // MARK: التفاعل والحذف والإبلاغ
+
+    static let reactions = ["👍", "❤️", "😂", "😮", "😢", "🙏"]
+
+    /// يتفاعل برمز على رسالة. الرمز نفسه مرة ثانية، أو nil، يزيل التفاعل.
+    func react(_ emoji: String?, to messageID: String, with peer: String) {
+        guard available, let current = messages(with: peer).first(where: { $0.id == messageID }), current.note == nil else { return }
+        let next = emoji == current.reactionMine ? nil : emoji
+        update(peer, messageID) { $0.reactionMine = next }
+        sendControl(["t": "react", "m": messageID, "e": next ?? ""], to: peer, silent: next == nil) // إزالة التفاعل بلا إشعار
+    }
+
+    /// يحذف رسالتي عند الطرفين: تبقى مكانها بعبارة «حُذفت هذه الرسالة»
+    func deleteForBoth(_ messageID: String, with peer: String) {
+        guard available, let current = messages(with: peer).first(where: { $0.id == messageID }), current.mine else { return }
+        update(peer, messageID) { item in
+            item.text = ""
+            item.deleted = true
+            item.reactionMine = nil
+            item.reactionTheirs = nil
+        }
+        sendControl(["t": "delete", "m": messageID], to: peer, silent: true)
+    }
+
+    /// يحذف الرسالة من هذا الجوال فقط
+    func deleteLocally(_ messageID: String, with peer: String) {
+        guard var list = conversations[peer] else { return }
+        list.removeAll { $0.id == messageID }
+        conversations[peer] = list
+        save(peer)
+    }
+
+    private func sendControl(_ content: [String: Any], to peer: String, silent: Bool) {
+        guard let data = try? JSONSerialization.data(withJSONObject: content), let json = String(data: data, encoding: .utf8) else { return }
+        let control = PendingControl(id: Identity.randomBase64URL(bytes: 16), peer: peer, json: json, silent: silent)
+        controls.append(control)
+        if controls.count > 200 { controls.removeFirst(controls.count - 200) }
+        deliver(control)
+    }
+
+    private func deliver(_ control: PendingControl) {
+        guard let key = keys[control.peer],
+              let content = try? JSONSerialization.jsonObject(with: Data(control.json.utf8)) as? [String: Any],
+              let payload = try? ChatCrypto.seal(content, fromID: myID(), toID: control.peer, messageID: control.id, recipientPublic: key) else { return }
+        var wire: [String: Any] = ["type": "chat", "to": control.peer, "id": control.id, "payload": payload]
+        if control.silent { wire["silent"] = true }
+        _ = transmit?(wire)
+    }
+
+    /// يبلّغ صاحب التطبيق عن هذا الشخص. المحتوى مشفّر فلا يراه الخادم، فنرفق آخر ثلاث رسائل وصلت منه إن وافق المستخدم.
+    /// يعيد false إن لم يكن هناك اتصال.
+    func report(_ peer: String, reason: String, includeMessages: Bool) -> Bool {
+        var wire: [String: Any] = ["type": "report", "id": peer, "reason": reason]
+        if includeMessages {
+            let recent = messages(with: peer).filter { !$0.mine && $0.note == nil && !$0.text.isEmpty }.suffix(3).map { String($0.text.prefix(400)) }
+            wire["text"] = recent.joined(separator: "\n---\n")
+        }
+        return transmit?(wire) ?? false
+    }
+
     /// يعيد إرسال ما لم يقبله الخادم، وما مُرّر لتطبيق متصل ولم يُؤكَّد استلامه خلال 8 ثوانٍ (يطلب تخزينه)
     private func retryPending() {
         guard available else { return }
+        for control in controls { deliver(control) }
         for (peer, messages) in conversations {
             for message in messages where message.mine {
                 if message.state == .pending {
@@ -224,9 +312,36 @@ final class ChatCenter: ObservableObject {
             return
         }
         var incoming: ChatMessage
-        if let opened = try? ChatCrypto.open(payload, fromID: peer, toID: myID(), messageID: id), let text = opened.content["b"] as? String {
-            // أول مفتاح نراه لهذا الطرف يُحفظ. الرسالة لا تُفك أصلًا إلا بالمفتاح الذي تحمله.
-            if keys[peer] == nil { keys[peer] = opened.senderPublic }
+        let opened = try? ChatCrypto.open(payload, fromID: peer, toID: myID(), messageID: id)
+        if let opened {
+            // مفتاح مختلف عن المحفوظ: الطرف الآخر بدّل جواله أو أعاد التثبيت (أو منتحل). نحفظ الجديد وننبّه المستخدم.
+            if let known = keys[peer], known != opened.senderPublic, !messages(with: peer).isEmpty {
+                conversations[peer, default: []].append(ChatMessage(id: Identity.randomBase64URL(bytes: 16), mine: false, text: "", date: Date(), state: .read, note: "key"))
+            }
+            if keys[peer] != opened.senderPublic { keys[peer] = opened.senderPublic }
+            // رسائل التحكم تُطبَّق على رسالة سابقة ولا تُعرض
+            let kind = opened.content["t"] as? String
+            if kind == "react" || kind == "delete" {
+                if let target = opened.content["m"] as? String {
+                    if kind == "react" {
+                        let emoji = (opened.content["e"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(8)) }
+                        update(peer, target) { $0.reactionTheirs = emoji }
+                    } else {
+                        update(peer, target) { item in
+                            guard !item.mine else { return } // لا يحذف إلا رسائله هو
+                            item.text = ""
+                            item.deleted = true
+                            item.reactionMine = nil
+                            item.reactionTheirs = nil
+                        }
+                    }
+                }
+                save(peer)
+                _ = transmit?(["type": "chat-ack", "to": peer, "ids": [id], "state": "delivered"])
+                return
+            }
+        }
+        if let opened, let text = opened.content["b"] as? String {
             let sentAt = (opened.content["ts"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) } ?? Date()
             incoming = ChatMessage(id: id, mine: false, text: String(text.prefix(4000)), date: min(sentAt, Date()), state: .delivered,
                                    replyTo: opened.content["r"] as? String)
@@ -295,6 +410,7 @@ final class ChatCenter: ObservableObject {
     func deleteEverything() {
         for peer in Array(conversations.keys) { deleteConversation(peer) }
         keys = [:]
+        controls = []
         relayed = [:]
         typing = []
     }

@@ -35,9 +35,12 @@ final class NotificationService: UNNotificationServiceExtension {
         if shared?.preview != false,
            let from, let id = info["id"] as? String, let payload = info["payload"] as? String,
            let me = Keychain.read(ChatCrypto.ownerAccount), let key = ChatCrypto.existingKey(),
-           let opened = try? ChatCrypto.open(payload, fromID: from, toID: me, messageID: id, recipient: key),
-           let text = opened.content["b"] as? String, !text.isEmpty {
-            content.body = text
+           let opened = try? ChatCrypto.open(payload, fromID: from, toID: me, messageID: id, recipient: key) {
+            if let text = opened.content["b"] as? String, !text.isEmpty {
+                content.body = text
+            } else if opened.content["t"] as? String == "react", let emoji = opened.content["e"] as? String, !emoji.isEmpty {
+                content.body = arabic ? "تفاعل بـ \(emoji) على رسالتك" : "Reacted \(emoji) to your message"
+            }
         }
         contentHandler(content)
     }

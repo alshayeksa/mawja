@@ -303,6 +303,21 @@ async function signalingTests() {
     assert((await a.next("chat-keys")).keys.length === 0, "a blocked user gets no key");
     await sleep(300);
     assert(!b.has("chat") && !b.has("typing"), "nothing from a blocked user is delivered");
+    // «حذف بياناتي» يمحو ما ينتظر صاحبه في الخادم: من يأخذ المعرّف بعده لا يستلم شيئًا
+    const cId = roomId(), cKey = key();
+    let c = await app(cId, cKey); await c.next("registered");
+    c.close(); await c.closed; await sleep(300);
+    a.send({ type: "chat", to: cId, id: roomId(), payload: "waiting" });
+    while ((await a.next("chat-sent")).status !== "stored") { /* ردود رسائل سابقة */ }
+    c = await app(cId, cKey); await c.next("registered");
+    assert((await c.next("chat")).payload === "waiting", "the message was queued");
+    c.send({ type: "delete-account" }); await c.next("account-deleted");
+    await c.closed; await sleep(300);
+    c = await app(cId, key());
+    assert((await c.next("registered")).created === true, "the identifier is free again");
+    await sleep(400);
+    assert(!c.has("chat"), "queued messages must be deleted with the account");
+    c.close();
     // مستخدم غير موجود، ورسالة أكبر من الحد
     a.send({ type: "chat", to: roomId(), id: roomId(), payload: "x" });
     assert((await a.next("chat-sent")).status === "not-found", "unknown recipient");
@@ -585,6 +600,33 @@ async function accessTests() {
       await statusBecomes("stored");
       a.close();
     });
+    await test("البلاغات: بلاغ يظهر في صفحة التحكم، وإيقاف الحساب يمنع اتصاله، وإعادته تعيده", async () => {
+      const key = () => roomId() + roomId();
+      const open = async (id, k) => { const c = client(id, null, null); await new Promise((r) => c.ws.addEventListener("open", r)); c.send({ type: "register", key: k }); return c; };
+      const aId = roomId(), bId = roomId(), bKey = key();
+      const a = await open(aId, key()); await a.next("registered");
+      const b = await open(bId, bKey); await b.next("registered");
+      a.send({ type: "report", id: bId, reason: "abuse", text: "رسالة مسيئة <script>" });
+      assert((await a.next("report-saved")).id === bId, "report acknowledged");
+      a.send({ type: "report", id: aId, reason: "spam" }); // لا يبلّغ عن نفسه
+      const page = await (await fetch(BASE + "/forceupdate", { headers: { "Cf-Access-Jwt-Assertion": token() } })).text();
+      assert(page.includes("البلاغات") && page.includes(bId) && page.includes("محتوى مسيء"), "report listed on the admin page");
+      assert(page.includes("رسالة مسيئة &lt;script&gt;") && !page.includes("مسيئة <script>"), "report text must be escaped");
+      assert((await save(null, { section: "ban", banned: "1", id: bId })).status === 403, "ban without token");
+      assert((await save(token(), { section: "ban", banned: "1", id: "not-an-id" })).status === 400, "invalid id");
+      // الإيقاف: يُقطع اتصاله فورًا، ولا يسجّل من جديد
+      const banned = await save(token(), { section: "ban", banned: "1", id: bId });
+      assert(banned.ok && (await banned.text()).includes("أُوقف الحساب"), "ban saved");
+      assert((await b.next("rejected")).reason === "banned", "open connection is told and closed");
+      const again = await open(bId, bKey);
+      assert((await again.next("rejected")).reason === "banned", "a banned account cannot register");
+      a.send({ type: "chat", to: bId, id: roomId(), payload: "x" }); await a.next("chat-sent");
+      // الإعادة
+      await save(token(), { section: "ban", banned: "0", id: bId });
+      const back = await open(bId, bKey);
+      await back.next("registered");
+      for (const socket of [a, back]) socket.close();
+    });
     await test("إيقاف الخدمة من صفحة التحكم يرفض الاتصالات، وتشغيلها يعيدها", async () => {
       const info = async () => (await fetch(BASE + "/update", { headers: { Accept: "application/json" } })).json();
       const opens = async (path) => { const c = client(roomId(), path === "user" ? null : "host", null); const e = await Promise.race([c.closed, new Promise((r) => c.ws.addEventListener("open", () => r({ open: true })))]); c.close(); return Boolean(e.open); };
@@ -637,6 +679,11 @@ async function accessTests() {
         a.send({ type: "chat", to: bId, id: roomId(), payload: "x".repeat(3001) }); await a.next("chat-sent");
         await sleep(500);
         assert(calls.length === 2 && calls[1].body.payload === undefined, "oversized payload must not ride in the push");
+        // رسالة تحكم صامتة (حذف عند الطرفين مثلًا) تُخزَّن بلا إشعار
+        a.send({ type: "chat", to: bId, id: roomId(), payload: "control", silent: true });
+        assert((await a.next("chat-sent")).status === "stored", "silent message is stored");
+        await sleep(500);
+        assert(calls.length === 2, "a silent message must not push");
         // تأكيدات الوصول لا تُرسل إشعارًا، والرمز الذي لم يعد صالحًا يُحذف
         a.send({ type: "chat-ack", to: bId, ids: [roomId()], state: "read" });
         status = 410; reason = "Unregistered";

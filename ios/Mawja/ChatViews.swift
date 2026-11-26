@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// طرف محادثة مفتوحة
 struct ChatPeer: Identifiable, Equatable {
@@ -17,6 +18,11 @@ struct ChatView: View {
     @ObservedObject var chat: ChatCenter
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
+    @State private var replyingTo: ChatMessage?
+    @State private var reporting = false
+    @State private var reported = false
+    @State private var reportFailed = false
+    @State private var blocking = false
     @FocusState private var focused: Bool
 
     private var messages: [ChatMessage] { chat.messages(with: peer.id) }
@@ -59,6 +65,50 @@ struct ChatView: View {
             chat.typingChanged("", to: peer.id)
             if chat.openPeer == peer.id { chat.openPeer = nil }
         }
+        // الإبلاغ: السبب، ثم يُرسل البلاغ ومعه آخر ثلاث رسائل وصلت من هذا الشخص
+        .confirmationDialog(tr("الإبلاغ عن \(peer.name)", "Report \(peer.name)"), isPresented: $reporting, titleVisibility: .visible) {
+            Button(tr("إزعاج", "Spam")) { sendReport("spam") }
+            Button(tr("محتوى مسيء", "Abusive content")) { sendReport("abuse") }
+            Button(tr("احتيال", "Fraud")) { sendReport("fraud") }
+            Button(tr("سبب آخر", "Something else")) { sendReport("other") }
+            Button(tr("إلغاء", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(tr("رسائلك مشفّرة ولا نستطيع قراءتها. مع البلاغ تُرسل إلينا آخر ثلاث رسائل وصلتك من هذا الشخص، لنراجعها ونوقف الحساب إن لزم.",
+                    "Your messages are encrypted and we cannot read them. The report sends us the last three messages you received from this person, so we can review them and suspend the account if needed."))
+        }
+        .alert(tr("وصل بلاغك", "Report received"), isPresented: $reported) {
+            Button(tr("حظر \(peer.name)", "Block \(peer.name)"), role: .destructive) { block() }
+            Button(tr("ليس الآن", "Not now"), role: .cancel) {}
+        } message: {
+            Text(tr("سنراجعه خلال 24 ساعة. يمكنك حظر هذا الشخص الآن فلا تصلك رسائله ولا مكالماته.",
+                    "We will review it within 24 hours. You can block this person now so their messages and calls no longer reach you."))
+        }
+        .alert(tr("تعذّر إرسال البلاغ", "The report could not be sent"), isPresented: $reportFailed) {
+            Button(tr("حسنًا", "OK"), role: .cancel) {}
+        } message: {
+            Text(tr("يتطلب الإبلاغ اتصالًا بالخدمة. تحقق من اتصالك بالإنترنت ثم حاول مرة أخرى.",
+                    "Reporting requires a connection to the service. Check your internet connection and try again."))
+        }
+        .alert(tr("حظر هذا الشخص؟", "Block this person?"), isPresented: $blocking) {
+            Button(tr("حظر", "Block"), role: .destructive) { block() }
+            Button(tr("إلغاء", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(tr("لن تصلك رسائل «\(peer.name)» ولا مكالماته، ولن يُبلَّغ بأنك حظرته. يمكنك إلغاء الحظر من «الإعدادات» ← «المحظورون».",
+                    "You will no longer receive messages or calls from “\(peer.name)”, and they will not be told. You can unblock them from Settings > Blocked."))
+        }
+    }
+
+    private func sendReport(_ reason: String) {
+        if chat.report(peer.id, reason: reason, includeMessages: true) {
+            reported = true
+        } else {
+            reportFailed = true
+        }
+    }
+
+    private func block() {
+        model.block(id: peer.id, name: peer.name)
+        dismiss()
     }
 
     // MARK: الأعلى
@@ -82,6 +132,15 @@ struct ChatView: View {
                 }
             }
             Spacer(minLength: 8)
+            // الإبلاغ والحظر
+            Menu {
+                Button { reporting = true } label: { Label(tr("إبلاغ", "Report"), systemImage: "exclamationmark.bubble") }
+                Button(role: .destructive) { blocking = true } label: { Label(tr("حظر", "Block"), systemImage: "hand.raised") }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold)).foregroundStyle(Brand.glow)
+                    .frame(width: 36, height: 40)
+            }
+            .accessibilityLabel(tr("خيارات", "Options"))
             Button(action: onCall) {
                 Image(systemName: "phone.fill")
                     .font(.system(size: 17))
@@ -130,40 +189,118 @@ struct ChatView: View {
         return mine ? right : left
     }
 
+    /// نص مختصر لرسالة، للاقتباس في الرد
+    private func snippet(_ message: ChatMessage) -> String {
+        if message.deleted == true { return tr("رسالة محذوفة", "Deleted message") }
+        if message.unreadable == true { return tr("رسالة تعذّر فكّها", "Undecryptable message") }
+        return message.text
+    }
+
+    @ViewBuilder
     private func bubble(_ message: ChatMessage) -> some View {
+        if message.note != nil {
+            // تنبيه من التطبيق في وسط المحادثة
+            pill(tr("تغيّر مفتاح تشفير \(peer.name). يحدث هذا عند تبديل الجوال أو إعادة تثبيت موجة.",
+                    "\(peer.name)'s encryption key changed. This happens after switching phones or reinstalling Mawja."), systemImage: "key.fill")
+                .frame(maxWidth: .infinity)
+        } else {
+            messageBubble(message)
+        }
+    }
+
+    private func messageBubble(_ message: ChatMessage) -> some View {
         let mine = message.mine
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let gone = message.deleted == true || message.unreadable == true
+        let quoted = message.replyTo.flatMap { id in messages.first { $0.id == id } }
         // الوقت وعلامات الصح في طرف الفقاعة. الفقاعة بعرض محتواها، لا بعرض الشاشة.
-        return VStack(alignment: .trailing, spacing: 2) {
-            if message.unreadable == true {
-                Text(tr("رسالة تعذّر فكّ تشفيرها", "This message could not be decrypted"))
-                    .font(.tajawal(.subheadline)).italic().foregroundStyle(Brand.secondaryText)
-            } else {
-                Text(message.text)
-                    .font(.tajawal(.body))
-                    .foregroundStyle(mine ? Brand.ink : .white)
-                    .textSelection(.enabled)
+        return VStack(alignment: .trailing, spacing: 3) {
+            VStack(alignment: .trailing, spacing: 2) {
+                if let quoted {
+                    // الرسالة المردود عليها: اسم صاحبها وسطر منها
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(quoted.mine ? tr("أنت", "You") : peer.name)
+                            .font(.tajawal(.caption2, weight: .bold))
+                            .foregroundStyle(mine ? Brand.ink : Brand.glow)
+                        Text(snippet(quoted))
+                            .font(.tajawal(.caption))
+                            .foregroundStyle(mine ? Brand.ink.opacity(0.75) : Brand.secondaryText)
+                            .lineLimit(2)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background((mine ? Brand.ink.opacity(0.12) : Color.white.opacity(0.07)), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                if message.deleted == true {
+                    Text(tr("حُذفت هذه الرسالة", "This message was deleted"))
+                        .font(.tajawal(.subheadline)).italic().foregroundStyle(mine ? Brand.ink.opacity(0.6) : Brand.secondaryText)
+                } else if message.unreadable == true {
+                    Text(tr("رسالة تعذّر فكّ تشفيرها", "This message could not be decrypted"))
+                        .font(.tajawal(.subheadline)).italic().foregroundStyle(Brand.secondaryText)
+                } else {
+                    Text(message.text)
+                        .font(.tajawal(.body))
+                        .foregroundStyle(mine ? Brand.ink : .white)
+                }
+                HStack(spacing: 4) {
+                    Text(message.date, style: .time)
+                        .font(.tajawal(.caption2))
+                        .foregroundStyle(mine ? Brand.ink.opacity(0.6) : Brand.secondaryText)
+                    if mine { ticks(message.state) }
+                }
+                .environment(\.layoutDirection, .leftToRight)
             }
-            HStack(spacing: 4) {
-                Text(message.date, style: .time)
-                    .font(.tajawal(.caption2))
-                    .foregroundStyle(mine ? Brand.ink.opacity(0.6) : Brand.secondaryText)
-                if mine { ticks(message.state) }
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            .padding(.bottom, 6)
+            .fixedSize(horizontal: false, vertical: true)
+            .background {
+                if mine {
+                    shape.fill(LinearGradient(colors: [Brand.glow, Brand.mint], startPoint: .top, endPoint: .bottom))
+                } else {
+                    shape.fill(Color.white.opacity(0.055))
+                }
             }
-            .environment(\.layoutDirection, .leftToRight)
+            .overlay { if !mine { shape.strokeBorder(Brand.glow.opacity(0.22), lineWidth: 1) } }
+            .contentShape(.contextMenuPreview, shape)
+            // الضغط المطوّل: رد، تفاعل، نسخ، حذف
+            .contextMenu {
+                if !gone {
+                    Button { replyingTo = message; focused = true } label: { Label(tr("رد", "Reply"), systemImage: "arrowshape.turn.up.left") }
+                    Menu {
+                        ForEach(ChatCenter.reactions, id: \.self) { emoji in
+                            Button(emoji) { chat.react(emoji, to: message.id, with: peer.id) }
+                        }
+                        if message.reactionMine != nil {
+                            Button(role: .destructive) { chat.react(nil, to: message.id, with: peer.id) } label: {
+                                Label(tr("إزالة تفاعلي", "Remove my reaction"), systemImage: "xmark")
+                            }
+                        }
+                    } label: { Label(tr("تفاعل", "React"), systemImage: "face.smiling") }
+                    Button { UIPasteboard.general.string = message.text } label: { Label(tr("نسخ", "Copy"), systemImage: "doc.on.doc") }
+                }
+                if mine, message.deleted != true {
+                    Button(role: .destructive) { chat.deleteForBoth(message.id, with: peer.id) } label: {
+                        Label(tr("حذف عند الجميع", "Delete for everyone"), systemImage: "trash")
+                    }
+                }
+                Button(role: .destructive) { chat.deleteLocally(message.id, with: peer.id) } label: {
+                    Label(tr("حذف عندي", "Delete for me"), systemImage: "trash.slash")
+                }
+            }
+            // التفاعلان تحت الفقاعة
+            if message.reactionMine != nil || message.reactionTheirs != nil {
+                HStack(spacing: 3) {
+                    if let emoji = message.reactionTheirs { Text(emoji) }
+                    if let emoji = message.reactionMine, emoji != message.reactionTheirs { Text(emoji) }
+                }
+                .font(.system(size: 14))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .glass(Capsule())
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
-        .padding(.bottom, 6)
-        .fixedSize(horizontal: false, vertical: true)
-        .background {
-            if mine {
-                shape.fill(LinearGradient(colors: [Brand.glow, Brand.mint], startPoint: .top, endPoint: .bottom))
-            } else {
-                shape.fill(Color.white.opacity(0.055))
-            }
-        }
-        .overlay { if !mine { shape.strokeBorder(Brand.glow.opacity(0.22), lineWidth: 1) } }
         .frame(maxWidth: 290, alignment: edge(mine: mine))
         .frame(maxWidth: .infinity, alignment: edge(mine: mine))
         .accessibilityElement(children: .combine)
@@ -212,6 +349,34 @@ struct ChatView: View {
     // MARK: الكتابة
 
     private var inputBar: some View {
+        VStack(spacing: 6) {
+            if let replyingTo {
+                // الرسالة التي أرد عليها، مع زر إلغاء الرد
+                HStack(spacing: 8) {
+                    Rectangle().fill(Brand.glow).frame(width: 3).clipShape(Capsule())
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(replyingTo.mine ? tr("أنت", "You") : peer.name).font(.tajawal(.caption2, weight: .bold)).foregroundStyle(Brand.glow)
+                        Text(snippet(replyingTo)).font(.tajawal(.caption)).foregroundStyle(Brand.secondaryText).lineLimit(1)
+                    }
+                    Spacer(minLength: 6)
+                    Button { self.replyingTo = nil } label: {
+                        Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundStyle(Brand.secondaryText).frame(width: 28, height: 28)
+                    }
+                    .accessibilityLabel(tr("إلغاء الرد", "Cancel reply"))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .fixedSize(horizontal: false, vertical: true)
+                .glass(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            inputRow
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+    }
+
+    private var inputRow: some View {
         HStack(alignment: .bottom, spacing: 9) {
             TextField("", text: $draft, prompt: Text(tr("اكتب رسالة", "Message")).foregroundColor(.white.opacity(0.4)), axis: .vertical)
                 .font(.tajawal(.body))
@@ -223,8 +388,9 @@ struct ChatView: View {
                 .glass(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .onChange(of: draft) { value in chat.typingChanged(value, to: peer.id) }
             Button {
-                chat.send(draft, to: peer.id)
+                chat.send(draft, to: peer.id, replyTo: replyingTo?.id)
                 draft = ""
+                replyingTo = nil
             } label: {
                 Image(systemName: "paperplane.fill")
                     .font(.system(size: 18))
@@ -240,9 +406,6 @@ struct ChatView: View {
             .opacity(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1)
             .accessibilityLabel(tr("إرسال", "Send"))
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
     }
 }
 
@@ -270,7 +433,8 @@ struct ChatRow: View {
                         Text(tr("يكتب الآن…", "typing…")).font(.tajawal(.footnote)).foregroundStyle(Brand.glow)
                     } else if let last {
                         if last.mine { Image(systemName: icon(last.state)).font(.system(size: 10, weight: .bold)).foregroundStyle(last.state == .read ? Brand.glow : Brand.secondaryText) }
-                        Text(last.unreadable == true ? tr("رسالة تعذّر فكّها", "Undecryptable message") : last.text)
+                        Text(last.deleted == true ? tr("حُذفت هذه الرسالة", "This message was deleted")
+                             : last.unreadable == true ? tr("رسالة تعذّر فكّها", "Undecryptable message") : last.text)
                             .font(.tajawal(.footnote)).foregroundStyle(Brand.secondaryText).lineLimit(1)
                     }
                     Spacer(minLength: 6)
