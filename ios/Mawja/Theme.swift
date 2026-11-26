@@ -1,16 +1,25 @@
 import SwiftUI
 import UIKit
 
-/// ألوان العلامة. الواجهة داكنة دائمًا.
+/// ألوان العلامة. كل لون يُحسب من سمة المستخدم (اللون والوضع الفاتح أو الداكن)، والأصل هو الزمرّدي الداكن.
 enum Brand {
-    static let green = Color(red: 0.075, green: 0.408, blue: 0.310)       // #13684F
-    static let deepGreen = Color(red: 0.043, green: 0.310, blue: 0.239)   // #0B4F3D
-    static let mint = Color(red: 0.133, green: 0.690, blue: 0.522)        // #22B085
-    static let glow = Color(red: 0.310, green: 0.941, blue: 0.690)        // #4FF0B0 النص والأيقونات المضيئة
-    static let ink = Color(red: 0.016, green: 0.141, blue: 0.102)         // نص داكن فوق الأزرار المضيئة
+    static var green: Color { tone(0.075, 0.408, 0.310) }       // #13684F
+    static var deepGreen: Color { tone(0.043, 0.310, 0.239) }   // #0B4F3D
+    static var mint: Color { tone(0.133, 0.690, 0.522) }        // #22B085
+    static var glow: Color { tone(0.310, 0.941, 0.690) }        // #4FF0B0 النص والأيقونات المضيئة
+    static var ink: Color { tone(0.016, 0.141, 0.102) }         // نص فوق الأزرار المضيئة: داكن في الداكن وفاتح في الفاتح
+    static var text: Color { tone(1, 1, 1) }                    // النص الأساسي: أبيض في الداكن وداكن في الفاتح
+    static var secondaryText: Color { text.opacity(0.55) }
     static let accept = Color(red: 0.184, green: 0.749, blue: 0.443)
     static let decline = Color(red: 0.898, green: 0.282, blue: 0.302)
-    static let secondaryText = Color.white.opacity(0.55)
+
+    /// لون من ألوان الزمرّدي الداكن بعد تحويله إلى سمة المستخدم. يتبدل تلقائيًا بين الفاتح والداكن.
+    static func tone(_ r: Double, _ g: Double, _ b: Double) -> Color {
+        let accent = Appearance.accent
+        let dark = Palette(accent: accent, light: false).ui(r, g, b)
+        let light = Palette(accent: accent, light: true).ui(r, g, b)
+        return Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? light : dark })
+    }
 
     /// لون ثابت لكل جهة اتصال حسب معرّفها
     static func avatarColor(for id: String) -> Color {
@@ -24,12 +33,12 @@ enum Brand {
     }
 }
 
-/// خلفية التطبيق: أسود مخضرّ مع إضاءة خفيفة من الأعلى
+/// خلفية التطبيق: أسود بلون السمة (أو لؤلؤي في الفاتح) مع إضاءة خفيفة من الأعلى
 struct AppBackground: View {
     var body: some View {
         ZStack {
-            Color(red: 0.008, green: 0.020, blue: 0.016)
-            RadialGradient(colors: [Color(red: 0.024, green: 0.086, blue: 0.063), .clear],
+            Brand.tone(0.008, 0.020, 0.016)
+            RadialGradient(colors: [Brand.tone(0.024, 0.086, 0.063), .clear],
                            center: .top, startRadius: 0, endRadius: 520)
         }
         .ignoresSafeArea()
@@ -39,7 +48,7 @@ struct AppBackground: View {
 extension View {
     /// سطح زجاجي: تعبئة شفافة وحد أخضر خافت
     func glass<S: InsettableShape>(_ shape: S) -> some View {
-        background(Color.white.opacity(0.055), in: shape)
+        background(Brand.text.opacity(0.055), in: shape)
             .overlay(shape.strokeBorder(Brand.glow.opacity(0.22), lineWidth: 1))
     }
 }
@@ -75,14 +84,14 @@ struct WaveRibbon: View {
         .accessibilityHidden(true)
     }
 
-    /// ألوان موجة العلامة الخضراء
-    static let green: [Gradient.Stop] = [
-        .init(color: Color(red: 0.122, green: 0.827, blue: 0.557), location: 0),
-        .init(color: Color(red: 0.482, green: 1.0, blue: 0.788), location: 0.42),
-        .init(color: Color(red: 0.949, green: 1.0, blue: 0.976), location: 0.55),
-        .init(color: Color(red: 0.357, green: 0.941, blue: 0.706), location: 0.68),
-        .init(color: Color(red: 0.090, green: 0.710, blue: 0.478), location: 1),
-    ]
+    /// ألوان موجة العلامة بلون السمة
+    static var green: [Gradient.Stop] { stops(Palette(accent: Appearance.accent, light: nil)) }
+
+    static func stops(_ palette: Palette) -> [Gradient.Stop] {
+        [(0.122, 0.827, 0.557, 0.0), (0.482, 1.0, 0.788, 0.42), (0.949, 1.0, 0.976, 0.55),
+         (0.357, 0.941, 0.706, 0.68), (0.090, 0.710, 0.478, 1.0)]
+            .map { .init(color: palette.color($0.0, $0.1, $0.2), location: $0.3) }
+    }
 
     /// يرسم شريط الموجة. gain يكبّر تموّجه (1 هو شكل العلامة)، و strength يقوّي ظهوره.
     static func draw(in context: inout GraphicsContext, size: CGSize, phase: Double, mirrored: Bool,
@@ -198,7 +207,7 @@ struct AvatarView: View {
     var body: some View {
         Text(String(name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased())
             .font(.tajawal(size: size * 0.42, weight: .medium))
-            .foregroundStyle(.white)
+            .foregroundStyle(.white) // فوق لون الشخص الثابت في كل السمات
             .frame(width: size, height: size)
             .background(color ?? Brand.avatarColor(for: id), in: Circle())
             .accessibilityHidden(true)
@@ -215,10 +224,10 @@ struct DeveloperMark: View {
                     .foregroundStyle(.white)
                     .frame(width: 26, height: 26)
                     .background(LinearGradient(colors: [Brand.deepGreen, Brand.mint], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
-                Rectangle().fill(.white.opacity(0.25)).frame(width: 1, height: 16)
+                Rectangle().fill(Brand.text.opacity(0.25)).frame(width: 1, height: 16)
                 Text(AppText.developer)
                     .font(.tajawal(size: 13, weight: .medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Brand.text)
                     .lineLimit(1)
             }
             .padding(.leading, 5)

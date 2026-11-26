@@ -27,7 +27,7 @@ struct ContactsView: View {
             AppBackground()
             VStack(spacing: 0) {
                 HStack {
-                    Text(tr("جهات الاتصال", "Contacts")).font(.tajawal(.title2, weight: .bold)).foregroundStyle(.white)
+                    Text(tr("جهات الاتصال", "Contacts")).font(.tajawal(.title2, weight: .bold)).foregroundStyle(Brand.text)
                     Spacer()
                     Button(tr("تم", "Done")) { dismiss() }
                         .font(.tajawal(.headline, weight: .medium))
@@ -39,9 +39,9 @@ struct ContactsView: View {
 
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").font(.system(size: 16)).foregroundStyle(Brand.secondaryText)
-                    TextField("", text: $search, prompt: Text(tr("بحث بالاسم", "Search by name")).foregroundColor(.white.opacity(0.35)))
+                    TextField("", text: $search, prompt: Text(tr("بحث بالاسم", "Search by name")).foregroundColor(Brand.text.opacity(0.35)))
                         .font(.tajawal(.body))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Brand.text)
                         .autocorrectionDisabled()
                 }
                 .padding(.horizontal, 14)
@@ -76,8 +76,8 @@ struct ContactsView: View {
             Section {
                 ForEach(shown) { contact in
                     row(contact)
-                        .listRowBackground(Color.white.opacity(0.055))
-                        .listRowSeparatorTint(.white.opacity(0.09))
+                        .listRowBackground(Brand.text.opacity(0.055))
+                        .listRowSeparatorTint(Brand.text.opacity(0.09))
                         // بلا role: .destructive حتى لا يختفي الصف قبل تأكيد الحذف
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             Button { deleting = contact } label: { Label(tr("حذف", "Delete"), systemImage: "trash") }
@@ -113,7 +113,7 @@ struct ContactsView: View {
                         .shadow(color: Brand.glow.opacity(available ? 0.5 : 0), radius: 7)
                         .padding(.horizontal, 4)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(contact.name).font(.tajawal(.headline, weight: .medium)).foregroundStyle(.white).lineLimit(1)
+                        Text(contact.name).font(.tajawal(.headline, weight: .medium)).foregroundStyle(Brand.text).lineLimit(1)
                         let subtitle = model.subtitle(for: contact)
                         if available {
                             Text(tr("متاح الآن", "Available")).font(.tajawal(.caption, weight: .bold)).foregroundStyle(Brand.glow).lineLimit(1)
@@ -132,7 +132,7 @@ struct ContactsView: View {
             } label: {
                 Image(systemName: favorite ? "star.fill" : "star")
                     .font(.system(size: 18))
-                    .foregroundStyle(favorite ? Brand.glow : Color.white.opacity(0.3))
+                    .foregroundStyle(favorite ? Brand.glow : Brand.text.opacity(0.3))
                     .frame(width: 28, height: 38)
             }
             .accessibilityLabel(favorite ? tr("إزالة \(contact.name) من المفضّلة", "Remove \(contact.name) from favorites")
@@ -225,14 +225,14 @@ struct FavoriteCell: View {
                         .foregroundStyle(Brand.ink)
                         .frame(width: 22, height: 22)
                         .background(LinearGradient(colors: [Brand.glow, Brand.mint], startPoint: .top, endPoint: .bottom), in: Circle())
-                        .overlay(Circle().strokeBorder(Color(red: 0.016, green: 0.063, blue: 0.047), lineWidth: 2))
+                        .overlay(Circle().strokeBorder(Brand.tone(0.016, 0.063, 0.047), lineWidth: 2))
                         .offset(x: 3, y: 3)
                 }
                 .padding(.top, 6) // مكان الحلقة
                 .padding(.bottom, available ? 5 : 0)
             Text(contact.name)
                 .font(.tajawal(size: 13, weight: .medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(Brand.text)
                 .lineLimit(1)
             if available {
                 Text(tr("متاح الآن", "Available"))
@@ -252,15 +252,15 @@ struct PremiumGlass: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-        let bright = Color(red: 0.482, green: 1.0, blue: 0.788)
+        let bright = Brand.tone(0.482, 1.0, 0.788)
         return content
             .padding(.horizontal, 16)
             .padding(.vertical, 13)
             .background {
                 ZStack {
                     shape.fill(LinearGradient(
-                        colors: lit ? [Color(red: 0.361, green: 0.961, blue: 0.722), Color(red: 0.122, green: 0.659, blue: 0.486)]
-                                    : [Color(red: 0.086, green: 0.173, blue: 0.141), Color(red: 0.027, green: 0.063, blue: 0.051)],
+                        colors: lit ? [Brand.tone(0.361, 0.961, 0.722), Brand.tone(0.122, 0.659, 0.486)]
+                                    : [Brand.tone(0.086, 0.173, 0.141), Brand.tone(0.027, 0.063, 0.051)],
                         startPoint: .topLeading, endPoint: .bottomTrailing))
                     shape.fill(LinearGradient(colors: [.white.opacity(lit ? 0.25 : 0.08), .clear], startPoint: .top, endPoint: .center))
                 }
@@ -293,7 +293,7 @@ struct AllContactsButton: View {
     }
 
     var body: some View {
-        let edge = Color(red: 0.039, green: 0.086, blue: 0.071)
+        let edge = Brand.tone(0.039, 0.086, 0.071)
         return HStack(spacing: 14) {
             HStack(spacing: -11) {
                 ForEach(Array(contacts.prefix(3).enumerated()), id: \.element.id) { index, contact in
@@ -304,7 +304,7 @@ struct AllContactsButton: View {
             }
             .frame(minWidth: 74, alignment: .leading) // عرض ثابت ليصطفّ العنوان مع زر «متاح للحديث»
             VStack(alignment: .leading, spacing: 1) {
-                Text(tr("جهات الاتصال", "Contacts")).font(.tajawal(.headline, weight: .bold)).foregroundStyle(.white).lineLimit(1)
+                Text(tr("جهات الاتصال", "Contacts")).font(.tajawal(.headline, weight: .bold)).foregroundStyle(Brand.text).lineLimit(1)
                 Text(countText).font(.tajawal(.caption)).foregroundStyle(Brand.secondaryText).lineLimit(1)
             }
             Spacer(minLength: 6)
@@ -346,7 +346,7 @@ struct AvailableCard: View {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(tr("متاح للحديث", "Available to talk"))
                                 .font(.tajawal(.headline, weight: .bold))
-                                .foregroundStyle(isOn ? Brand.ink : .white)
+                                .foregroundStyle(isOn ? Brand.ink : Brand.text)
                                 .lineLimit(1)
                             Text(isOn ? Self.remaining(until: until ?? context.date, now: context.date) : tr("لنصف ساعة", "For half an hour"))
                                 .font(.tajawal(.caption))
@@ -362,7 +362,7 @@ struct AvailableCard: View {
                 Button(action: onInfo) {
                     Image(systemName: "info.circle")
                         .font(.system(size: 20))
-                        .foregroundStyle(isOn ? Brand.ink.opacity(0.7) : Color.white.opacity(0.5))
+                        .foregroundStyle(isOn ? Brand.ink.opacity(0.7) : Brand.text.opacity(0.5))
                         .frame(width: 34, height: 34)
                 }
                 .accessibilityLabel(tr("شرح «متاح للحديث»", "About “Available to talk”"))
@@ -394,7 +394,7 @@ struct AvailableInfoView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(tr("متاح للحديث", "Available to talk"))
                     .font(.tajawal(.title2, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Brand.text)
                 Text(tr("أخبر أصدقاءك أنك فاضٍ الآن، ليتصلوا بك دون خوف من إزعاجك.",
                         "Let your friends know you are free right now, so they can call without worrying about disturbing you."))
                     .font(.tajawal(.subheadline))
@@ -424,7 +424,7 @@ struct AvailableInfoView: View {
         HStack(alignment: .top, spacing: 10) {
             Circle().fill(Brand.glow).frame(width: 8, height: 8).padding(.top, 8)
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.tajawal(.callout, weight: .bold)).foregroundStyle(.white)
+                Text(title).font(.tajawal(.callout, weight: .bold)).foregroundStyle(Brand.text)
                 Text(text).font(.tajawal(.footnote)).foregroundStyle(Brand.secondaryText)
             }
         }

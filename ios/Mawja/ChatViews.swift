@@ -34,7 +34,7 @@ struct ChatView: View {
             AppBackground()
             VStack(spacing: 0) {
                 header
-                Divider().overlay(Color.white.opacity(0.08))
+                Divider().overlay(Brand.text.opacity(0.08))
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 8) {
@@ -124,7 +124,7 @@ struct ChatView: View {
                 .overlay { if isAvailable { Circle().strokeBorder(Brand.glow, lineWidth: 2).padding(-4) } }
                 .padding(.horizontal, 4)
             VStack(alignment: .leading, spacing: 0) {
-                Text(peer.name).font(.tajawal(.headline, weight: .bold)).foregroundStyle(.white).lineLimit(1)
+                Text(peer.name).font(.tajawal(.headline, weight: .bold)).foregroundStyle(Brand.text).lineLimit(1)
                 if isTyping {
                     Text(tr("يكتب الآن…", "typing…")).font(.tajawal(.caption)).foregroundStyle(Brand.glow)
                 } else if isAvailable {
@@ -230,7 +230,7 @@ struct ChatView: View {
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background((mine ? Brand.ink.opacity(0.12) : Color.white.opacity(0.07)), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .background((mine ? Brand.ink.opacity(0.12) : Brand.text.opacity(0.07)), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 }
                 if message.deleted == true {
                     Text(tr("حُذفت هذه الرسالة", "This message was deleted"))
@@ -241,7 +241,7 @@ struct ChatView: View {
                 } else {
                     Text(message.text)
                         .font(.tajawal(.body))
-                        .foregroundStyle(mine ? Brand.ink : .white)
+                        .foregroundStyle(mine ? Brand.ink : Brand.text)
                 }
                 HStack(spacing: 4) {
                     Text(message.date, style: .time)
@@ -259,7 +259,7 @@ struct ChatView: View {
                 if mine {
                     shape.fill(LinearGradient(colors: [Brand.glow, Brand.mint], startPoint: .top, endPoint: .bottom))
                 } else {
-                    shape.fill(Color.white.opacity(0.055))
+                    shape.fill(Brand.text.opacity(0.055))
                 }
             }
             .overlay { if !mine { shape.strokeBorder(Brand.glow.opacity(0.22), lineWidth: 1) } }
@@ -378,9 +378,9 @@ struct ChatView: View {
 
     private var inputRow: some View {
         HStack(alignment: .bottom, spacing: 9) {
-            TextField("", text: $draft, prompt: Text(tr("اكتب رسالة", "Message")).foregroundColor(.white.opacity(0.4)), axis: .vertical)
+            TextField("", text: $draft, prompt: Text(tr("اكتب رسالة", "Message")).foregroundColor(Brand.text.opacity(0.4)), axis: .vertical)
                 .font(.tajawal(.body))
-                .foregroundStyle(.white)
+                .foregroundStyle(Brand.text)
                 .lineLimit(1...5)
                 .focused($focused)
                 .padding(.horizontal, 16)
@@ -397,7 +397,7 @@ struct ChatView: View {
                     .foregroundStyle(Brand.ink)
                     .frame(width: 46, height: 46)
                     .background(
-                        RadialGradient(colors: [Color(red: 0.482, green: 1.0, blue: 0.788), Color(red: 0.122, green: 0.827, blue: 0.557), Color(red: 0.043, green: 0.420, blue: 0.306)],
+                        RadialGradient(colors: [Brand.tone(0.482, 1.0, 0.788), Brand.tone(0.122, 0.827, 0.557), Brand.tone(0.043, 0.420, 0.306)],
                                        center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: 38),
                         in: Circle())
                     .shadow(color: Brand.glow.opacity(0.5), radius: 8)
@@ -422,7 +422,7 @@ struct ChatRow: View {
             AvatarView(name: name, id: id, size: 44)
             VStack(alignment: .leading, spacing: 1) {
                 HStack {
-                    Text(name).font(.tajawal(.headline, weight: unread > 0 ? .bold : .medium)).foregroundStyle(.white).lineLimit(1)
+                    Text(name).font(.tajawal(.headline, weight: unread > 0 ? .bold : .medium)).foregroundStyle(Brand.text).lineLimit(1)
                     Spacer(minLength: 6)
                     if let last {
                         Text(Self.when(last.date)).font(.tajawal(.caption2)).foregroundStyle(unread > 0 ? Brand.glow : Brand.secondaryText)

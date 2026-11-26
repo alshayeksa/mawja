@@ -39,7 +39,7 @@ struct HomeView: View {
                     if tab != .contacts {
                         Text(tab == .chats ? tr("المحادثات", "Chats") : tr("الأخيرة", "Recents"))
                             .font(.tajawal(.title2, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Brand.text)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .overlay(alignment: .trailing) { clearButton.buttonStyle(.borderless) }
                             .padding(.horizontal, 20)
@@ -159,17 +159,17 @@ struct HomeView: View {
                     Image(systemName: "info.circle").font(.system(size: 19))
                 }
                 .accessibilityLabel(tr("عن التطبيق", "About"))
-                Rectangle().fill(.white.opacity(0.2)).frame(width: 1, height: 16)
+                Rectangle().fill(Brand.text.opacity(0.2)).frame(width: 1, height: 16)
                 // ترس الإعدادات: تدرّج مضيء مع توهج خفيف
                 Button { showSettings = true } label: {
                     Image(systemName: "gearshape.fill")
                         .font(.system(size: 19))
-                        .foregroundStyle(LinearGradient(colors: [Color(red: 0.75, green: 1.0, blue: 0.89), Brand.glow, Brand.mint],
+                        .foregroundStyle(LinearGradient(colors: [Brand.tone(0.75, 1.0, 0.89), Brand.glow, Brand.mint],
                                                         startPoint: .topLeading, endPoint: .bottomTrailing))
                         .shadow(color: Brand.glow.opacity(0.55), radius: 5)
                 }
                 .accessibilityLabel(tr("الإعدادات", "Settings"))
-                Rectangle().fill(.white.opacity(0.2)).frame(width: 1, height: 16)
+                Rectangle().fill(Brand.text.opacity(0.2)).frame(width: 1, height: 16)
                 // الزر يعرض اللغة الأخرى بلغتها، فيفهمه من لا يقرأ لغة الواجهة الحالية
                 Button { model.toggleLanguage() } label: {
                     HStack(spacing: 4) {
@@ -188,7 +188,7 @@ struct HomeView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(AppText.appName).font(.tajawal(size: 46, weight: .bold)).foregroundStyle(.white)
+            Text(AppText.appName).font(.tajawal(size: 46, weight: .bold)).foregroundStyle(Brand.text)
             HStack(spacing: 7) {
                 Circle().fill(statusColor).frame(width: 8, height: 8).shadow(color: statusColor, radius: 4)
                 Text(statusText).font(.tajawal(.subheadline)).foregroundStyle(statusColor)
@@ -203,7 +203,7 @@ struct HomeView: View {
     private var contactsList: some View {
         if model.contacts.isEmpty {
             VStack(spacing: 10) {
-                Text(tr("ادعُ أول صديق", "Invite your first friend")).font(.tajawal(.title3, weight: .bold)).foregroundStyle(.white)
+                Text(tr("ادعُ أول صديق", "Invite your first friend")).font(.tajawal(.title3, weight: .bold)).foregroundStyle(Brand.text)
                 Text(tr("أرسل رابطك لمن تريد. يضغط الرابط فيُضاف كل منكما عند الآخر، وبعدها الاتصال بضغطة واحدة.",
                         "Send your link to anyone. They tap it, you are both added to each other, and calling takes one tap."))
                     .font(.tajawal(.subheadline))
@@ -292,7 +292,7 @@ struct HomeView: View {
         let peers = model.chat.peers
         if peers.isEmpty {
             VStack(spacing: 8) {
-                Text(tr("لا توجد محادثات بعد", "No chats yet")).font(.tajawal(.headline, weight: .medium)).foregroundStyle(.white)
+                Text(tr("لا توجد محادثات بعد", "No chats yet")).font(.tajawal(.headline, weight: .medium)).foregroundStyle(Brand.text)
                 Text(tr("افتح «جهات الاتصال» واضغط علامة المحادثة بجانب الاسم. الرسائل مشفّرة بين الجوالين.",
                         "Open Contacts and tap the chat button next to a name. Messages are encrypted between the two phones."))
                     .font(.tajawal(.subheadline))
@@ -391,7 +391,7 @@ struct HomeView: View {
                     .foregroundStyle(Brand.ink)
                     .frame(width: 58, height: 58)
                     .background(
-                        RadialGradient(colors: [Color(red: 0.482, green: 1.0, blue: 0.788), Color(red: 0.122, green: 0.827, blue: 0.557), Color(red: 0.043, green: 0.420, blue: 0.306)],
+                        RadialGradient(colors: [Brand.tone(0.482, 1.0, 0.788), Brand.tone(0.122, 0.827, 0.557), Brand.tone(0.043, 0.420, 0.306)],
                                        center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: 46),
                         in: Circle())
                     .overlay(Circle().strokeBorder(.white.opacity(0.6), lineWidth: 1))
@@ -417,7 +417,7 @@ struct HomeView: View {
                 Image(systemName: systemImage).font(.system(size: 18))
                 Text(title).font(.tajawal(size: 11, weight: .medium)).lineLimit(1)
             }
-            .foregroundStyle(selected ? Color.white : Color.white.opacity(0.6))
+            .foregroundStyle(selected ? Brand.text : Brand.text.opacity(0.6))
             .padding(.horizontal, 11)
             .padding(.vertical, 7)
             .overlay(alignment: .topTrailing) {
@@ -509,7 +509,7 @@ struct PersonCard<Trailing: View>: View {
         HStack(spacing: 12) {
             AvatarView(name: name, id: id)
             VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(.tajawal(.headline, weight: .medium)).foregroundStyle(.white).lineLimit(1)
+                Text(name).font(.tajawal(.headline, weight: .medium)).foregroundStyle(Brand.text).lineLimit(1)
                 if !subtitle.isEmpty {
                     Text(subtitle).font(.tajawal(.caption)).foregroundStyle(subtitleIsAlert ? Brand.decline : Brand.secondaryText).lineLimit(1)
                 }

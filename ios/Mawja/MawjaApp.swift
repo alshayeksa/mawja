@@ -40,22 +40,22 @@ struct MawjaApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel.shared
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(Appearance.accentKey) private var accent = ThemeAccent.emerald.rawValue
 
     var body: some Scene {
         WindowGroup {
             HomeView()
-                .id(model.language) // تبديل اللغة يعيد بناء الواجهة كلها بالنصوص والاتجاه الجديدين
+                .id("\(model.language)-\(accent)") // تبديل اللغة أو لون المظهر يعيد بناء الواجهة كلها
                 .environmentObject(model)
                 .environment(\.layoutDirection, model.language.direction)
                 .environment(\.locale, model.language.locale)
                 .environment(\.font, .tajawal(.body)) // الخط الافتراضي لكل النصوص
                 .tint(Brand.glow)
-                .preferredColorScheme(.dark)
                 .onOpenURL { model.open($0) }
                 .onChange(of: scenePhase) { phase in
-                    if phase == .active { model.activate() } else if phase == .background { model.deactivate() }
+                    if phase == .active { Appearance.applyWindowStyle(); model.activate() } else if phase == .background { model.deactivate() }
                 }
-                .onAppear { model.activate() }
+                .onAppear { Appearance.applyWindowStyle(); model.activate() } // الوضع الفاتح أو الداكن على النافذة
         }
     }
 }

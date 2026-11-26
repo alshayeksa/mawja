@@ -60,7 +60,7 @@ struct RingtoneView: View {
                                 .frame(width: 36, height: 36)
                                 .glass(Circle())
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(tone.name).font(.tajawal(.headline, weight: .medium)).foregroundStyle(.white)
+                                Text(tone.name).font(.tajawal(.headline, weight: .medium)).foregroundStyle(Brand.text)
                                 Text(tone.detail).font(.tajawal(.caption)).foregroundStyle(Brand.secondaryText)
                             }
                             Spacer(minLength: 8)

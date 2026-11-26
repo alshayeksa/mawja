@@ -13,7 +13,7 @@ struct CallView: View {
             VStack(spacing: 0) {
                 Text(call.peerName)
                     .font(.tajawal(size: 42, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Brand.text)
                     .multilineTextAlignment(.center)
                     .padding(.top, 64)
                     .padding(.horizontal, 24)
@@ -48,14 +48,14 @@ struct CallView: View {
                     HStack(spacing: 46) {
                         CallButton(title: call.isMuted ? tr("إلغاء الكتم", "Unmute") : tr("كتم", "Mute"),
                                    systemImage: call.isMuted ? "mic.slash.fill" : "mic.fill",
-                                   background: call.isMuted ? .white : .white.opacity(0.10),
-                                   foreground: call.isMuted ? Brand.ink : .white) { call.toggleMute() }
+                                   background: call.isMuted ? Brand.text : Brand.text.opacity(0.10),
+                                   foreground: call.isMuted ? Brand.ink : Brand.text) { call.toggleMute() }
                         CallButton(title: tr("مكبّر الصوت", "Speaker"), systemImage: "speaker.wave.2.fill",
-                                   background: call.isSpeakerOn ? .white : .white.opacity(0.10),
-                                   foreground: call.isSpeakerOn ? Brand.ink : .white) { call.toggleSpeaker() }
+                                   background: call.isSpeakerOn ? Brand.text : Brand.text.opacity(0.10),
+                                   foreground: call.isSpeakerOn ? Brand.ink : Brand.text) { call.toggleSpeaker() }
                     }
                     .padding(.bottom, 26)
-                    CallButton(title: tr("إنهاء", "End"), systemImage: "phone.down.fill", background: Brand.decline, size: 72) { model.hangUp() }
+                    CallButton(title: tr("إنهاء", "End"), systemImage: "phone.down.fill", background: Brand.decline, foreground: .white, size: 72) { model.hangUp() }
                         .padding(.bottom, 44)
                 }
             }
@@ -76,12 +76,12 @@ struct CallView: View {
                 Text(CallText.duration(max(0, Int(context.date.timeIntervalSince(start)))))
                     .font(.tajawal(.title3))
                     .monospacedDigit()
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(Brand.text.opacity(0.75))
             }
         } else {
             Text(statusText)
                 .font(.tajawal(.title3))
-                .foregroundStyle(.white.opacity(0.75))
+                .foregroundStyle(Brand.text.opacity(0.75))
                 .multilineTextAlignment(.center)
         }
     }
@@ -135,7 +135,7 @@ struct CallButton: View {
     let title: String
     let systemImage: String
     let background: Color
-    var foreground: Color = .white
+    var foreground: Color = Brand.text
     var size: CGFloat = 64
     let action: () -> Void
 
@@ -147,8 +147,8 @@ struct CallButton: View {
                     .foregroundStyle(foreground)
                     .frame(width: size, height: size)
                     .background(background, in: Circle())
-                    .overlay(Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1))
-                Text(title).font(.tajawal(.caption)).foregroundStyle(.white.opacity(0.75))
+                    .overlay(Circle().strokeBorder(Brand.text.opacity(0.18), lineWidth: 1))
+                Text(title).font(.tajawal(.caption)).foregroundStyle(Brand.text.opacity(0.75))
             }
         }
         .accessibilityLabel(title)

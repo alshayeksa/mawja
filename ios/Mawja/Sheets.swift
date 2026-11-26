@@ -13,7 +13,7 @@ struct SheetScaffold<Content: View>: View {
             AppBackground()
             VStack(spacing: 0) {
                 HStack {
-                    Text(title).font(.tajawal(.title3, weight: .bold)).foregroundStyle(.white)
+                    Text(title).font(.tajawal(.title3, weight: .bold)).foregroundStyle(Brand.text)
                     Spacer()
                     Button(closeTitle) { dismiss() }
                         .font(.tajawal(.headline, weight: .medium))
@@ -37,9 +37,9 @@ struct GlassField: View {
     @Binding var text: String
 
     var body: some View {
-        TextField("", text: $text, prompt: Text(placeholder).foregroundColor(.white.opacity(0.35)))
+        TextField("", text: $text, prompt: Text(placeholder).foregroundColor(Brand.text.opacity(0.35)))
             .font(.tajawal(.body))
-            .foregroundStyle(.white)
+            .foregroundStyle(Brand.text)
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
             .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -208,9 +208,9 @@ struct AddContactCard: View {
             VStack(spacing: 10) {
                 AvatarView(name: name.isEmpty ? "?" : name, id: pending.id, size: 84, color: Brand.green)
                     .padding(.top, 30)
-                TextField("", text: $name, prompt: Text(tr("اسم جهة الاتصال", "Contact name")).foregroundColor(.white.opacity(0.35)))
+                TextField("", text: $name, prompt: Text(tr("اسم جهة الاتصال", "Contact name")).foregroundColor(Brand.text.opacity(0.35)))
                     .font(.tajawal(size: 30, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Brand.text)
                     .multilineTextAlignment(.center)
                 Text(tr("يدعوك للتواصل عبر موجة.", "invites you to connect on Mawja."))
                     .font(.tajawal(.subheadline))
@@ -263,7 +263,7 @@ struct AboutView: View {
                 LogoView(size: 112)
                     .shadow(color: Brand.glow.opacity(0.35), radius: 22)
                     .padding(.top, 10)
-                Text(AppText.appName).font(.tajawal(size: 44, weight: .bold)).foregroundStyle(.white).padding(.top, 12)
+                Text(AppText.appName).font(.tajawal(size: 44, weight: .bold)).foregroundStyle(Brand.text).padding(.top, 12)
                 Text(tr("MAWJA", "موجة"))
                     .font(.tajawal(.caption))
                     .tracking(subtitleTracking)
@@ -284,7 +284,7 @@ struct AboutView: View {
                     .padding(.vertical, 8)
                 VStack(spacing: 2) {
                     Text(tr("تطوير", "BY")).font(.tajawal(.caption)).tracking(1).foregroundStyle(Brand.secondaryText)
-                    Text(AppText.developer).font(.tajawal(.title2, weight: .bold)).foregroundStyle(.white)
+                    Text(AppText.developer).font(.tajawal(.title2, weight: .bold)).foregroundStyle(Brand.text)
                     Text(AppText.developerRole).font(.tajawal(.subheadline)).foregroundStyle(Brand.secondaryText)
                 }
                 Link(destination: Config.developerSite) {
@@ -304,7 +304,7 @@ struct AboutView: View {
                 .font(.tajawal(.subheadline))
                 .foregroundStyle(Brand.glow)
                 .padding(.top, 24)
-                Text(version).font(.tajawal(.caption)).foregroundStyle(.white.opacity(0.35)).padding(.top, 18)
+                Text(version).font(.tajawal(.caption)).foregroundStyle(Brand.text.opacity(0.35)).padding(.top, 18)
             }
             .frame(maxWidth: .infinity)
         }
@@ -314,17 +314,19 @@ struct AboutView: View {
     private var subtitleTracking: CGFloat { Lang.current == .ar ? 6 : 0 }
 }
 
-/// الإعدادات: نغمة الرنين، المحظورون، وحذف البيانات.
+/// الإعدادات: المظهر، نغمة الرنين، المحظورون، وحذف البيانات.
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var confirmDelete = false
     @State private var showBlocked = false
     @State private var showRingtone = false
+    @State private var showAppearance = false
 
     var body: some View {
         SheetScaffold(title: tr("الإعدادات", "Settings")) {
             VStack(spacing: 10) {
+                row(tr("المظهر", "Appearance"), value: Appearance.accent.name, systemImage: "paintpalette.fill") { showAppearance = true }
                 row(tr("نغمة الرنين", "Ringtone"), value: model.ringtone.name, systemImage: "bell.fill") { showRingtone = true }
                 row(tr("المحظورون", "Blocked"), value: model.blocked.isEmpty ? "" : "\(model.blocked.count)", systemImage: "hand.raised.fill") { showBlocked = true }
                 toggle(tr("نص الرسالة في الإشعار", "Message text in notifications"), systemImage: "text.bubble.fill", isOn: $model.chatPreview)
@@ -347,6 +349,7 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $showBlocked) { BlockedListView() }
             .sheet(isPresented: $showRingtone) { RingtoneView() }
+            .sheet(isPresented: $showAppearance) { AppearanceView() }
             .confirmationDialog(tr("حذف بياناتي", "Delete my data"), isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button(tr("حذف كل بياناتي", "Delete all my data"), role: .destructive) {
                     dismiss()
@@ -369,7 +372,7 @@ struct SettingsView: View {
                 .frame(width: 36, height: 36)
                 .background(Brand.glow.opacity(0.12), in: Circle())
             Toggle(isOn: isOn) {
-                Text(title).font(.tajawal(.headline, weight: .medium)).foregroundStyle(.white)
+                Text(title).font(.tajawal(.headline, weight: .medium)).foregroundStyle(Brand.text)
             }
             .tint(Brand.mint)
         }
@@ -388,7 +391,7 @@ struct SettingsView: View {
                     .foregroundStyle(tint)
                     .frame(width: 36, height: 36)
                     .background(tint.opacity(0.12), in: Circle())
-                Text(title).font(.tajawal(.headline, weight: .medium)).foregroundStyle(destructive ? Brand.decline : .white)
+                Text(title).font(.tajawal(.headline, weight: .medium)).foregroundStyle(destructive ? Brand.decline : Brand.text)
                 Spacer(minLength: 8)
                 if !value.isEmpty {
                     Text(value).font(.tajawal(.subheadline)).foregroundStyle(Brand.secondaryText).lineLimit(1)
@@ -428,7 +431,7 @@ struct BlockedListView: View {
                     ForEach(model.blocked) { person in
                         HStack(spacing: 12) {
                             AvatarView(name: person.name, id: person.id)
-                            Text(person.name).font(.tajawal(.headline, weight: .medium)).foregroundStyle(.white).lineLimit(1)
+                            Text(person.name).font(.tajawal(.headline, weight: .medium)).foregroundStyle(Brand.text).lineLimit(1)
                             Spacer(minLength: 8)
                             Button(tr("إلغاء الحظر", "Unblock")) { model.unblock(person) }
                                 .font(.tajawal(.subheadline, weight: .medium))
@@ -459,7 +462,7 @@ struct BlockingScreen<Action: View>: View {
             VStack(spacing: 12) {
                 Spacer()
                 LogoView(size: 104).shadow(color: Brand.glow.opacity(0.35), radius: 22)
-                Text(title).font(.tajawal(.title, weight: .bold)).foregroundStyle(.white).multilineTextAlignment(.center).padding(.top, 10)
+                Text(title).font(.tajawal(.title, weight: .bold)).foregroundStyle(Brand.text).multilineTextAlignment(.center).padding(.top, 10)
                 Text(message)
                     .font(.tajawal(.subheadline))
                     .foregroundStyle(Brand.secondaryText)
