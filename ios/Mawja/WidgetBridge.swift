@@ -12,34 +12,20 @@ enum WidgetBridge {
     static func sync(contacts: [Contact], language: Lang) {
         // المفضّلون أولًا، فهم ما يعرضه الودجت قبل أن يختار المستخدم
         let ordered = contacts.filter { $0.favorite == true } + contacts.filter { $0.favorite != true }
+        // preview: هل يُظهر امتداد الإشعارات نص الرسالة (خيار في الإعدادات، مفعّل مبدئيًا)
+        let preview = UserDefaults.standard.object(forKey: "chat.preview") as? Bool ?? true
         let payload = WidgetShare.Payload(lang: language.rawValue, token: token,
-                                          contacts: ordered.map { WidgetShare.Item(id: $0.id, name: $0.name) })
+                                          contacts: ordered.map { WidgetShare.Item(id: $0.id, name: $0.name) }, preview: preview)
         guard payload != lastWritten else { return }
         lastWritten = payload
         write(payload)
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    /// المجموعة المشتركة تبدأ ببادئة الفريق، ونعرفها من مجموعة عنصر الهوية المحفوظ (‎<TeamID>.ai.alshaye.mawja).
-    /// في نسخة غير موقّعة بتوقيع الفريق لا توجد المجموعة، فلا يُكتب شيء ويبقى الودجت فارغًا.
-    private static let accessGroup: String? = {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "ai.alshaye.mawja",
-            kSecAttrAccount as String: "identity.id",
-            kSecReturnAttributes as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-              let attributes = item as? [String: Any],
-              let group = attributes[kSecAttrAccessGroup as String] as? String,
-              let dot = group.firstIndex(of: ".") else { return nil }
-        return String(group[...dot]) + WidgetShare.groupSuffix
-    }()
-
+    /// في نسخة غير موقّعة بتوقيع الفريق لا توجد المجموعة المشتركة، فلا يُكتب شيء ويبقى الودجت فارغًا.
     private static func write(_ payload: WidgetShare.Payload) {
-        guard let accessGroup, let data = try? JSONEncoder().encode(payload) else { return }
+        guard let prefix = Keychain.teamPrefix, let data = try? JSONEncoder().encode(payload) else { return }
+        let accessGroup = prefix + WidgetShare.groupSuffix
         let base: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: WidgetShare.service,

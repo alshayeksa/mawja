@@ -137,17 +137,18 @@ jobs:
           print("push capability:", "enabled" if r.status_code == 201 else "already enabled" if r.status_code == 409 else f"error {r.status_code} {r.text[:300]}")
           if r.status_code not in (201, 409):
               raise SystemExit(1)
-          # معرّف الودجت (app extension) يجب أن يكون مسجّلًا ليُنشأ له ملف توقيع
-          widget = os.environ["BUNDLE_ID"] + ".widget"
-          found = requests.get(api + "/bundleIds", params={"filter[identifier]": widget}, headers=headers, timeout=30).json()
-          if any(b["attributes"]["identifier"] == widget for b in found.get("data", [])):
-              print("widget bundle id: already registered")
-          else:
-              body = {"data": {"type": "bundleIds", "attributes": {"identifier": widget, "name": "Mawja Widget", "platform": "IOS"}}}
-              r = requests.post(api + "/bundleIds", json=body, headers=headers, timeout=30)
-              print("widget bundle id:", "registered" if r.status_code == 201 else f"error {r.status_code} {r.text[:300]}")
-              if r.status_code != 201:
-                  raise SystemExit(1)
+          # معرّفا الامتدادين (الودجت وامتداد الإشعارات) يجب أن يكونا مسجّلين ليُنشأ لهما ملف توقيع
+          for suffix, name in ((".widget", "Mawja Widget"), (".notify", "Mawja Notifications")):
+              extension = os.environ["BUNDLE_ID"] + suffix
+              found = requests.get(api + "/bundleIds", params={"filter[identifier]": extension}, headers=headers, timeout=30).json()
+              if any(b["attributes"]["identifier"] == extension for b in found.get("data", [])):
+                  print(suffix, "bundle id: already registered")
+              else:
+                  body = {"data": {"type": "bundleIds", "attributes": {"identifier": extension, "name": name, "platform": "IOS"}}}
+                  r = requests.post(api + "/bundleIds", json=body, headers=headers, timeout=30)
+                  print(suffix, "bundle id:", "registered" if r.status_code == 201 else f"error {r.status_code} {r.text[:300]}")
+                  if r.status_code != 201:
+                      raise SystemExit(1)
           PY
 
       - name: Archive
@@ -164,17 +165,20 @@ jobs:
           # البناء بلا توقيع لا يملأ $(AppIdentifierPrefix)، فنضع بادئة الفريق مكانها.
           app="build/Mawja.xcarchive/Products/Applications/Mawja.app"
           widget="$app/PlugIns/MawjaWidget.appex"
+          notify="$app/PlugIns/MawjaNotify.appex"
           sed "s/\$(AppIdentifierPrefix)/${APPLE_TEAM_ID}./g" Mawja/Mawja.entitlements > build/app.entitlements
           sed "s/\$(AppIdentifierPrefix)/${APPLE_TEAM_ID}./g" MawjaWidget/MawjaWidget.entitlements > build/widget.entitlements
-          if grep -q AppIdentifierPrefix build/app.entitlements build/widget.entitlements; then echo "team prefix was not filled in"; exit 1; fi
+          sed "s/\$(AppIdentifierPrefix)/${APPLE_TEAM_ID}./g" MawjaNotify/MawjaNotify.entitlements > build/notify.entitlements
+          if grep -q AppIdentifierPrefix build/app.entitlements build/widget.entitlements build/notify.entitlements; then echo "team prefix was not filled in"; exit 1; fi
           for framework in "$app"/Frameworks/*.framework; do
             [ -e "$framework" ] && codesign --force --sign - --timestamp=none "$framework"
           done
-          # من الداخل إلى الخارج: الودجت أولًا ثم التطبيق
+          # من الداخل إلى الخارج: الامتدادان أولًا ثم التطبيق
           codesign --force --sign - --timestamp=none --entitlements build/widget.entitlements "$widget"
+          codesign --force --sign - --timestamp=none --entitlements build/notify.entitlements "$notify"
           codesign --force --sign - --timestamp=none --entitlements build/app.entitlements "$app"
           echo "archive entitlement keys (app, widget):"
-          for bundle in "$app" "$widget"; do codesign -d --entitlements :- "$bundle" 2>/dev/null | plutil -convert json -o - - | python3 -c "import json,sys; print(sorted(json.load(sys.stdin)))" || true; done
+          for bundle in "$app" "$widget" "$notify"; do codesign -d --entitlements :- "$bundle" 2>/dev/null | plutil -convert json -o - - | python3 -c "import json,sys; print(sorted(json.load(sys.stdin)))" || true; done
 
       # التوقيع بشهادة توزيع تديرها Apple (cloud-managed)
       - name: Sign for distribution
@@ -212,11 +216,17 @@ jobs:
       - name: Verify shared keychain group in the signed app and widget
         if: steps.secrets.outputs.ready == 'true'
         run: |
-          for bundle in verify/Payload/Mawja.app verify/Payload/Mawja.app/PlugIns/MawjaWidget.appex; do
+          for bundle in verify/Payload/Mawja.app verify/Payload/Mawja.app/PlugIns/MawjaWidget.appex verify/Payload/Mawja.app/PlugIns/MawjaNotify.appex; do
             codesign -d --entitlements :- "$bundle" 2>/dev/null > entitlements.plist
             plutil -convert json -o entitlements.json entitlements.plist
             # نطبع عدد المجموعات ونتيجة الفحص فقط، لا معرّف الفريق
             python3 -c "import json,sys; g=json.load(open('entitlements.json')).get('keychain-access-groups', []); ok=any(x.endswith('.ai.alshaye.mawja.shared') for x in g); print(sys.argv[1], 'keychain groups:', len(g), 'shared:', ok); raise SystemExit(0 if ok else 1)" "$(basename "$bundle")"
+          done
+          # مجموعة chat (مفتاح تشفير المحادثات) يحملها التطبيق وامتداد الإشعارات، ولا يحملها الودجت
+          for bundle in verify/Payload/Mawja.app verify/Payload/Mawja.app/PlugIns/MawjaNotify.appex verify/Payload/Mawja.app/PlugIns/MawjaWidget.appex; do
+            codesign -d --entitlements :- "$bundle" 2>/dev/null > entitlements.plist
+            plutil -convert json -o entitlements.json entitlements.plist
+            python3 -c "import json,sys; g=json.load(open('entitlements.json')).get('keychain-access-groups', []); has=any(x.endswith('.ai.alshaye.mawja.chat') for x in g); want='Widget' not in sys.argv[1]; print(sys.argv[1], 'chat group:', has, 'expected:', want); raise SystemExit(0 if has == want else 1)" "$(basename "$bundle")"
           done
 
       - name: Upload to TestFlight

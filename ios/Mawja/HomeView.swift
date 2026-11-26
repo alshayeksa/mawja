@@ -108,6 +108,23 @@ struct HomeView: View {
                 openChat = nil
             }, chat: model.chat)
         }
+        // ضغطة على إشعار رسالة: تبويب المحادثات ثم محادثة المرسل
+        .onChange(of: model.chatToOpen) { id in
+            guard let id else { return }
+            model.chatToOpen = nil
+            showContacts = false
+            showSettings = false
+            showAbout = false
+            tab = .chats
+            openChat = ChatPeer(id: id, name: model.chatName(for: id))
+        }
+        .onAppear {
+            if let id = model.chatToOpen {
+                model.chatToOpen = nil
+                tab = .chats
+                openChat = ChatPeer(id: id, name: model.chatName(for: id))
+            }
+        }
         // مكالمة بدأت (رُدّ عليها من شاشة النظام مثلًا): تُغلق النوافذ لتظهر شاشة المكالمة
         .onChange(of: model.call != nil) { inCall in
             if inCall {

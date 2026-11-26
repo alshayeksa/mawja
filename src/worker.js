@@ -471,6 +471,38 @@ async function sendVoipPush(env, push, payload) {
   }
 }
 
+// إشعار رسالة محادثة للآيفون (إشعار عادي، لا VoIP). يحمل الرسالة المشفّرة كما هي إن اتسع لها الإشعار،
+// فيفكّها امتداد الإشعارات في الجوال ويعرض اسم المرسل والنص. Apple وخادمنا لا يريان إلا نصًا مشفّرًا.
+// النص الظاهر هنا احتياطي يُعرض إن لم يستطع الجوال فكّها. يعيد "sent" أو "gone" أو "failed".
+const MAX_PUSH_PAYLOAD = 3000; // حد إشعار Apple 4 كيلوبايت
+async function sendChatPush(env, push, message) {
+  if (!env.APNS_KEY || !env.APNS_KEY_ID || !env.APNS_TEAM_ID) return "failed";
+  const host = env.APNS_URL || (push.sandbox ? "https://api.sandbox.push.apple.com" : "https://api.push.apple.com");
+  const body = { aps: { alert: { title: "موجة · Mawja", body: "رسالة جديدة · New message" }, sound: "default", "mutable-content": 1, "thread-id": message.from },
+    from: message.from, id: message.id };
+  if (message.payload.length <= MAX_PUSH_PAYLOAD) body.payload = message.payload;
+  try {
+    const response = await fetch(`${host}/3/device/${push.token}`, {
+      method: "POST",
+      headers: {
+        authorization: `bearer ${await apnsToken(env)}`,
+        "apns-topic": env.APNS_BUNDLE_ID,
+        "apns-push-type": "alert",
+        "apns-priority": "10",
+        "apns-expiration": String(Math.floor(Date.now() / 1000) + 86400),
+      },
+      body: JSON.stringify(body),
+    });
+    if (response.ok) return "sent";
+    const reason = (await response.json().catch(() => ({}))).reason || "";
+    if (response.status === 410 || reason === "BadDeviceToken" || reason === "Unregistered" || reason === "DeviceTokenNotForTopic") return "gone";
+    if (reason === "ExpiredProviderToken" || reason === "InvalidProviderToken") apnsAuth = { at: 0, token: "" };
+    return "failed";
+  } catch {
+    return "failed";
+  }
+}
+
 // ---------- إشعارات أندرويد عبر Firebase (FCM) ----------
 // رسالة بيانات عالية الأولوية توقظ تطبيق المدعو ليعرض المكالمة. الخطة المجانية، والصوت يبقى مباشرًا بين الجهازين.
 // FCM_SERVICE_ACCOUNT سرّ: ملف حساب الخدمة (JSON كما هو أو بترميز base64).
@@ -883,6 +915,15 @@ export class User extends DurableObject {
         } catch {}
       }
       if (stored) for (const ws of sockets) { try { ws.send(JSON.stringify(wire)); } catch {} }
+      // رسالة تنتظر صاحبها: إشعار يوقظ جواله. لا إشعار لتأكيدات الوصول والقراءة.
+      if (stored && !isAck) {
+        const alert = await this.ctx.storage.get("alertPush");
+        if (alert) {
+          this.ctx.waitUntil(sendChatPush(this.env, alert, message).then(async (result) => {
+            if (result === "gone") await this.ctx.storage.delete("alertPush");
+          }));
+        }
+      }
       return Response.json({ status: stored ? "stored" : "unavailable" });
     }
     const id = USER_PATH.exec(url.pathname)[1];
@@ -953,6 +994,13 @@ export class User extends DurableObject {
       const token = raw.toLowerCase();
       if (/^[0-9a-f]{64,200}$/.test(token)) await this.ctx.storage.put("push", { token, sandbox: msg.sandbox === true });
       else await this.ctx.storage.delete("push");
+      return;
+    }
+    // رمز الإشعارات العادية للآيفون (غير رمز VoIP)، لإشعار رسائل المحادثة. رمز فارغ يلغي التسجيل.
+    if (msg?.type === "alert-token") {
+      const token = (typeof msg.token === "string" ? msg.token : "").toLowerCase();
+      if (/^[0-9a-f]{64,200}$/.test(token)) await this.ctx.storage.put("alertPush", { token, sandbox: msg.sandbox === true });
+      else await this.ctx.storage.delete("alertPush");
       return;
     }
     // قائمة الحظر كاملة كما هي في الجوال (معرّفات فقط، بلا أسماء). قائمة فارغة تلغي الحظر كله.

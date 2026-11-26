@@ -327,10 +327,19 @@ struct SettingsView: View {
             VStack(spacing: 10) {
                 row(tr("نغمة الرنين", "Ringtone"), value: model.ringtone.name, systemImage: "bell.fill") { showRingtone = true }
                 row(tr("المحظورون", "Blocked"), value: model.blocked.isEmpty ? "" : "\(model.blocked.count)", systemImage: "hand.raised.fill") { showBlocked = true }
+                toggle(tr("نص الرسالة في الإشعار", "Message text in notifications"), systemImage: "text.bubble.fill", isOn: $model.chatPreview)
+                    .padding(.top, 14)
+                toggle(tr("إشعارات القراءة", "Read receipts"), systemImage: "checkmark.circle.fill", isOn: $model.chat.readReceipts)
+                Text(tr("نص الرسالة يُفك تشفيره داخل جوالك قبل عرضه. بإطفاء إشعارات القراءة لا يعرف الطرف الآخر أنك قرأت رسالته.",
+                        "Message text is decrypted on your phone before it is shown. With read receipts off, the other person cannot tell that you read their message."))
+                    .font(.tajawal(.footnote))
+                    .foregroundStyle(Brand.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 6)
                 row(tr("حذف بياناتي", "Delete my data"), value: "", systemImage: "trash.fill", destructive: true) { confirmDelete = true }
                     .padding(.top, 14)
-                Text(tr("يحذف معرّفك من الخادم، وجهات الاتصال وسجل المكالمات من هذا الجوال.",
-                        "Deletes your identifier from the server, and your contacts and call history from this phone."))
+                Text(tr("يحذف معرّفك من الخادم، وجهات الاتصال وسجل المكالمات والمحادثات من هذا الجوال.",
+                        "Deletes your identifier from the server, and your contacts, call history, and chats from this phone."))
                     .font(.tajawal(.footnote))
                     .foregroundStyle(Brand.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -349,6 +358,24 @@ struct SettingsView: View {
                         "Your identifier is deleted from the server, and your contacts, call history, and name are deleted from this phone. The app starts with a new identifier, and your old invite links stop working. This cannot be undone."))
             }
         }
+    }
+
+    /// صف زجاجي بمفتاح تشغيل
+    private func toggle(_ title: String, systemImage: String, isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .font(.system(size: 15))
+                .foregroundStyle(Brand.glow)
+                .frame(width: 36, height: 36)
+                .background(Brand.glow.opacity(0.12), in: Circle())
+            Toggle(isOn: isOn) {
+                Text(title).font(.tajawal(.headline, weight: .medium)).foregroundStyle(.white)
+            }
+            .tint(Brand.mint)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .glass(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     /// صف زجاجي: أيقونة في دائرة، العنوان، القيمة الحالية، وسهم

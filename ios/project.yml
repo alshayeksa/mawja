@@ -18,6 +18,7 @@ targets:
     dependencies:
       - package: WebRTC
       - target: MawjaWidget # ودجت الشاشة الرئيسية، يُضمَّن داخل التطبيق
+      - target: MawjaNotify # امتداد الإشعارات: يفك تشفير رسالة المحادثة قبل عرض إشعارها
     scheme: {} # مخطط مشترك ليجده xcodebuild في GitHub Actions
     # صلاحية الإشعارات (لإشعارات المكالمات VoIP). عند التوقيع للتوزيع تصير production تلقائيًا.
     entitlements:
@@ -28,12 +29,14 @@ targets:
         keychain-access-groups:
           - $(AppIdentifierPrefix)ai.alshaye.mawja
           - $(AppIdentifierPrefix)ai.alshaye.mawja.shared
+          # مفتاح تشفير المحادثات ومعرّف صاحب الجوال، مع امتداد الإشعارات فقط
+          - $(AppIdentifierPrefix)ai.alshaye.mawja.chat
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ai.alshaye.mawja
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: "1.1"
+        MARKETING_VERSION: "1.2"
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Automatic
         ENABLE_BITCODE: NO
@@ -94,7 +97,7 @@ targets:
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         # رقما الإصدار والبناء يجب أن يطابقا التطبيق
-        MARKETING_VERSION: "1.1"
+        MARKETING_VERSION: "1.2"
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Automatic
         SKIP_INSTALL: YES
@@ -110,3 +113,43 @@ targets:
         UIAppFonts:
           - Tajawal-Medium.ttf
           - Tajawal-Bold.ttf
+
+  # امتداد الإشعارات (Notification Service Extension): يفك تشفير رسالة المحادثة داخل الجوال ليعرض الاسم والنص.
+  # يقرأ مفتاح التشفير من مجموعة chat، والأسماء واللغة من مجموعة shared. لا يتصل بالشبكة ولا يكتب شيئًا.
+  MawjaNotify:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - MawjaNotify
+      - path: Mawja/ChatCrypto.swift
+      - path: Mawja/Identity.swift
+      - path: Mawja/Config.swift
+      - path: Mawja/L10n.swift
+      - path: Mawja/WidgetShare.swift
+    entitlements:
+      path: MawjaNotify/MawjaNotify.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)ai.alshaye.mawja.chat
+          - $(AppIdentifierPrefix)ai.alshaye.mawja.shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ai.alshaye.mawja.notify
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        # رقما الإصدار والبناء يجب أن يطابقا التطبيق
+        MARKETING_VERSION: "1.2"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
+    info:
+      path: MawjaNotify/Info.plist
+      properties:
+        CFBundleDisplayName: موجة
+        CFBundleDevelopmentRegion: ar
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService

@@ -51,7 +51,10 @@ struct ChatView: View {
             }
         }
         .environment(\.layoutDirection, Lang.current.direction)
-        .onAppear { chat.openPeer = peer.id }
+        .onAppear {
+            chat.openPeer = peer.id
+            model.prepareNotifications(prompt: true) // يسأل النظام مرة واحدة، عند أول محادثة
+        }
         .onDisappear {
             chat.typingChanged("", to: peer.id)
             if chat.openPeer == peer.id { chat.openPeer = nil }

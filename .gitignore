@@ -251,6 +251,8 @@ ios/*.xcodeproj/
 ios/Mawja/Info.plist
 ios/MawjaWidget/Info.plist
 ios/MawjaWidget/MawjaWidget.entitlements
+ios/MawjaNotify/Info.plist
+ios/MawjaNotify/MawjaNotify.entitlements
 ios/build/
 ios/Payload/
 *.ipa

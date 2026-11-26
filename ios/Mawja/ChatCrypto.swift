@@ -15,6 +15,21 @@ enum ChatCrypto {
     enum Failure: Error { case malformed, unsupported }
 
     private static let keychainAccount = "chat.key"
+    /// مجموعة Keychain يشاركها التطبيق مع امتداد الإشعارات فقط: فيها مفتاح التشفير الخاص ومعرّف صاحب الجوال
+    static let groupSuffix = "ai.alshaye.mawja.chat"
+    /// معرّف صاحب الجوال، يحتاجه الامتداد لفك الرسالة (يدخل في اشتقاق المفتاح)
+    static let ownerAccount = "chat.owner"
+
+    /// يحفظ معرّف صاحب الجوال حيث يقرؤه امتداد الإشعارات
+    static func publishOwner(_ id: String) {
+        if Keychain.read(ownerAccount) != id { Keychain.writeShared(ownerAccount, id, groupSuffix: groupSuffix) }
+    }
+
+    /// المفتاح المحفوظ إن وُجد، دون إنشاء مفتاح جديد. لامتداد الإشعارات.
+    static func existingKey() -> P256.KeyAgreement.PrivateKey? {
+        guard let saved = Keychain.read(keychainAccount), let raw = unb64(saved) else { return nil }
+        return try? P256.KeyAgreement.PrivateKey(rawRepresentation: raw)
+    }
 
     /// مفتاح هذا الجهاز. يُنشأ عند أول استخدام.
     private(set) static var deviceKey: P256.KeyAgreement.PrivateKey = loadOrCreateKey()
@@ -29,12 +44,9 @@ enum ChatCrypto {
     }
 
     private static func loadOrCreateKey() -> P256.KeyAgreement.PrivateKey {
-        if let saved = Keychain.read(keychainAccount), let raw = unb64(saved),
-           let key = try? P256.KeyAgreement.PrivateKey(rawRepresentation: raw) {
-            return key
-        }
+        if let key = existingKey() { return key }
         let key = P256.KeyAgreement.PrivateKey()
-        Keychain.write(keychainAccount, b64(key.rawRepresentation))
+        Keychain.writeShared(keychainAccount, b64(key.rawRepresentation), groupSuffix: groupSuffix)
         return key
     }
 

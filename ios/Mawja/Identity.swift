@@ -59,6 +59,39 @@ enum Keychain {
         SecItemDelete(query as CFDictionary)
     }
 
+    /// بادئة مجموعات Keychain (‎<TeamID>.)، نعرفها من مجموعة عنصر الهوية المحفوظ (‎<TeamID>.ai.alshaye.mawja).
+    /// nil في نسخة غير موقّعة بتوقيع الفريق، وفي الامتدادات (فهي لا تكتب).
+    static let teamPrefix: String? = {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: "identity.id",
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let attributes = item as? [String: Any],
+              let group = attributes[kSecAttrAccessGroup as String] as? String,
+              let dot = group.firstIndex(of: ".") else { return nil }
+        return String(group[...dot])
+    }()
+
+    /// يكتب في مجموعة يشاركها التطبيق مع امتداد (مثل امتداد الإشعارات). إن لم تتوفر المجموعة يكتب في مجموعة التطبيق.
+    static func writeShared(_ account: String, _ value: String, groupSuffix: String) {
+        guard let prefix = teamPrefix else { write(account, value); return }
+        delete(account)
+        let attributes: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecAttrAccessGroup as String: prefix + groupSuffix,
+            kSecValueData as String: Data(value.utf8),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+        ]
+        if SecItemAdd(attributes as CFDictionary, nil) != errSecSuccess { write(account, value) }
+    }
+
     static func write(_ account: String, _ value: String) {
         let base: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

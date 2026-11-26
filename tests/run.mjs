@@ -599,6 +599,62 @@ async function accessTests() {
       assert((await opens("user")) && (await opens("room")), "connections must work again");
       assert((await info()).minBuild === 0, "service switch must not touch the forced update setting");
     });
+    await test("إشعار المحادثة: رسالة لمن تطبيقه مغلق تصله بإشعار عادي يحمل النص المشفّر", async () => {
+      const calls = [];
+      let status = 200, reason = "";
+      const apns = createServer((req, res) => {
+        let body = ""; req.on("data", (d) => { body += d; });
+        req.on("end", () => { calls.push({ url: req.url, headers: req.headers, body: JSON.parse(body) }); res.statusCode = status; res.end(reason ? JSON.stringify({ reason }) : ""); });
+      });
+      await new Promise((r) => apns.listen(ACCESS.apnsPort, "127.0.0.1", r));
+      try {
+        const reg = async (id, k) => { const c = client(id, null, null); await new Promise((r) => c.ws.addEventListener("open", r)); c.send({ type: "register", key: k }); await c.next("registered"); return c; };
+        const key = () => roomId() + roomId();
+        const aId = roomId(), bId = roomId(), bKey = key(), deviceToken = "cd".repeat(32);
+        const a = await reg(aId, key());
+        let b = await reg(bId, bKey);
+        b.send({ type: "alert-token", token: deviceToken, sandbox: false });
+        await sleep(300);
+        // المستلم متصل: لا إشعار
+        const live = roomId();
+        a.send({ type: "chat", to: bId, id: live, payload: "live" });
+        assert((await a.next("chat-sent")).status === "relayed", "online recipient");
+        await sleep(300);
+        assert(calls.length === 0, "no push while the recipient is connected");
+        b.close(); await b.closed; await sleep(300);
+        // المستلم مغلق: إشعار عادي (لا VoIP) يحمل الرسالة المشفّرة كما هي
+        const id = roomId();
+        a.send({ type: "chat", to: bId, id, payload: "ciphertext-for-push" });
+        assert((await a.next("chat-sent")).status === "stored", "offline recipient");
+        await sleep(500);
+        assert(calls.length === 1, "one push expected, got " + calls.length);
+        const call = calls[0];
+        assert(call.url === "/3/device/" + deviceToken, call.url);
+        assert(call.headers["apns-push-type"] === "alert" && call.headers["apns-topic"] === "ai.alshaye.mawja", "alert push headers: " + JSON.stringify(call.headers));
+        assert(call.body.from === aId && call.body.id === id && call.body.payload === "ciphertext-for-push", JSON.stringify(call.body));
+        assert(call.body.aps["mutable-content"] === 1 && call.body.aps.alert.body && call.body.aps["thread-id"] === aId, JSON.stringify(call.body.aps));
+        // رسالة أكبر من الإشعار: يصل الإشعار بلا المحتوى، والرسالة تنتظر في الطابور
+        a.send({ type: "chat", to: bId, id: roomId(), payload: "x".repeat(3001) }); await a.next("chat-sent");
+        await sleep(500);
+        assert(calls.length === 2 && calls[1].body.payload === undefined, "oversized payload must not ride in the push");
+        // تأكيدات الوصول لا تُرسل إشعارًا، والرمز الذي لم يعد صالحًا يُحذف
+        a.send({ type: "chat-ack", to: bId, ids: [roomId()], state: "read" });
+        status = 410; reason = "Unregistered";
+        a.send({ type: "chat", to: bId, id: roomId(), payload: "gone" }); await a.next("chat-sent");
+        await sleep(500);
+        assert(calls.length === 3, "ack must not push; a third push tried the dead token");
+        status = 200; reason = "";
+        a.send({ type: "chat", to: bId, id: roomId(), payload: "after-gone" }); await a.next("chat-sent");
+        await sleep(500);
+        assert(calls.length === 3, "a dead token must be removed");
+        // الرسائل كلها ما زالت تنتظره
+        b = await reg(bId, bKey);
+        assert((await b.next("chat")).id === id, "queued message arrives when the app opens");
+        for (const socket of [a, b]) socket.close();
+      } finally {
+        await new Promise((r) => apns.close(r));
+      }
+    });
     await test("إشعار VoIP: الدعوة تُرسل عبر Apple لمن سجّل رمزًا، حتى وتطبيقه مغلق", async () => {
       const calls = [];
       let status = 200, reason = "";

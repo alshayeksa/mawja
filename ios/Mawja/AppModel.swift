@@ -2,6 +2,8 @@ import AVFoundation
 import CallKit
 import Combine
 import Foundation
+import UIKit
+import UserNotifications
 
 /// دعوة واردة معروضة في شاشة مكالمات النظام، تنتظر القبول أو الرفض
 struct IncomingInvite: Identifiable, Equatable {
@@ -39,6 +41,15 @@ final class AppModel: ObservableObject {
     }
     /// المحادثات النصية المشفّرة
     let chat = ChatCenter()
+    /// محادثة طُلب فتحها بالضغط على إشعارها
+    @Published var chatToOpen: String?
+    /// إظهار نص الرسالة في الإشعار (يقرؤه امتداد الإشعارات)
+    @Published var chatPreview: Bool = UserDefaults.standard.object(forKey: "chat.preview") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(chatPreview, forKey: "chat.preview")
+            WidgetBridge.sync(contacts: contacts, language: language)
+        }
+    }
     @Published private(set) var calls: [CallRecord] = LocalStore.loadCalls() { didSet { LocalStore.save(calls) } }
     @Published private(set) var blocked: [BlockedContact] = LocalStore.loadBlocked() { didSet { LocalStore.save(blocked) } }
     @Published var displayName: String = UserDefaults.standard.string(forKey: "displayName") ?? "" {
@@ -86,6 +97,7 @@ final class AppModel: ObservableObject {
     private var channel: JSONSocket?
     private var pendingMessages: [[String: Any]] = []   // تنتظر اتصال القناة (مثل رفض مكالمة أيقظت التطبيق)
     private var pushToken: String?
+    private var alertToken: String?   // رمز الإشعارات العادية، لإشعار رسائل المحادثة
     private var isActive = false
     private var statusPolling = false
 
@@ -133,6 +145,7 @@ final class AppModel: ObservableObject {
             return true
         }
         chatObserver = chat.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        ChatCrypto.publishOwner(identity.id)
         WidgetBridge.sync(contacts: contacts, language: language)
         scheduleAvailableExpiry()
     }
@@ -154,9 +167,14 @@ final class AppModel: ObservableObject {
         requestMicrophoneIfUndetermined()
         updateChannel()
         startPresenceLoop()
+        prepareNotifications(prompt: false)
+        // الرسائل تصل الآن عبر القناة، فلا حاجة لإشعاراتها المعروضة
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        UNUserNotificationCenter.current().setBadgeCount(chat.totalUnread)
     }
 
     func deactivate() {
+        UNUserNotificationCenter.current().setBadgeCount(chat.totalUnread)
         isActive = false
         presenceLoop?.cancel()
         presenceLoop = nil
@@ -221,6 +239,32 @@ final class AppModel: ObservableObject {
         channel.send(["type": "push-token", "token": pushToken ?? "", "sandbox": sandbox])
     }
 
+    /// رمز الإشعارات العادية من النظام
+    func setAlertToken(_ token: String) {
+        alertToken = token
+        sendAlertToken()
+    }
+
+    private func sendAlertToken() {
+        guard channelState == .online, let channel, let alertToken else { return }
+        #if DEBUG
+        let sandbox = true
+        #else
+        let sandbox = false
+        #endif
+        channel.send(["type": "alert-token", "token": alertToken, "sandbox": sandbox])
+    }
+
+    /// إشعارات رسائل المحادثة. بلا prompt: إذن «هادئ» لا يسأل المستخدم، فتصل الإشعارات إلى مركز الإشعارات.
+    /// مع prompt (عند فتح أول محادثة): يسأل النظام المستخدم ليسمح بالتنبيه والصوت.
+    func prepareNotifications(prompt: Bool) {
+        let options: UNAuthorizationOptions = prompt ? [.alert, .sound, .badge] : [.alert, .sound, .badge, .provisional]
+        UNUserNotificationCenter.current().requestAuthorization(options: options) { granted, _ in
+            guard granted else { return }
+            DispatchQueue.main.async { UIApplication.shared.registerForRemoteNotifications() }
+        }
+    }
+
     private func handleChannel(_ message: [String: Any]) {
         guard let type = message["type"] as? String else { return }
         if chat.handle(message) { return } // رسائل المحادثات
@@ -228,6 +272,7 @@ final class AppModel: ObservableObject {
         case "registered":
             channelState = .online
             sendPushToken()
+            sendAlertToken()
             sendBlockedList()
             presencePending = nil // اتصال جديد: لا رد منتظر من الاتصال السابق
             presenceQueue = []
@@ -769,6 +814,7 @@ final class AppModel: ObservableObject {
         scheduleAvailableExpiry()
         displayName = ""
         identity = Identity.reset()
+        ChatCrypto.publishOwner(identity.id)
         updateChannel() // تسجيل الهوية الجديدة ورمز الإشعارات
         notice = tr("تم حذف بياناتك من هذا الجوال ومن الخادم، وبدأ التطبيق بمعرّف جديد.", "Your data has been deleted from this phone and from the server, and the app has started with a new identifier.")
     }

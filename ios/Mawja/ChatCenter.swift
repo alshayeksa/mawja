@@ -31,6 +31,11 @@ final class ChatCenter: ObservableObject {
     /// المحادثة المفتوحة أمام المستخدم، لتُعلَّم رسائلها مقروءة فور وصولها
     var openPeer: String? { didSet { if let openPeer { markRead(openPeer) } } }
 
+    /// إشعارات القراءة: إن أُطفئت لا يعرف الطرف الآخر أنني قرأت رسالته (يرى «وصلت» فقط)
+    @Published var readReceipts: Bool = UserDefaults.standard.object(forKey: "chat.readReceipts") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(readReceipts, forKey: "chat.readReceipts") }
+    }
+
     /// هل تشفير هذا الجهاز يطابق المواصفة. إن لم يطابق تُعطَّل المحادثات بدل إرسال ما لا يُفك.
     let available = ChatCrypto.selfTest()
 
@@ -231,7 +236,7 @@ final class ChatCenter: ObservableObject {
         if openPeer == peer { incoming.state = .read }
         conversations[peer, default: []].append(incoming)
         save(peer)
-        _ = transmit?(["type": "chat-ack", "to": peer, "ids": [id], "state": incoming.state == .read ? "read" : "delivered"])
+        _ = transmit?(["type": "chat-ack", "to": peer, "ids": [id], "state": incoming.state == .read && readReceipts ? "read" : "delivered"])
     }
 
     /// يعلّم رسائل هذا الطرف مقروءة ويبلّغه
@@ -240,7 +245,7 @@ final class ChatCenter: ObservableObject {
         guard !ids.isEmpty else { return }
         for id in ids { update(peer, id, save: false) { $0.state = .read } }
         save(peer)
-        _ = transmit?(["type": "chat-ack", "to": peer, "ids": ids, "state": "read"])
+        if readReceipts { _ = transmit?(["type": "chat-ack", "to": peer, "ids": ids, "state": "read"]) }
     }
 
     private func setTyping(_ peer: String, _ on: Bool) {
