@@ -258,6 +258,101 @@ export function add(lang) {
     </div>`);
 }
 
+// ---------- المحادثة في الإصدار 1.2: فقاعات، رد، تفاعل، علامات القراءة، «يكتب الآن» ----------
+Object.assign(P, {
+  back: "M15.41 16.59L10.83 12l4.58-4.59L14 6l-6 6 6 6 1.41-1.41z",
+  more: "M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z",
+  send: "M2.01 21L23 12 2.01 3 2 10l15 2-15 2z",
+  ticks: "M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z",
+  lock: "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z",
+});
+const T3 = {
+  ar: { peer: "نورة", typing: "تكتب الآن…", e2e: "الرسائل مشفّرة بين الجوالين", input: "اكتب رسالة",
+        msgs: [[false, "وصلت البيت؟ 🌙", "9:12"], [true, "إيه الحمد لله، توني داخل", "9:13"], [false, "طيب نتقهوى بكرة الساعة ٥؟", "9:14"],
+               [true, "أكيد ☕ نفس المكان", "9:14", "طيب نتقهوى بكرة الساعة ٥؟", "❤️"]] },
+  en: { peer: "Noura", typing: "typing…", e2e: "Messages are encrypted between the two phones", input: "Message",
+        msgs: [[false, "Home yet? 🌙", "9:12"], [true, "Yes, just walked in", "9:13"], [false, "Coffee tomorrow at 5?", "9:14"],
+               [true, "Sure ☕ same place", "9:14", "Coffee tomorrow at 5?", "❤️"]] },
+};
+
+export function chat(lang) {
+  const t = T[lang], c = T3[lang];
+  const bubble = ([mine, text, time, reply, reaction]) => `
+    <div style="align-self:${mine === (lang === "ar") ? "flex-start" : "flex-end"};max-width:230px;position:relative;margin-bottom:${reaction ? 14 : 0}px">
+      <div style="padding:8px 12px 6px;border-radius:20px;${mine ? `border-bottom-right-radius:6px;background:linear-gradient(180deg,${MINT},#22B085);color:${INK}` : `border-bottom-left-radius:6px;${glass}`}">
+        ${reply ? `<div style="border-inline-start:3px solid ${INK};background:rgba(4,36,26,.12);border-radius:9px;padding:4px 8px;margin-bottom:5px;font-size:12px"><div style="font-weight:700">${c.peer}</div><div style="opacity:.75">${reply}</div></div>` : ""}
+        <div style="font-size:15.5px;line-height:1.35">${text}</div>
+        <div style="display:flex;justify-content:flex-end;align-items:center;gap:3px;font-size:10.5px;opacity:.6;margin-top:2px" dir="ltr">${time}${mine ? ic("ticks", 15, INK) : ""}</div>
+      </div>
+      ${reaction ? `<span style="position:absolute;bottom:-14px;inset-inline-end:10px;padding:1px 7px;border-radius:12px;font-size:13px;background:#0E1E18;border:1px solid ${EDGE}">${reaction}</span>` : ""}
+    </div>`;
+  const dots = [1, 0.6, 0.35].map((o) => `<span style="width:7px;height:7px;border-radius:50%;background:${MINT};opacity:${o}"></span>`).join("");
+  return frame(t, `
+    ${statusBar}
+    <div style="display:flex;align-items:center;gap:10px;padding:2px 12px 10px;border-bottom:1px solid rgba(255,255,255,.08)">
+      ${ic("back", 26, MINT, lang === "ar" ? 180 : 0)}
+      <div style="width:38px;height:38px;border-radius:50%;background:#B07A3F;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:500;flex:none">${c.peer[0]}</div>
+      <div style="flex:1"><div style="font-size:17px;font-weight:700">${c.peer}</div><div style="font-size:12px;color:${MINT}">${c.typing}</div></div>
+      <div style="width:36px;height:36px;border-radius:50%;${glass};display:flex;align-items:center;justify-content:center">${ic("phone", 18, MINT)}</div>
+      <div style="width:36px;height:36px;border-radius:50%;${glass};display:flex;align-items:center;justify-content:center">${ic("more", 20, MINT)}</div>
+    </div>
+    <div style="display:flex;justify-content:center;padding:12px 0 4px"><span style="display:flex;align-items:center;gap:5px;font-size:11px;color:${SUB};padding:4px 10px;border-radius:12px;${glass}">${ic("lock", 12, MINT)}${c.e2e}</span></div>
+    <div style="display:flex;flex-direction:column;gap:8px;padding:8px 12px">
+      ${c.msgs.map(bubble).join("")}
+      <div style="align-self:${lang === "ar" ? "flex-end" : "flex-start"};padding:12px 16px;border-radius:20px;${glass};display:flex;gap:5px">${dots}</div>
+    </div>
+    <div style="position:absolute;bottom:18px;left:10px;right:10px;display:flex;gap:8px;align-items:center">
+      <div style="flex:1;padding:12px 16px;border-radius:24px;${glass};font-size:15px;color:rgba(255,255,255,.4)">${c.input}</div>
+      <div style="width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 35% 30%,#7BFFC9 0%,#1FD38E 38%,#0B6B4E 100%);box-shadow:0 0 16px rgba(47,235,160,.45)">${ic("send", 20, INK, lang === "ar" ? 180 : 0)}</div>
+    </div>`);
+}
+
+// ---------- صفحة المظهر في الإصدار 1.2: معاينة بالذهبي، الوضع، والألوان الستة ----------
+const T4 = {
+  ar: { title: "المظهر", done: "تم", mode: "الوضع", color: "اللون", modes: ["داكن", "فاتح", "تلقائي"], apply: "تطبيق",
+        names: ["الزمرّدي", "الذهبي الملكي", "الأزرق المحيطي", "البنفسجي الليلي", "المرجاني", "البلاتيني"], fav: ["خ", "ن", "ع"] },
+  en: { title: "Appearance", done: "Done", mode: "Mode", color: "Color", modes: ["Dark", "Light", "Automatic"], apply: "Apply",
+        names: ["Emerald", "Royal Gold", "Ocean Blue", "Night Violet", "Coral Rose", "Platinum"], fav: ["K", "N", "A"] },
+};
+// ألوان كل سمة كما في التطبيق: مضيء، أساسي، عميق
+const SWATCH = [["#7BFFC9", "#4FF0B0", "#0B6B4E"], ["#FFE27B", "#F0C64F", "#6B520B"], ["#7BD5FF", "#4FC4F0", "#0B4F6B"],
+  ["#C49BFF", "#A66FF0", "#3D0B6B"], ["#FF8C9E", "#F04F6A", "#6B0B1C"], ["#E6EAEE", "#C3CAD1", "#5A6068"]];
+
+export function appearance(lang) {
+  const t = T[lang], a = T4[lang];
+  const [gb, gg, gd] = SWATCH[1];
+  const goldWave = ribbon(300, 70, lang === "en", "gap")
+    .replace(/#1FD38E/g, "#D3A61F").replace(/#7BFFC9/g, gb).replace(/#F2FFF9/g, "#FFFBF0").replace(/#5BF0B4/g, gg).replace(/#17B57A/g, "#B58717");
+  const label = (x) => `<div style="font-size:12px;color:${SUB};padding:12px 4px 6px">${x}</div>`;
+  const modeBtn = (name, i) => `<div style="flex:1;padding:9px 0;border-radius:16px;text-align:center;font-size:13px;font-weight:500;${i === 0 ? `color:${INK};background:linear-gradient(180deg,${MINT},#22B085)` : glass}">${["☾", "☀", "◐"][i]}<br>${name}</div>`;
+  const sw = (name, i) => `<div style="padding:10px 2px;border-radius:18px;text-align:center;${glass};${i === 1 ? `outline:1.5px solid ${gg};outline-offset:-1.5px` : ""}">
+      <div style="width:36px;height:36px;margin:0 auto;border-radius:50%;background:radial-gradient(circle at 35% 30%,${SWATCH[i][0]} 0%,${SWATCH[i][1]} 45%,${SWATCH[i][2]} 100%);border:1px solid rgba(255,255,255,.5);${i === 1 ? `box-shadow:0 0 12px ${gg};` : ""}display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;color:#2A1F04">${i === 1 ? "✓" : ""}</div>
+      <div style="font-size:11px;margin-top:6px;white-space:nowrap;${i === 1 ? "font-weight:700" : `color:${SUB}`}">${name}</div></div>`;
+  const favs = a.fav.map((l, i) => `<span style="width:34px;height:34px;border-radius:50%;background:${["#1E8E6C", "#B07A3F", "#5B4B8A"][i]};display:flex;align-items:center;justify-content:center;font-size:14px;${i === 1 ? `box-shadow:0 0 0 2px #0A0803,0 0 0 4px ${gg}` : ""}">${l}</span>`).join("");
+  return frame(t, `
+    ${statusBar}
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 18px 4px"><span style="font-size:19px;font-weight:700">${a.title}</span><span style="font-size:15px;font-weight:500;color:${MINT}">${a.done}</span></div>
+    <div style="padding:0 14px">
+      <div style="position:relative;height:200px;border-radius:24px;overflow:hidden;border:1px solid rgba(240,198,79,.35);background:radial-gradient(120% 80% at 50% 0%,#2A200A 0%,#0A0803 70%)">
+        <div style="position:absolute;top:64px;left:0">${goldWave}</div>
+        <div style="position:relative;padding:14px 16px">
+          <div style="font-size:26px;font-weight:700">${t.title}</div>
+          <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:${gg}"><span style="width:6px;height:6px;border-radius:50%;background:${gg}"></span>${t.ready}</div>
+        </div>
+        <div style="position:absolute;bottom:14px;left:16px;right:16px;display:flex;align-items:center;gap:8px">
+          ${favs}
+          <span style="flex:1"></span>
+          <span style="width:40px;height:40px;border-radius:50%;background:radial-gradient(circle at 35% 30%,${gb} 0%,${gg} 45%,${gd} 100%);display:flex;align-items:center;justify-content:center;box-shadow:0 0 14px rgba(240,198,79,.5)">${ic("plus", 22, "#2A1F04")}</span>
+        </div>
+      </div>
+      ${label(a.mode)}
+      <div style="display:flex;gap:7px">${a.modes.map(modeBtn).join("")}</div>
+      ${label(a.color)}
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:7px">${a.names.map(sw).join("")}</div>
+      <div style="margin-top:12px;padding:12px;border-radius:16px;text-align:center;font-size:15px;font-weight:700;color:${INK};background:linear-gradient(180deg,${MINT},#22B085)">${a.apply}</div>
+    </div>`);
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1].replace(/\\/g, "/").replace(/^([a-z]):/, (m, d) => d.toUpperCase() + ":") || process.argv[1]?.endsWith("render-shots.mjs")) {
   const exe = process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe";
   const browser = await chromium.launch({ executablePath: exe, headless: true });
