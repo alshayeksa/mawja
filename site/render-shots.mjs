@@ -107,6 +107,95 @@ export function home(lang) {
     </div>`);
 }
 
+// ---------- الشاشة الرئيسية في الإصدار 1.1 (الآيفون): المفضّلة، زر جهات الاتصال الزجاجي، «متاح للحديث»، وترس الإعدادات ----------
+Object.assign(P, {
+  chevron: "M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z",
+  star: "M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z",
+  gear: "M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z",
+});
+const T2 = {
+  ar: { favorites: "المفضّلة", people: [["خ", "#1E8E6C", "خالد"], ["ن", "#B07A3F", "نورة"], ["ع", "#5B4B8A", "عبدالله"], ["س", "#4D7FB5", "سارة"]],
+        others: [["م", "#BD616E"], ["ف", "#3F94A0"], ["ر", "#5B4B8A"]], count: "٩ أشخاص", available: "متاح للحديث", half: "لنصف ساعة", now: "متاح الآن",
+        mawja: "موجة", latin: "MAWJA", widgetNames: ["خالد", "نورة", "عبدالله", "سارة"] },
+  en: { favorites: "Favorites", people: [["K", "#1E8E6C", "Khalid"], ["N", "#B07A3F", "Noura"], ["A", "#5B4B8A", "Abdullah"], ["S", "#4D7FB5", "Sarah"]],
+        others: [["M", "#BD616E"], ["F", "#3F94A0"], ["R", "#5B4B8A"]], count: "9 people", available: "Available to talk", half: "For half an hour", now: "Available",
+        mawja: "Mawja", latin: "موجة", widgetNames: ["Khalid", "Noura", "Abdullah", "Sarah"] },
+};
+const callBadge = (size) => `<span style="position:absolute;bottom:-3px;inset-inline-end:-3px;width:${size}px;height:${size}px;border-radius:50%;background:linear-gradient(180deg,#4FF0B0,#22B085);display:flex;align-items:center;justify-content:center;border:2px solid #04100C;box-sizing:border-box">${ic("phone", size * 0.5, INK)}</span>`;
+const premium = (inner) => `<div style="border-radius:26px;padding:1px;background:linear-gradient(135deg,rgba(123,255,201,.75),rgba(79,240,176,.12) 38%,rgba(79,240,176,.08) 62%,rgba(123,255,201,.5));box-shadow:0 8px 30px rgba(31,211,142,.16)">
+    <div style="position:relative;overflow:hidden;border-radius:25px;padding:11px 16px;display:flex;align-items:center;gap:14px;background:linear-gradient(160deg,rgba(22,44,36,.96),rgba(7,16,13,.96))">
+      <div style="position:absolute;top:0;left:0;right:0;height:50%;background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,0))"></div>${inner}
+    </div></div>`;
+
+export function home2(lang) {
+  const t = T[lang], u = T2[lang];
+  const tab = (name, label, active) => `<div style="display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 18px;border-radius:26px;font-size:11px;white-space:nowrap;color:${active ? "#fff" : "rgba(255,255,255,.6)"};${active ? "background:linear-gradient(180deg,rgba(31,211,142,.55),rgba(11,79,61,.75));box-shadow:0 0 18px rgba(31,211,142,.35)" : ""}">${ic(name, 22, active ? "#fff" : "rgba(170,230,205,.8)")}${label}</div>`;
+  const gear = `<svg width="19" height="19" viewBox="0 0 24 24" style="flex:none;filter:drop-shadow(0 0 5px rgba(79,240,176,.75))"><defs><linearGradient id="gear-${lang}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#C6FFE6"/><stop offset=".5" stop-color="#4FF0B0"/><stop offset="1" stop-color="#22B085"/></linearGradient></defs><path d="${P.gear}" fill="url(#gear-${lang})"/></svg>`;
+  const divider = `<span style="width:1px;height:16px;background:rgba(255,255,255,.2)"></span>`;
+  const cell = ([letter, bg, name], i) => {
+    const available = i === 1;
+    return `<div style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:${available ? 3 : 6}px">
+      <div style="position:relative;width:58px;height:58px;border-radius:50%;background:${bg};display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:500;${available ? `box-shadow:0 0 0 3px #04100C,0 0 0 5.5px ${MINT},0 0 20px 6px rgba(79,240,176,.5)` : "box-shadow:0 0 16px rgba(47,235,160,.18)"}">${letter}${callBadge(22)}</div>
+      <div style="font-size:13px;font-weight:500;white-space:nowrap;margin-top:${available ? 5 : 0}px">${name}</div>
+      ${available ? `<div style="font-size:10.5px;font-weight:700;color:${MINT};line-height:1">${u.now}</div>` : ""}
+    </div>`;
+  };
+  const stack = u.others.map(([letter, bg], i) => `<span style="width:30px;height:30px;border-radius:50%;background:${bg};display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:500;border:2px solid #0A1612;margin-inline-start:${i ? -12 : 0}px;position:relative;z-index:${3 - i}">${letter}</span>`).join("");
+  const text = (title, sub) => `<div style="position:relative;flex:1;min-width:0"><div style="font-size:17px;font-weight:700;white-space:nowrap">${title}</div><div style="font-size:12px;color:${SUB};white-space:nowrap">${sub}</div></div>`;
+  return frame(t, `
+    <div style="position:absolute;top:148px;left:0">${ribbon(320, 150, lang === "en", "rg2")}</div>
+    ${statusBar}
+    <div style="position:relative;display:flex;align-items:center;justify-content:space-between;padding:4px 12px 0">
+      <div dir="ltr" style="display:flex;align-items:center;gap:6px;padding:4px 10px 4px 5px;border-radius:22px;${glass}">
+        <span style="width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#0B4F3D,#22B085);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700">SA</span>
+        <span style="width:1px;height:16px;background:rgba(255,255,255,.25)"></span>
+        <span style="font-size:12px;font-weight:500;white-space:nowrap">${t.dev}</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:24px;${glass}">${ic("info", 19, MINT)}${divider}${gear}${divider}<span style="display:flex;align-items:center;gap:4px;font-size:12px;font-weight:500;color:${MINT};white-space:nowrap">${ic("globe", 17, MINT)}${t.other}</span></div>
+    </div>
+    <div style="position:relative;padding:4px 20px 0">
+      <div style="font-size:46px;font-weight:700;line-height:1.15">${t.title}</div>
+      <div style="display:flex;align-items:center;gap:7px;font-size:14px;color:${MINT}"><span style="width:8px;height:8px;border-radius:50%;background:${MINT};box-shadow:0 0 8px ${MINT}"></span>${t.ready}</div>
+    </div>
+    <div style="position:relative;padding:112px 14px 0">
+      <div style="display:flex;align-items:center;gap:6px;font-size:15px;font-weight:700;color:${SUB};padding:0 6px 10px">${ic("star", 14, MINT)}${u.favorites}</div>
+      <div style="display:flex;gap:4px;padding:0 2px">${u.people.map(cell).join("")}</div>
+      <div style="margin-top:14px">${premium(`<div style="position:relative;display:flex;align-items:center">${stack}</div>${text(t.contacts, u.count)}<div style="position:relative;width:34px;height:34px;border-radius:50%;background:rgba(79,240,176,.12);border:1px solid ${EDGE};display:flex;align-items:center;justify-content:center">${ic("chevron", 20, MINT, lang === "en" ? 180 : 0)}</div>`)}</div>
+      <div style="margin-top:10px">${premium(`<span style="position:relative;width:66px;display:flex;justify-content:center"><span style="width:38px;height:38px;border-radius:50%;background:rgba(79,240,176,.10);border:1px solid ${EDGE};box-sizing:border-box;display:flex;align-items:center;justify-content:center"><span style="width:13px;height:13px;border-radius:50%;border:1.5px solid ${MINT};box-sizing:border-box"></span></span></span>${text(u.available, u.half)}<div style="position:relative;width:34px;height:34px;display:flex;align-items:center;justify-content:center">${ic("info", 22, "rgba(255,255,255,.5)")}</div>`)}</div>
+    </div>
+    <div style="position:absolute;bottom:22px;left:0;right:0;display:flex;justify-content:center;align-items:center;gap:12px">
+      <div style="width:58px;height:58px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 35% 30%,#7BFFC9 0%,#1FD38E 38%,#0B6B4E 100%);border:1px solid rgba(190,255,225,.7);box-shadow:0 0 22px rgba(47,235,160,.55)">${ic("plus", 30, INK)}</div>
+      <div style="display:flex;gap:6px;padding:6px;border-radius:34px;background:rgba(20,30,27,.92);border:1px solid ${EDGE}">${tab("people", t.contacts, true)}${tab("clock", t.recents, false)}</div>
+    </div>`);
+}
+
+// ودجت موجة على شاشة الآيفون الرئيسية: المتوسط (أربعة أشخاص) والصغير (شخص واحد). الخلفية والأيقونات عامة بلا علامات.
+export function widgets(lang, iconData) {
+  const t = T[lang], u = T2[lang];
+  const WBG = "radial-gradient(120% 90% at 50% 0%,#0B2A20 0%,#04100C 60%,#020504 100%)";
+  const logo = (size) => `<img src="${iconData}" style="width:${size}px;height:${size}px;border-radius:${size * 0.2237}px;display:block">`;
+  const avatar = ([letter, bg], size, badge) => `<div style="position:relative;width:${size}px;height:${size}px;border-radius:50%;background:${bg};display:flex;align-items:center;justify-content:center;font-size:${size * 0.42}px;font-weight:500;flex:none">${letter}${callBadge(badge)}</div>`;
+  const cell = (p) => `<div style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:6px">${avatar(p, 46, 19)}<div style="font-size:12px;font-weight:700;white-space:nowrap">${p[2]}</div></div>`;
+  const medium = `<div style="height:140px;border-radius:24px;background:${WBG};border:1px solid rgba(255,255,255,.1);box-sizing:border-box;padding:12px 13px 0">
+      <div style="display:flex;align-items:center;justify-content:space-between"><div style="display:flex;align-items:center;gap:6px">${logo(17)}<span style="font-size:13px;font-weight:700;color:${MINT}">${u.mawja}</span></div><span style="font-size:11px;font-weight:500;letter-spacing:${lang === "ar" ? 2 : 0}px;color:rgba(255,255,255,.5)">${u.latin}</span></div>
+      <div style="display:flex;gap:2px;margin-top:11px">${u.people.map(cell).join("")}</div>
+    </div>`;
+  const small = `<div style="position:relative;width:140px;height:140px;border-radius:24px;background:${WBG};border:1px solid rgba(255,255,255,.1);box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding-top:12px">
+      <div style="position:absolute;top:11px;inset-inline-start:12px">${logo(18)}</div>${avatar(u.people[0], 60, 23)}<div style="font-size:14px;font-weight:700">${u.people[0][2]}</div>
+    </div>`;
+  const tile = (color) => `<div style="width:60px;height:60px;border-radius:14px;background:${color};box-shadow:inset 0 1px 0 rgba(255,255,255,.18)"></div>`;
+  const tiles = ["#3b4a56", "#56483b", "#3b5648", "#4a3b56"].map(tile).join("");
+  return `<div id="shot" dir="${t.dir}" style="width:320px;height:680px;border-radius:46px;background:linear-gradient(165deg,#31404a 0%,#1c2a26 45%,#3a3423 100%);overflow:hidden;border:9px solid #1b1f1e;box-sizing:content-box;position:relative;color:#fff">
+    ${statusBar}
+    <div style="padding:14px 16px 0;display:flex;flex-direction:column;gap:16px">
+      ${medium}
+      <div style="display:flex;gap:8px;justify-content:space-between">${small}<div style="width:140px;display:grid;grid-template-columns:60px 60px;gap:20px;align-content:start">${tiles}</div></div>
+      <div style="display:flex;justify-content:space-between">${["#4a5a3b", "#3b4a56", "#563b3b", "#3b5652"].map(tile).join("")}</div>
+    </div>
+    <div style="position:absolute;bottom:20px;left:14px;right:14px;height:84px;border-radius:30px;background:rgba(255,255,255,.14);display:flex;align-items:center;justify-content:space-around;padding:0 12px">${["#2f6b55", "#3b4a56", "#56483b", "#4a3b56"].map(tile).join("")}</div>
+  </div>`;
+}
+
 export function call(lang) {
   const t = T[lang];
   const round = (icon, label, bg, color = "#fff", size = 64, rotate = 0) => `
