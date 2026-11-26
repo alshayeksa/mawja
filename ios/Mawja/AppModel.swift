@@ -46,6 +46,13 @@ final class AppModel: ObservableObject {
             WidgetBridge.sync(contacts: contacts, language: language)
         }
     }
+    /// نغمة رنين المكالمات الواردة
+    @Published var ringtone: Ringtone = Ringtone.saved {
+        didSet {
+            UserDefaults.standard.set(ringtone.rawValue, forKey: Ringtone.storageKey)
+            callKit.setRingtone(ringtone.file)
+        }
+    }
     @Published private(set) var incoming: IncomingInvite?
     @Published private(set) var call: CallSession?
     @Published var notice: String?              // رسالة قصيرة للمستخدم (فشل دعوة، رفض...)
@@ -56,8 +63,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var availableUntil: Date? = AppModel.savedAvailableUntil() {
         didSet { UserDefaults.standard.set(availableUntil?.timeIntervalSince1970 ?? 0, forKey: "availableUntil") }
     }
-    /// المتاحون الآن من مفضّليّ: المعرّف ووقت انتهاء حالته
+    /// المتاحون الآن من جهات اتصالي: المعرّف ووقت انتهاء حالته
     @Published private(set) var availableFriends: [String: Date] = [:]
+    /// نافذة جهات الاتصال مفتوحة: نسأل عن الجميع، لا عن المفضّلين فقط
+    var watchingAllContacts = false { didSet { if watchingAllContacts { refreshPresence() } } }
 
     private(set) var identity = Identity.loadOrCreate()
     var personalLink: String { Config.personalLink(id: identity.id, name: displayName) }
@@ -85,9 +94,13 @@ final class AppModel: ObservableObject {
     private var audioActive = false
     private var ringTimeout: Task<Void, Never>?
     private var widgetCall: Task<Void, Never>?   // اتصال طلبه الودجت وينتظر جاهزية القناة
-    private var presenceLoop: Task<Void, Never>? // يسأل عن المتاحين كل دقيقة والتطبيق في الواجهة
+    private var presenceLoop: Task<Void, Never>? // يسأل عن المتاحين كل 15 ثانية والتطبيق في الواجهة
     private var availableExpiry: Task<Void, Never>?
     private var availableReply: Task<Void, Never>? // مهلة انتظار رد الخادم على «متاح للحديث»
+    private var presenceQueue: [[String]] = []     // دفعات تنتظر دورها في السؤال عن المتاحين
+    private var presencePending: [String]?         // الدفعة التي ننتظر ردها (الرد لا يذكر المعرّفات المسؤول عنها)
+    private var presenceTimeout: Task<Void, Never>?
+    private static let presenceChunk = 40          // حد الخادم لسؤال واحد
 
     private static let ringSeconds: UInt64 = 45
 
@@ -199,6 +212,8 @@ final class AppModel: ObservableObject {
             channelState = .online
             sendPushToken()
             sendBlockedList()
+            presencePending = nil // اتصال جديد: لا رد منتظر من الاتصال السابق
+            presenceQueue = []
             refreshPresence()
             let queued = pendingMessages
             pendingMessages = []
@@ -239,12 +254,17 @@ final class AppModel: ObservableObject {
             availableUntil = until > 0 ? Date(timeIntervalSince1970: until / 1000) : nil
             scheduleAvailableExpiry()
         case "presence":
-            var friends: [String: Date] = [:]
+            // الرد يذكر المتاحين فقط: من سألنا عنه في هذه الدفعة ولم يُذكر فهو غير متاح
+            presenceTimeout?.cancel()
+            var friends = availableFriends
+            for id in presencePending ?? [] { friends[id] = nil }
             for entry in message["available"] as? [[String: Any]] ?? [] {
                 guard let id = entry["id"] as? String, let until = (entry["until"] as? NSNumber)?.doubleValue else { continue }
                 friends[id] = Date(timeIntervalSince1970: until / 1000)
             }
-            availableFriends = friends
+            presencePending = nil
+            if friends != availableFriends { availableFriends = friends }
+            sendNextPresence()
         case "invite-sent":
             guard let room = message["room"] as? String, let to = message["to"] as? String else { return }
             guard let outgoing, outgoing.to == to else {
@@ -359,8 +379,8 @@ final class AppModel: ObservableObject {
     func call(_ contact: Contact) {
         guard !isBusy, !servicePaused else { return }
         guard !isBlocked(contact.id) else {
-            notice = tr("هذا الشخص محظور. ألغِ الحظر من «عن التطبيق» ← «المحظورون» لتتمكن من الاتصال به.",
-                        "This person is blocked. Unblock them from About > Blocked to call them.")
+            notice = tr("هذا الشخص محظور. ألغِ الحظر من «الإعدادات» ← «المحظورون» لتتمكن من الاتصال به.",
+                        "This person is blocked. Unblock them from Settings > Blocked to call them.")
             return
         }
         guard channelState == .online else { notice = tr("لا يوجد اتصال بالخدمة حاليًا. تحقق من اتصالك بالإنترنت ثم حاول مرة أخرى.", "Not connected to the service right now. Check your internet connection and try again."); return }
@@ -598,12 +618,32 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// يسأل الخادم عن المتاحين من المفضّلين فقط
-    private func refreshPresence() {
-        let ids = favorites.map(\.id)
-        guard !ids.isEmpty else { availableFriends = [:]; return }
-        guard channelState == .online, let channel else { return }
+    /// يسأل الخادم عن المتاحين: المفضّلون في الشاشة الرئيسية، وكل جهات الاتصال ما دامت نافذتها مفتوحة.
+    /// الأسئلة على دفعات، واحدة بعد رد الأخرى، ليُعرف أي دفعة يخصها كل رد.
+    func refreshPresence() {
+        let ids = (watchingAllContacts ? contacts : favorites).map(\.id)
+        guard !ids.isEmpty else {
+            if !availableFriends.isEmpty { availableFriends = [:] }
+            return
+        }
+        guard channelState == .online, presencePending == nil else { return } // جولة سابقة لم تنتهِ
+        presenceQueue = stride(from: 0, to: ids.count, by: Self.presenceChunk).map { Array(ids[$0..<min($0 + Self.presenceChunk, ids.count)]) }
+        sendNextPresence()
+    }
+
+    private func sendNextPresence() {
+        guard presencePending == nil, !presenceQueue.isEmpty, channelState == .online, let channel else { return }
+        let ids = presenceQueue.removeFirst()
+        presencePending = ids
         channel.send(["type": "presence", "ids": ids])
+        // إن لم يصل رد (انقطاع أو تجاوز حد الأسئلة) تُلغى الجولة لتبدأ التالية من جديد
+        presenceTimeout?.cancel()
+        presenceTimeout = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.presencePending = nil
+            self.presenceQueue = []
+        }
     }
 
     private func startPresenceLoop() {
@@ -611,7 +651,7 @@ final class AppModel: ObservableObject {
         presenceLoop = Task { @MainActor [weak self] in
             while !Task.isCancelled {
                 self?.refreshPresence()
-                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
             }
         }
     }

@@ -59,6 +59,8 @@ struct ContactsView: View {
             }
         }
         .environment(\.layoutDirection, Lang.current.direction)
+        .onAppear { model.watchingAllContacts = true }
+        .onDisappear { model.watchingAllContacts = false }
         .modifier(ContactAlerts(renaming: $renaming, renameText: $renameText, deleting: $deleting, blocking: $blocking))
         .alert(tr("المفضّلة ممتلئة", "Favorites are full"), isPresented: $favoritesFull) {
             Button(tr("حسنًا", "OK"), role: .cancel) {}
@@ -100,11 +102,20 @@ struct ContactsView: View {
         return HStack(spacing: 11) {
             Button { onCall(contact) } label: {
                 HStack(spacing: 11) {
+                    // المتاح للحديث: حلقة خضراء حول الصورة و«متاح الآن» مكان السطر الصغير
+                    let available = model.isAvailable(contact)
                     AvatarView(name: contact.name, id: contact.id, size: 38)
+                        .overlay {
+                            if available { Circle().strokeBorder(Brand.glow, lineWidth: 2).padding(-4) }
+                        }
+                        .shadow(color: Brand.glow.opacity(available ? 0.5 : 0), radius: 7)
+                        .padding(.horizontal, 4)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(contact.name).font(.tajawal(.headline, weight: .medium)).foregroundStyle(.white).lineLimit(1)
                         let subtitle = model.subtitle(for: contact)
-                        if !subtitle.isEmpty {
+                        if available {
+                            Text(tr("متاح الآن", "Available")).font(.tajawal(.caption, weight: .bold)).foregroundStyle(Brand.glow).lineLimit(1)
+                        } else if !subtitle.isEmpty {
                             Text(subtitle).font(.tajawal(.caption)).foregroundStyle(Brand.secondaryText).lineLimit(1)
                         }
                     }
@@ -174,8 +185,8 @@ struct ContactAlerts: ViewModifier {
                 Button(tr("حظر", "Block"), role: .destructive) { model.block(id: person.id, name: person.name) }
                 Button(tr("إلغاء", "Cancel"), role: .cancel) {}
             } message: { person in
-                Text(tr("لن تصلك مكالمات «\(person.name)» ولا إضافاته، ولن يُبلَّغ بأنك حظرته. سيُحذف من جهات اتصالك، ويمكنك إلغاء الحظر في أي وقت من «عن التطبيق» ← «المحظورون».",
-                        "You will no longer receive calls or add requests from “\(person.name)”, and they will not be told. They will be removed from your contacts. You can unblock them at any time from About > Blocked."))
+                Text(tr("لن تصلك مكالمات «\(person.name)» ولا إضافاته، ولن يُبلَّغ بأنك حظرته. سيُحذف من جهات اتصالك، ويمكنك إلغاء الحظر في أي وقت من «الإعدادات» ← «المحظورون».",
+                        "You will no longer receive calls or add requests from “\(person.name)”, and they will not be told. They will be removed from your contacts. You can unblock them at any time from Settings > Blocked."))
             }
     }
 
@@ -380,7 +391,7 @@ struct AvailableInfoView: View {
                     .padding(.top, 4)
                 point(tr("نصف ساعة ثم ينطفئ وحده", "Half an hour, then it turns off"),
                       tr("ويمكنك إطفاؤه قبلها بضغطة.", "You can turn it off sooner with one tap."))
-                point(tr("يراك من وضعك في مفضّلته", "Seen by people who starred you"),
+                point(tr("يراك من أضافك إلى جهات اتصاله", "Seen by people who have you in their contacts"),
                       tr("بحلقة خضراء حول صورتك. المحظورون لا يرونك.", "As a green ring around your picture. Blocked people never see it."))
                 point(tr("بلا إشعارات", "No notifications"),
                       tr("لا يُرسل تنبيه لأحد. من يفتح موجة يرى من هو متاح.", "Nobody gets an alert. Whoever opens Mawja sees who is available."))

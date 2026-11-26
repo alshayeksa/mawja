@@ -247,12 +247,8 @@ struct AddContactCard: View {
     }
 }
 
-/// عن التطبيق: الشعار، الجملة الدعائية، المطوّر، والموقع.
+/// عن التطبيق: الشعار، الجملة الدعائية، المطوّر، والموقع. الإعدادات في نافذة SettingsView.
 struct AboutView: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var confirmDelete = false
-    @State private var showBlocked = false
 
     private var version: String {
         let info = Bundle.main.infoDictionary
@@ -308,20 +304,40 @@ struct AboutView: View {
                 .font(.tajawal(.subheadline))
                 .foregroundStyle(Brand.glow)
                 .padding(.top, 24)
-                Button { showBlocked = true } label: {
-                    Label(tr("المحظورون", "Blocked") + (model.blocked.isEmpty ? "" : " (\(model.blocked.count))"), systemImage: "hand.raised")
-                }
-                .font(.tajawal(.subheadline))
-                .foregroundStyle(Brand.glow)
-                .padding(.top, 16)
-                Button(tr("حذف بياناتي", "Delete my data")) { confirmDelete = true }
-                    .font(.tajawal(.subheadline))
-                    .foregroundStyle(Brand.decline)
-                    .padding(.top, 16)
                 Text(version).font(.tajawal(.caption)).foregroundStyle(.white.opacity(0.35)).padding(.top, 18)
             }
             .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// تباعد الحروف يناسب اللاتينية فقط
+    private var subtitleTracking: CGFloat { Lang.current == .ar ? 6 : 0 }
+}
+
+/// الإعدادات: نغمة الرنين، المحظورون، وحذف البيانات.
+struct SettingsView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmDelete = false
+    @State private var showBlocked = false
+    @State private var showRingtone = false
+
+    var body: some View {
+        SheetScaffold(title: tr("الإعدادات", "Settings")) {
+            VStack(spacing: 10) {
+                row(tr("نغمة الرنين", "Ringtone"), value: model.ringtone.name, systemImage: "bell.fill") { showRingtone = true }
+                row(tr("المحظورون", "Blocked"), value: model.blocked.isEmpty ? "" : "\(model.blocked.count)", systemImage: "hand.raised.fill") { showBlocked = true }
+                row(tr("حذف بياناتي", "Delete my data"), value: "", systemImage: "trash.fill", destructive: true) { confirmDelete = true }
+                    .padding(.top, 14)
+                Text(tr("يحذف معرّفك من الخادم، وجهات الاتصال وسجل المكالمات من هذا الجوال.",
+                        "Deletes your identifier from the server, and your contacts and call history from this phone."))
+                    .font(.tajawal(.footnote))
+                    .foregroundStyle(Brand.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 6)
+            }
             .sheet(isPresented: $showBlocked) { BlockedListView() }
+            .sheet(isPresented: $showRingtone) { RingtoneView() }
             .confirmationDialog(tr("حذف بياناتي", "Delete my data"), isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button(tr("حذف كل بياناتي", "Delete all my data"), role: .destructive) {
                     dismiss()
@@ -335,8 +351,30 @@ struct AboutView: View {
         }
     }
 
-    /// تباعد الحروف يناسب اللاتينية فقط
-    private var subtitleTracking: CGFloat { Lang.current == .ar ? 6 : 0 }
+    /// صف زجاجي: أيقونة في دائرة، العنوان، القيمة الحالية، وسهم
+    private func row(_ title: String, value: String, systemImage: String, destructive: Bool = false, action: @escaping () -> Void) -> some View {
+        let tint = destructive ? Brand.decline : Brand.glow
+        return Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 15))
+                    .foregroundStyle(tint)
+                    .frame(width: 36, height: 36)
+                    .background(tint.opacity(0.12), in: Circle())
+                Text(title).font(.tajawal(.headline, weight: .medium)).foregroundStyle(destructive ? Brand.decline : .white)
+                Spacer(minLength: 8)
+                if !value.isEmpty {
+                    Text(value).font(.tajawal(.subheadline)).foregroundStyle(Brand.secondaryText).lineLimit(1)
+                }
+                if !destructive {
+                    Image(systemName: "chevron.forward").font(.system(size: 13, weight: .semibold)).foregroundStyle(Brand.secondaryText)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .glass(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+    }
 }
 
 /// المحظورون: من حظرتهم، مع زر إلغاء الحظر لكل واحد.

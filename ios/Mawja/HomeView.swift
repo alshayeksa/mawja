@@ -10,6 +10,7 @@ struct HomeView: View {
     @State private var showInvite = false
     @State private var showPaste = false
     @State private var showAbout = false
+    @State private var showSettings = false
     @State private var showContacts = false
     @State private var showAvailableInfo = false
     @State private var callAfterContacts: Contact? // اختير في نافذة جهات الاتصال، ويُتصل به بعد إغلاقها
@@ -61,6 +62,7 @@ struct HomeView: View {
         .sheet(isPresented: $showInvite) { InviteView() }
         .sheet(isPresented: $showPaste) { PasteLinkView() }
         .sheet(isPresented: $showAbout) { AboutView() }
+        .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showAvailableInfo) { AvailableInfoView() }
         .sheet(isPresented: $showContacts, onDismiss: {
             // شاشة المكالمة تُعرض من هنا، فلا يبدأ الاتصال إلا بعد اكتمال إغلاق النافذة
@@ -99,6 +101,16 @@ struct HomeView: View {
                     Image(systemName: "info.circle").font(.system(size: 19))
                 }
                 .accessibilityLabel(tr("عن التطبيق", "About"))
+                Rectangle().fill(.white.opacity(0.2)).frame(width: 1, height: 16)
+                // ترس الإعدادات: تدرّج مضيء مع توهج خفيف
+                Button { showSettings = true } label: {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 19))
+                        .foregroundStyle(LinearGradient(colors: [Color(red: 0.75, green: 1.0, blue: 0.89), Brand.glow, Brand.mint],
+                                                        startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .shadow(color: Brand.glow.opacity(0.55), radius: 5)
+                }
+                .accessibilityLabel(tr("الإعدادات", "Settings"))
                 Rectangle().fill(.white.opacity(0.2)).frame(width: 1, height: 16)
                 // الزر يعرض اللغة الأخرى بلغتها، فيفهمه من لا يقرأ لغة الواجهة الحالية
                 Button { model.toggleLanguage() } label: {

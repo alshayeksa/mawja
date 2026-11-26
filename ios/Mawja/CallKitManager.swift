@@ -21,7 +21,7 @@ final class CallKitManager: NSObject, CXProviderDelegate {
         configuration.maximumCallsPerCallGroup = 1
         configuration.supportedHandleTypes = [.generic]
         configuration.includesCallsInRecents = true
-        configuration.ringtoneSound = "ring.wav" // رنّة موجة
+        configuration.ringtoneSound = Ringtone.saved.file // النغمة التي اختارها المستخدم (الافتراضية رنّة موجة)
         provider = CXProvider(configuration: configuration)
         super.init()
         provider.setDelegate(self, queue: nil) // الخيط الرئيسي
@@ -29,6 +29,13 @@ final class CallKitManager: NSObject, CXProviderDelegate {
         let audio = RTCAudioSession.sharedInstance()
         audio.useManualAudio = true
         audio.isAudioEnabled = false
+    }
+
+    /// يغيّر نغمة المكالمات الواردة. يسري من المكالمة التالية.
+    func setRingtone(_ file: String) {
+        let configuration = provider.configuration
+        configuration.ringtoneSound = file
+        provider.configuration = configuration
     }
 
     // MARK: إبلاغ النظام
