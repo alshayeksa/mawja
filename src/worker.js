@@ -734,12 +734,15 @@ export class Settings extends DurableObject {
 // كائن لكل مستخدم: يثبت ملكية المعرّف بمفتاح سري، ويوصل الدعوات لصاحبه ما دام تطبيقه مفتوحًا.
 // لا يمر عبره صوت ولا وصف SDP؛ المكالمة نفسها تتم في غرفة Room ثم مباشرة بين الجهازين.
 const MAX_BLOCKED = 100; // أقصى عدد للمعرّفات المحظورة لكل مستخدم
+const AVAILABLE_MS = 30 * 60000; // «متاح للحديث» يدوم نصف ساعة ثم ينطفئ وحده
+const MAX_PRESENCE = 4;          // السؤال عن المتاحين يشمل مفضّلي السائل فقط (أربعة على الأكثر)
 
 export class User extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     this.recentInvites = []; // حد بسيط للإزعاج: 10 دعوات في الدقيقة لكل مستخدم
+    this.recentPresence = []; // و30 سؤالًا عن المتاحين في الدقيقة
   }
 
   online() {
@@ -775,6 +778,13 @@ export class User extends DurableObject {
       if (message.type === "cancelled") await this.ctx.storage.put("lastCancelled", { room: message.room, from: message.from, at: Date.now() });
       for (const ws of sockets) { try { ws.send(body); } catch {} }
       return Response.json({ claimed, delivered: sockets.length > 0, push: pushResult });
+    }
+    // سؤال داخلي من كائن مستخدم آخر: هل صاحب هذا المعرّف «متاح للحديث»؟ من حظره صاحب المعرّف يُجاب بلا.
+    if (url.pathname === "/available") {
+      const until = (await this.ctx.storage.get("availableUntil")) || 0;
+      if (until <= Date.now()) return Response.json({ until: 0 });
+      const blocked = (await this.ctx.storage.get("blocked")) || [];
+      return Response.json({ until: blocked.includes(url.searchParams.get("from")) ? 0 : until });
     }
     const id = USER_PATH.exec(url.pathname)[1];
     const [client, server] = Object.values(new WebSocketPair());
@@ -847,6 +857,25 @@ export class User extends DurableObject {
       if (ids.length) await this.ctx.storage.put("blocked", ids);
       else await this.ctx.storage.delete("blocked");
       return reply({ type: "blocked-saved", count: ids.length });
+    }
+    // «متاح للحديث»: يضيء نصف ساعة ثم ينطفئ وحده. نحفظ وقت الانتهاء فقط.
+    if (msg?.type === "available") {
+      const until = msg.on === true ? Date.now() + AVAILABLE_MS : 0;
+      if (until) await this.ctx.storage.put("availableUntil", until);
+      else await this.ctx.storage.delete("availableUntil");
+      return reply({ type: "available", until });
+    }
+    // من مِن هؤلاء متاح الآن؟ التطبيق يسأل عن مفضّليه فقط. نجيب ولا نحفظ السؤال ولا المعرّفات.
+    if (msg?.type === "presence") {
+      const now = Date.now();
+      this.recentPresence = this.recentPresence.filter((t) => now - t < 60000);
+      if (this.recentPresence.length >= 30) return;
+      this.recentPresence.push(now);
+      const ids = Array.isArray(msg.ids) ? [...new Set(msg.ids.filter((id) => typeof id === "string" && ID_RE.test(id) && id !== att.id))].slice(0, MAX_PRESENCE) : [];
+      const answers = await Promise.all(ids.map((id) => this.env.USER.get(this.env.USER.idFromName(id))
+        .fetch("https://user/available?from=" + att.id).then((r) => r.json()).catch(() => ({ until: 0 }))));
+      const available = ids.map((id, i) => ({ id, until: Number(answers[i]?.until) || 0 })).filter((entry) => entry.until > now);
+      return reply({ type: "presence", available });
     }
     if (!["invite", "decline", "cancel", "hello"].includes(msg?.type)) return;
     if (typeof to !== "string" || !ID_RE.test(to) || to === att.id) return reply({ type: "invite-failed", to, reason: "bad-id" });

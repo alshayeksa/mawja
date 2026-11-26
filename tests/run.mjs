@@ -199,6 +199,38 @@ async function signalingTests() {
     await m.next("invite-sent");
     for (const c of [m, k, other]) c.close();
   });
+  await test("متاح للحديث: يراه من يسأل عنه، لا المحظور، وينطفئ بالإيقاف وبحذف البيانات", async () => {
+    const aId = roomId(), bId = roomId(), cId = roomId();
+    const a = await app(aId, key()); await a.next("registered");
+    const b = await app(bId, key()); await b.next("registered");
+    const c = await app(cId, key()); await c.next("registered");
+    b.send({ type: "presence", ids: [aId] });
+    assert((await b.next("presence")).available.length === 0, "nobody is available at first");
+    const before = Date.now();
+    a.send({ type: "available", on: true });
+    const on = await a.next("available");
+    assert(on.until >= before + 29 * 60000 && on.until <= Date.now() + 31 * 60000, "half an hour: " + JSON.stringify(on));
+    b.send({ type: "presence", ids: [aId, cId, roomId(), "not-an-id", bId] });
+    const seen = (await b.next("presence")).available;
+    assert(seen.length === 1 && seen[0].id === aId && seen[0].until === on.until, JSON.stringify(seen));
+    // أكثر من أربعة معرّفات: يُسأل عن الأربعة الأولى فقط
+    b.send({ type: "presence", ids: [roomId(), roomId(), roomId(), roomId(), aId] });
+    assert((await b.next("presence")).available.length === 0, "only the first four ids are checked");
+    // المحظور لا يرى أن من حظره متاح
+    a.send({ type: "blocked", ids: [cId] }); await a.next("blocked-saved");
+    c.send({ type: "presence", ids: [aId] });
+    assert((await c.next("presence")).available.length === 0, "a blocked user must not see availability");
+    a.send({ type: "available", on: false });
+    assert((await a.next("available")).until === 0, "turning off");
+    b.send({ type: "presence", ids: [aId] });
+    assert((await b.next("presence")).available.length === 0, "off after turning off");
+    // «حذف بياناتي» يمحو الحالة أيضًا
+    a.send({ type: "available", on: true }); await a.next("available");
+    a.send({ type: "delete-account" }); await a.next("account-deleted");
+    b.send({ type: "presence", ids: [aId] });
+    assert((await b.next("presence")).available.length === 0, "deleted account is not available");
+    for (const socket of [a, b, c]) socket.close();
+  });
   await test("دعوة لمستخدم غير متصل أو غير موجود، والرفض والإلغاء", async () => {
     const mId = roomId(), kId = roomId(), kKey = key();
     const m = await app(mId, key()); await m.next("registered");
