@@ -28,7 +28,12 @@ final class AppModel: ObservableObject {
     static let shared = AppModel()
 
     @Published private(set) var channelState: ChannelState = .connecting
-    @Published var contacts: [Contact] = LocalStore.loadContacts() { didSet { LocalStore.save(contacts) } }
+    @Published var contacts: [Contact] = LocalStore.loadContacts() {
+        didSet {
+            LocalStore.save(contacts)
+            WidgetBridge.sync(contacts: contacts, language: language)
+        }
+    }
     @Published private(set) var calls: [CallRecord] = LocalStore.loadCalls() { didSet { LocalStore.save(calls) } }
     @Published private(set) var blocked: [BlockedContact] = LocalStore.loadBlocked() { didSet { LocalStore.save(blocked) } }
     @Published var displayName: String = UserDefaults.standard.string(forKey: "displayName") ?? "" {
@@ -38,6 +43,7 @@ final class AppModel: ObservableObject {
         didSet {
             Lang.current = language
             UserDefaults.standard.set(language.rawValue, forKey: Lang.storageKey)
+            WidgetBridge.sync(contacts: contacts, language: language)
         }
     }
     @Published private(set) var incoming: IncomingInvite?
@@ -72,6 +78,7 @@ final class AppModel: ObservableObject {
     private var connectedReported = false
     private var audioActive = false
     private var ringTimeout: Task<Void, Never>?
+    private var widgetCall: Task<Void, Never>?   // اتصال طلبه الودجت وينتظر جاهزية القناة
 
     private static let ringSeconds: UInt64 = 45
 
@@ -90,6 +97,7 @@ final class AppModel: ObservableObject {
             self.incomingPush(payload, completion: completion)
         }
         push.start()
+        WidgetBridge.sync(contacts: contacts, language: language)
     }
 
     func toggleLanguage() {
@@ -339,6 +347,34 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// رابط فُتح به التطبيق: طلب اتصال من ودجت الشاشة الرئيسية، أو رابط شخصي للإضافة
+    func open(_ url: URL) {
+        if url.scheme == "mawja", url.host == "call" {
+            callFromWidget(url)
+        } else {
+            openLink(url.absoluteString)
+        }
+    }
+
+    /// ضغطة على الودجت: يتصل بجهة الاتصال مباشرة. الرمز يثبت أن الرابط من ودجت هذا الجوال، والاتصال لجهة محفوظة فقط.
+    private func callFromWidget(_ url: URL) {
+        let key = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "k" }?.value
+        guard key == WidgetBridge.token, requiredUpdate == nil,
+              let contact = contacts.first(where: { $0.id == url.lastPathComponent }) else { return }
+        widgetCall?.cancel()
+        if channelState == .online { call(contact); return }
+        // التطبيق فُتح للتو: ننتظر اتصال القناة حتى 10 ثوانٍ، ثم نحاول فتظهر رسالة انقطاع الاتصال إن لم تتصل
+        widgetCall = Task { @MainActor [weak self] in
+            for _ in 0..<40 {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                guard let self, !Task.isCancelled else { return }
+                if self.channelState == .online { break }
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.call(contact)
+        }
+    }
+
     /// اتصال من سجل المكالمات، حتى لو حُذفت جهة الاتصال
     func call(_ record: CallRecord) {
         call(contacts.first { $0.id == record.contactID } ?? Contact(id: record.contactID, name: record.name))
@@ -494,6 +530,30 @@ final class AppModel: ObservableObject {
         let clean = Config.cleanName(name)
         guard !clean.isEmpty, let index = contacts.firstIndex(where: { $0.id == contact.id }) else { return }
         contacts[index].name = clean
+    }
+
+    // MARK: المفضّلة
+
+    static let maxFavorites = 4
+    var favorites: [Contact] { Array(contacts.filter { $0.favorite == true }.prefix(Self.maxFavorites)) }
+
+    /// يضيف إلى المفضّلة أو يزيل منها. يعيد false إذا كانت المفضّلة ممتلئة.
+    @discardableResult
+    func toggleFavorite(_ contact: Contact) -> Bool {
+        guard let index = contacts.firstIndex(where: { $0.id == contact.id }) else { return true }
+        if contacts[index].favorite == true {
+            contacts[index].favorite = nil
+            return true
+        }
+        guard favorites.count < Self.maxFavorites else { return false }
+        contacts[index].favorite = true
+        return true
+    }
+
+    /// السطر الصغير تحت الاسم: آخر مكالمة، أو كيف أُضيف
+    func subtitle(for contact: Contact) -> String {
+        if let record = lastCall(with: contact.id) { return CallText.summary(record) }
+        return contact.viaLink == true ? tr("أضافك عبر رابطك", "Added you via your link") : ""
     }
 
     // MARK: الحظر

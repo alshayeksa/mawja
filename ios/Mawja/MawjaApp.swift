@@ -28,7 +28,7 @@ struct MawjaApp: App {
                 .environment(\.font, .tajawal(.body)) // الخط الافتراضي لكل النصوص
                 .tint(Brand.glow)
                 .preferredColorScheme(.dark)
-                .onOpenURL { model.openLink($0.absoluteString) }
+                .onOpenURL { model.open($0) }
                 .onChange(of: scenePhase) { phase in
                     if phase == .active { model.activate() } else if phase == .background { model.deactivate() }
                 }

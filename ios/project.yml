@@ -17,18 +17,23 @@ targets:
       - Mawja
     dependencies:
       - package: WebRTC
+      - target: MawjaWidget # ودجت الشاشة الرئيسية، يُضمَّن داخل التطبيق
     scheme: {} # مخطط مشترك ليجده xcodebuild في GitHub Actions
     # صلاحية الإشعارات (لإشعارات المكالمات VoIP). عند التوقيع للتوزيع تصير production تلقائيًا.
     entitlements:
       path: Mawja/Mawja.entitlements
       properties:
         aps-environment: development
+        # الأولى هي المجموعة الافتراضية (فيها هوية الجهاز) وتبقى كما كانت. الثانية يشاركها التطبيق مع الودجت.
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)ai.alshaye.mawja
+          - $(AppIdentifierPrefix)ai.alshaye.mawja.shared
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ai.alshaye.mawja
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: "1.0"
+        MARKETING_VERSION: "1.1"
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Automatic
         ENABLE_BITCODE: NO
@@ -67,3 +72,41 @@ targets:
           - CFBundleURLName: ai.alshaye.mawja
             CFBundleURLSchemes:
               - mawja
+
+  # ودجت الشاشة الرئيسية وشاشة القفل (iOS 17 فأحدث). يقرأ جهات الاتصال من مجموعة Keychain المشتركة فقط.
+  MawjaWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - MawjaWidget
+      - path: Mawja/WidgetShare.swift
+      - path: Mawja/Fonts/Tajawal-Medium.ttf
+      - path: Mawja/Fonts/Tajawal-Bold.ttf
+    entitlements:
+      path: MawjaWidget/MawjaWidget.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)ai.alshaye.mawja.shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ai.alshaye.mawja.widget
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        # رقما الإصدار والبناء يجب أن يطابقا التطبيق
+        MARKETING_VERSION: "1.1"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Automatic
+        SKIP_INSTALL: YES
+    info:
+      path: MawjaWidget/Info.plist
+      properties:
+        CFBundleDisplayName: موجة
+        CFBundleDevelopmentRegion: ar
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        UIAppFonts:
+          - Tajawal-Medium.ttf
+          - Tajawal-Bold.ttf

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// الشاشة الرئيسية: علامة المطوّر وأزرار المعلومات واللغة في الأعلى، موجة العلامة،
-/// بطاقات جهات الاتصال أو المكالمات الأخيرة، وفي الأسفل زر الإضافة وشريط التبويب العائم.
+/// ثم المفضّلة وزر زجاجي يفتح كل جهات الاتصال (أو المكالمات الأخيرة)، وفي الأسفل زر الإضافة وشريط التبويب العائم.
 struct HomeView: View {
     private enum Tab { case contacts, recents }
 
@@ -10,6 +10,8 @@ struct HomeView: View {
     @State private var showInvite = false
     @State private var showPaste = false
     @State private var showAbout = false
+    @State private var showContacts = false
+    @State private var callAfterContacts: Contact? // اختير في نافذة جهات الاتصال، ويُتصل به بعد إغلاقها
     @State private var renaming: Contact?
     @State private var renameText = ""
     @State private var deleting: Contact?
@@ -28,13 +30,15 @@ struct HomeView: View {
                     WaveRibbon(mirrored: model.language == .en)
                         .frame(height: 150)
                         .padding(.top, 4)
-                    Text(tab == .contacts ? tr("جهات الاتصال", "Contacts") : tr("الأخيرة", "Recents"))
-                        .font(.tajawal(.title2, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .overlay(alignment: .trailing) { clearButton.buttonStyle(.borderless) }
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 10)
+                    if tab == .recents {
+                        Text(tr("الأخيرة", "Recents"))
+                            .font(.tajawal(.title2, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .overlay(alignment: .trailing) { clearButton.buttonStyle(.borderless) }
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 10)
+                    }
                 }
                 .clearRow()
                 if tab == .contacts { contactsList } else { recentsList }
@@ -43,29 +47,7 @@ struct HomeView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .environment(\.defaultMinListRowHeight, 1)
-            .alert(tr("تعديل الاسم", "Edit name"), isPresented: renameBinding) {
-                TextField(tr("الاسم", "Name"), text: $renameText)
-                Button(tr("حفظ", "Save")) {
-                    if let contact = renaming { model.rename(contact, to: renameText) }
-                    renaming = nil
-                }
-                Button(tr("إلغاء", "Cancel"), role: .cancel) { renaming = nil }
-            }
-            // الحذف لا يتم إلا بعد تأكيد صريح
-            .alert(tr("حذف جهة الاتصال؟", "Delete contact?"), isPresented: deleteBinding, presenting: deleting) { contact in
-                Button(tr("حذف", "Delete"), role: .destructive) { delete(contact) }
-                Button(tr("إلغاء", "Cancel"), role: .cancel) {}
-            } message: { contact in
-                Text(tr("سيُحذف «\(contact.name)» من جهات اتصالك على هذا الجوال، ويبقى سجل المكالمات. لإعادته تحتاج إلى رابط دعوته من جديد.",
-                        "“\(contact.name)” will be removed from your contacts on this phone. Call history is kept. To add them back you will need their invite link again."))
-            }
-            .alert(tr("حظر هذا الشخص؟", "Block this person?"), isPresented: blockBinding, presenting: blocking) { person in
-                Button(tr("حظر", "Block"), role: .destructive) { model.block(id: person.id, name: person.name) }
-                Button(tr("إلغاء", "Cancel"), role: .cancel) {}
-            } message: { person in
-                Text(tr("لن تصلك مكالمات «\(person.name)» ولا إضافاته، ولن يُبلَّغ بأنك حظرته. سيُحذف من جهات اتصالك، ويمكنك إلغاء الحظر في أي وقت من «عن التطبيق» ← «المحظورون».",
-                        "You will no longer receive calls or add requests from “\(person.name)”, and they will not be told. They will be removed from your contacts. You can unblock them at any time from About > Blocked."))
-            }
+            .modifier(ContactAlerts(renaming: $renaming, renameText: $renameText, deleting: $deleting, blocking: $blocking))
             .confirmationDialog(tr("مسح سجل المكالمات؟", "Clear call history?"), isPresented: $confirmClear, titleVisibility: .visible) {
                 Button(tr("مسح السجل", "Clear history"), role: .destructive) { model.clearCalls() }
                 Button(tr("إلغاء", "Cancel"), role: .cancel) {}
@@ -78,6 +60,18 @@ struct HomeView: View {
         .sheet(isPresented: $showInvite) { InviteView() }
         .sheet(isPresented: $showPaste) { PasteLinkView() }
         .sheet(isPresented: $showAbout) { AboutView() }
+        .sheet(isPresented: $showContacts, onDismiss: {
+            // شاشة المكالمة تُعرض من هنا، فلا يبدأ الاتصال إلا بعد اكتمال إغلاق النافذة
+            if let contact = callAfterContacts {
+                callAfterContacts = nil
+                model.call(contact)
+            }
+        }) {
+            ContactsView { contact in
+                callAfterContacts = contact
+                showContacts = false
+            }
+        }
         .sheet(item: $model.pendingContact) { pending in AddContactCard(pending: pending) }
         .fullScreenCover(isPresented: callBinding) {
             if let call = model.call { CallView(call: call) }
@@ -152,47 +146,58 @@ struct HomeView: View {
             .glass(RoundedRectangle(cornerRadius: 26, style: .continuous))
             .clearRow(horizontal: 14)
         } else {
-            ForEach(model.contacts) { contact in
-                Button { model.call(contact) } label: {
-                    PersonCard(name: contact.name, id: contact.id, subtitle: subtitle(for: contact), subtitleIsAlert: false) {
-                        Image(systemName: "phone.fill")
-                            .font(.system(size: 16))
-                            .foregroundStyle(Brand.glow)
-                            .frame(width: 40, height: 40)
-                            .glass(Circle())
+            let favorites = model.favorites
+            if !favorites.isEmpty {
+                Label(tr("المفضّلة", "Favorites"), systemImage: "star.fill")
+                    .font(.tajawal(.subheadline, weight: .bold))
+                    .foregroundStyle(Brand.secondaryText)
+                    .labelStyle(FavoritesLabelStyle())
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 6)
+                    .padding(.bottom, 10)
+                    .clearRow(horizontal: 14)
+                // أربع خانات متساوية دائمًا، فلا تتمدد الدوائر إذا كان المفضّلون أقل
+                HStack(alignment: .top, spacing: 4) {
+                    ForEach(favorites) { contact in
+                        Button { model.call(contact) } label: { FavoriteCell(contact: contact) }
+                            .accessibilityLabel(tr("اتصال بـ \(contact.name)", "Call \(contact.name)"))
+                            // الضغط المطوّل يعرض ما كان يعرضه السحب على الاسم
+                            .contextMenu {
+                                Button { model.toggleFavorite(contact) } label: {
+                                    Label(tr("إزالة من المفضّلة", "Remove from favorites"), systemImage: "star.slash")
+                                }
+                                Button { startRenaming(contact) } label: {
+                                    Label(tr("تعديل الاسم", "Edit name"), systemImage: "pencil")
+                                }
+                                Button { blocking = contact } label: {
+                                    Label(tr("حظر", "Block"), systemImage: "hand.raised")
+                                }
+                                Button(role: .destructive) { deleting = contact } label: {
+                                    Label(tr("حذف", "Delete"), systemImage: "trash")
+                                }
+                            }
+                    }
+                    ForEach(0..<max(0, AppModel.maxFavorites - favorites.count), id: \.self) { _ in
+                        Color.clear.frame(maxWidth: .infinity).frame(height: 1)
                     }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(tr("اتصال بـ \(contact.name)", "Call \(contact.name)"))
+                .buttonStyle(.borderless) // لكل دائرة ضغطتها
+                .padding(.bottom, 22)
                 .clearRow(horizontal: 14)
-                // سحب جهة الاتصال (لليسار في العربية) يُظهر الخيارين، مثل تطبيق جهات الاتصال في الآيفون
-                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    // بلا role: .destructive حتى لا يختفي الصف قبل تأكيد الحذف
-                    Button { deleting = contact } label: {
-                        Label(tr("حذف", "Delete"), systemImage: "trash")
-                    }
-                    .tint(Brand.decline)
-                    Button { startRenaming(contact) } label: {
-                        Label(tr("تعديل", "Edit"), systemImage: "pencil")
-                    }
-                    .tint(Brand.mint)
-                    Button { blocking = contact } label: {
-                        Label(tr("حظر", "Block"), systemImage: "hand.raised.fill")
-                    }
-                    .tint(.gray)
-                }
-                // والضغط المطوّل يعرض الخيارين نفسيهما
-                .contextMenu {
-                    Button { startRenaming(contact) } label: {
-                        Label(tr("تعديل الاسم", "Edit name"), systemImage: "pencil")
-                    }
-                    Button { blocking = contact } label: {
-                        Label(tr("حظر", "Block"), systemImage: "hand.raised")
-                    }
-                    Button(role: .destructive) { deleting = contact } label: {
-                        Label(tr("حذف", "Delete"), systemImage: "trash")
-                    }
-                }
+            }
+            Button { showContacts = true } label: { AllContactsButton(contacts: model.contacts) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(tr("عرض جهات الاتصال", "Show contacts"))
+                .clearRow(horizontal: 14)
+            if favorites.isEmpty {
+                Text(tr("ضع نجمة على من تتصل بهم كثيرًا ليظهروا هنا، والاتصال بهم بضغطة واحدة.",
+                        "Star the people you call most to see them here and call them in one tap."))
+                    .font(.tajawal(.footnote))
+                    .foregroundStyle(Brand.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 14)
+                    .clearRow(horizontal: 26)
             }
         }
     }
@@ -200,10 +205,6 @@ struct HomeView: View {
     private func startRenaming(_ contact: Contact) {
         renameText = contact.name
         renaming = contact
-    }
-
-    private func delete(_ contact: Contact) {
-        model.contacts.removeAll { $0.id == contact.id }
     }
 
     @ViewBuilder
@@ -258,11 +259,6 @@ struct HomeView: View {
                 .font(.tajawal(.subheadline))
                 .foregroundStyle(Brand.glow)
         }
-    }
-
-    private func subtitle(for contact: Contact) -> String {
-        if let record = model.lastCall(with: contact.id) { return CallText.summary(record) }
-        return contact.viaLink == true ? tr("أضافك عبر رابطك", "Added you via your link") : ""
     }
 
     // MARK: الأسفل
@@ -344,18 +340,6 @@ struct HomeView: View {
         Binding(get: { model.requiredUpdate != nil || model.servicePaused }, set: { _ in })
     }
 
-    private var blockBinding: Binding<Bool> {
-        Binding(get: { blocking != nil }, set: { if !$0 { blocking = nil } })
-    }
-
-    private var deleteBinding: Binding<Bool> {
-        Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
-    }
-
-    private var renameBinding: Binding<Bool> {
-        Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
-    }
-
     private var noticeBinding: Binding<Bool> {
         Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })
     }
@@ -367,6 +351,16 @@ private extension View {
         listRowInsets(EdgeInsets(top: 0, leading: horizontal, bottom: 0, trailing: horizontal))
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
+    }
+}
+
+/// عنوان «المفضّلة»: نجمة خضراء صغيرة قبل النص
+private struct FavoritesLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon.font(.system(size: 12)).foregroundStyle(Brand.glow)
+            configuration.title
+        }
     }
 }
 

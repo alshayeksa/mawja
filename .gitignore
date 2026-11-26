@@ -249,6 +249,8 @@ $RECYCLE.BIN/
 ### Xcode (generated) ###
 ios/*.xcodeproj/
 ios/Mawja/Info.plist
+ios/MawjaWidget/Info.plist
+ios/MawjaWidget/MawjaWidget.entitlements
 ios/build/
 ios/Payload/
 *.ipa
