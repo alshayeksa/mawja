@@ -329,7 +329,7 @@ struct SettingsView: View {
                 row(tr("المحظورون", "Blocked"), value: model.blocked.isEmpty ? "" : "\(model.blocked.count)", systemImage: "hand.raised.fill") { showBlocked = true }
                 toggle(tr("نص الرسالة في الإشعار", "Message text in notifications"), systemImage: "text.bubble.fill", isOn: $model.chatPreview)
                     .padding(.top, 14)
-                toggle(tr("إشعارات القراءة", "Read receipts"), systemImage: "checkmark.circle.fill", isOn: $model.chat.readReceipts)
+                toggle(tr("إشعارات القراءة", "Read receipts"), systemImage: "checkmark.circle.fill", isOn: Binding(get: { model.chat.readReceipts }, set: { model.chat.readReceipts = $0 }))
                 Text(tr("نص الرسالة يُفك تشفيره داخل جوالك قبل عرضه. بإطفاء إشعارات القراءة لا يعرف الطرف الآخر أنك قرأت رسالته.",
                         "Message text is decrypted on your phone before it is shown. With read receipts off, the other person cannot tell that you read their message."))
                     .font(.tajawal(.footnote))
