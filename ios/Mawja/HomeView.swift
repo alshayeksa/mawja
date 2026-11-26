@@ -3,7 +3,7 @@ import SwiftUI
 /// الشاشة الرئيسية: علامة المطوّر وأزرار المعلومات واللغة في الأعلى، موجة العلامة،
 /// ثم المفضّلة وزر زجاجي يفتح كل جهات الاتصال (أو المكالمات الأخيرة)، وفي الأسفل زر الإضافة وشريط التبويب العائم.
 struct HomeView: View {
-    private enum Tab { case contacts, recents }
+    private enum Tab { case contacts, chats, recents }
 
     @EnvironmentObject private var model: AppModel
     @State private var tab: Tab = .contacts
@@ -14,6 +14,10 @@ struct HomeView: View {
     @State private var showContacts = false
     @State private var showAvailableInfo = false
     @State private var callAfterContacts: Contact? // اختير في نافذة جهات الاتصال، ويُتصل به بعد إغلاقها
+    @State private var chatAfterContacts: ChatPeer? // اختيرت مراسلته في نافذة جهات الاتصال، وتُفتح بعد إغلاقها
+    @State private var openChat: ChatPeer?
+    @State private var callAfterChat: Contact?      // ضُغط زر الاتصال داخل المحادثة
+    @State private var deletingChat: ChatPeer?
     @State private var renaming: Contact?
     @State private var renameText = ""
     @State private var deleting: Contact?
@@ -32,8 +36,8 @@ struct HomeView: View {
                     WaveRibbon(mirrored: model.language == .en)
                         .frame(height: 150)
                         .padding(.top, 4)
-                    if tab == .recents {
-                        Text(tr("الأخيرة", "Recents"))
+                    if tab != .contacts {
+                        Text(tab == .chats ? tr("المحادثات", "Chats") : tr("الأخيرة", "Recents"))
                             .font(.tajawal(.title2, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -43,13 +47,24 @@ struct HomeView: View {
                     }
                 }
                 .clearRow()
-                if tab == .contacts { contactsList } else { recentsList }
+                switch tab {
+                case .contacts: contactsList
+                case .chats: chatsList
+                case .recents: recentsList
+                }
                 Color.clear.frame(height: 110).clearRow() // مساحة للشريط السفلي العائم
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .environment(\.defaultMinListRowHeight, 1)
             .modifier(ContactAlerts(renaming: $renaming, renameText: $renameText, deleting: $deleting, blocking: $blocking))
+            .confirmationDialog(tr("حذف المحادثة؟", "Delete chat?"), isPresented: deletingChatBinding, titleVisibility: .visible, presenting: deletingChat) { peer in
+                Button(tr("حذف المحادثة", "Delete chat"), role: .destructive) { model.chat.deleteConversation(peer.id) }
+                Button(tr("إلغاء", "Cancel"), role: .cancel) {}
+            } message: { peer in
+                Text(tr("تُحذف رسائل محادثتك مع «\(peer.name)» من هذا الجوال فقط. لا يمكن التراجع.",
+                        "Your messages with “\(peer.name)” are deleted from this phone only. This cannot be undone."))
+            }
             .confirmationDialog(tr("مسح سجل المكالمات؟", "Clear call history?"), isPresented: $confirmClear, titleVisibility: .visible) {
                 Button(tr("مسح السجل", "Clear history"), role: .destructive) { model.clearCalls() }
                 Button(tr("إلغاء", "Cancel"), role: .cancel) {}
@@ -69,11 +84,37 @@ struct HomeView: View {
             if let contact = callAfterContacts {
                 callAfterContacts = nil
                 model.call(contact)
+            } else if let peer = chatAfterContacts {
+                chatAfterContacts = nil
+                openChat = peer
             }
         }) {
-            ContactsView { contact in
+            ContactsView(onCall: { contact in
                 callAfterContacts = contact
                 showContacts = false
+            }, onMessage: { contact in
+                chatAfterContacts = ChatPeer(id: contact.id, name: contact.name)
+                showContacts = false
+            })
+        }
+        .sheet(item: $openChat, onDismiss: {
+            if let contact = callAfterChat {
+                callAfterChat = nil
+                model.call(contact)
+            }
+        }) { peer in
+            ChatView(peer: peer, onCall: {
+                callAfterChat = model.contacts.first { $0.id == peer.id } ?? Contact(id: peer.id, name: peer.name)
+                openChat = nil
+            }, chat: model.chat)
+        }
+        // مكالمة بدأت (رُدّ عليها من شاشة النظام مثلًا): تُغلق النوافذ لتظهر شاشة المكالمة
+        .onChange(of: model.call != nil) { inCall in
+            if inCall {
+                openChat = nil
+                showContacts = false
+                showSettings = false
+                showAbout = false
             }
         }
         .sheet(item: $model.pendingContact) { pending in AddContactCard(pending: pending) }
@@ -177,6 +218,9 @@ struct HomeView: View {
                             .accessibilityLabel(tr("اتصال بـ \(contact.name)", "Call \(contact.name)"))
                             // الضغط المطوّل يعرض ما كان يعرضه السحب على الاسم
                             .contextMenu {
+                                Button { openChat = ChatPeer(id: contact.id, name: contact.name) } label: {
+                                    Label(tr("مراسلة", "Message"), systemImage: "bubble.left")
+                                }
                                 Button { model.toggleFavorite(contact) } label: {
                                     Label(tr("إزالة من المفضّلة", "Remove from favorites"), systemImage: "star.slash")
                                 }
@@ -222,6 +266,45 @@ struct HomeView: View {
     private func startRenaming(_ contact: Contact) {
         renameText = contact.name
         renaming = contact
+    }
+
+    // MARK: المحادثات
+
+    @ViewBuilder
+    private var chatsList: some View {
+        let peers = model.chat.peers
+        if peers.isEmpty {
+            VStack(spacing: 8) {
+                Text(tr("لا توجد محادثات بعد", "No chats yet")).font(.tajawal(.headline, weight: .medium)).foregroundStyle(.white)
+                Text(tr("افتح «جهات الاتصال» واضغط علامة المحادثة بجانب الاسم. الرسائل مشفّرة بين الجوالين.",
+                        "Open Contacts and tap the chat button next to a name. Messages are encrypted between the two phones."))
+                    .font(.tajawal(.subheadline))
+                    .foregroundStyle(Brand.secondaryText)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(24)
+            .glass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .clearRow(horizontal: 14)
+        } else {
+            ForEach(peers, id: \.self) { id in
+                let peer = ChatPeer(id: id, name: model.chatName(for: id))
+                Button { openChat = peer } label: {
+                    ChatRow(name: peer.name, id: id, last: model.chat.messages(with: id).last,
+                            unread: model.chat.unread(id), typing: model.chat.typing.contains(id))
+                }
+                .buttonStyle(.plain)
+                .clearRow(horizontal: 14)
+                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                    // بلا role: .destructive حتى لا يختفي الصف قبل التأكيد
+                    Button { deletingChat = peer } label: { Label(tr("حذف", "Delete"), systemImage: "trash") }
+                        .tint(Brand.decline)
+                }
+                .contextMenu {
+                    Button(role: .destructive) { deletingChat = peer } label: { Label(tr("حذف المحادثة", "Delete chat"), systemImage: "trash") }
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -299,8 +382,9 @@ struct HomeView: View {
             }
             .accessibilityLabel(tr("إضافة", "Add"))
 
-            HStack(spacing: 6) {
+            HStack(spacing: 2) {
                 tabButton(.contacts, tr("جهات الاتصال", "Contacts"), "person.2.fill")
+                tabButton(.chats, tr("المحادثات", "Chats"), "bubble.left.and.bubble.right.fill", badge: model.chat.totalUnread)
                 tabButton(.recents, tr("الأخيرة", "Recents"), "clock.fill")
             }
             .padding(6)
@@ -309,7 +393,7 @@ struct HomeView: View {
         }
     }
 
-    private func tabButton(_ value: Tab, _ title: String, _ systemImage: String) -> some View {
+    private func tabButton(_ value: Tab, _ title: String, _ systemImage: String, badge: Int = 0) -> some View {
         let selected = tab == value
         return Button { tab = value } label: {
             VStack(spacing: 2) {
@@ -317,8 +401,19 @@ struct HomeView: View {
                 Text(title).font(.tajawal(size: 11, weight: .medium)).lineLimit(1)
             }
             .foregroundStyle(selected ? Color.white : Color.white.opacity(0.6))
-            .padding(.horizontal, 18)
+            .padding(.horizontal, 11)
             .padding(.vertical, 7)
+            .overlay(alignment: .topTrailing) {
+                if badge > 0 {
+                    Text(badge > 99 ? "99+" : "\(badge)")
+                        .font(.tajawal(size: 10, weight: .bold))
+                        .foregroundStyle(Brand.ink)
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 17, minHeight: 17)
+                        .background(Brand.glow, in: Capsule())
+                        .offset(x: 2, y: -2)
+                }
+            }
             .background {
                 if selected {
                     Capsule()
@@ -355,6 +450,10 @@ struct HomeView: View {
     /// تحديث إلزامي أو خدمة متوقفة: شاشة تغطي التطبيق ولا تُغلق يدويًا
     private var blockedBinding: Binding<Bool> {
         Binding(get: { model.requiredUpdate != nil || model.servicePaused }, set: { _ in })
+    }
+
+    private var deletingChatBinding: Binding<Bool> {
+        Binding(get: { deletingChat != nil }, set: { if !$0 { deletingChat = nil } })
     }
 
     private var noticeBinding: Binding<Bool> {

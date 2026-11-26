@@ -5,6 +5,8 @@ import SwiftUI
 struct ContactsView: View {
     /// الاتصال يبدأ بعد إغلاق النافذة، لأن شاشة المكالمة تُعرض من الشاشة الرئيسية
     let onCall: (Contact) -> Void
+    /// فتح المحادثة، وهي أيضًا تُعرض من الشاشة الرئيسية بعد إغلاق النافذة
+    let onMessage: (Contact) -> Void
 
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -131,10 +133,19 @@ struct ContactsView: View {
                 Image(systemName: favorite ? "star.fill" : "star")
                     .font(.system(size: 18))
                     .foregroundStyle(favorite ? Brand.glow : Color.white.opacity(0.3))
-                    .frame(width: 34, height: 38)
+                    .frame(width: 28, height: 38)
             }
             .accessibilityLabel(favorite ? tr("إزالة \(contact.name) من المفضّلة", "Remove \(contact.name) from favorites")
                                          : tr("إضافة \(contact.name) إلى المفضّلة", "Add \(contact.name) to favorites"))
+
+            Button { onMessage(contact) } label: {
+                Image(systemName: "bubble.left.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Brand.glow)
+                    .frame(width: 36, height: 36)
+                    .glass(Circle())
+            }
+            .accessibilityLabel(tr("مراسلة \(contact.name)", "Message \(contact.name)"))
 
             Button { onCall(contact) } label: {
                 Image(systemName: "phone.fill")

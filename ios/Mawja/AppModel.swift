@@ -32,8 +32,13 @@ final class AppModel: ObservableObject {
         didSet {
             LocalStore.save(contacts)
             WidgetBridge.sync(contacts: contacts, language: language)
+            // جهة اتصال جديدة: نطلب مفتاح تشفيرها للمحادثات
+            let added = contacts.map(\.id).filter { id in !oldValue.contains { $0.id == id } }
+            if !added.isEmpty { chat.requestKeys(added) }
         }
     }
+    /// المحادثات النصية المشفّرة
+    let chat = ChatCenter()
     @Published private(set) var calls: [CallRecord] = LocalStore.loadCalls() { didSet { LocalStore.save(calls) } }
     @Published private(set) var blocked: [BlockedContact] = LocalStore.loadBlocked() { didSet { LocalStore.save(blocked) } }
     @Published var displayName: String = UserDefaults.standard.string(forKey: "displayName") ?? "" {
@@ -89,6 +94,7 @@ final class AppModel: ObservableObject {
     private var callUUID: UUID?
     private var currentPeer: (id: String, name: String, startedAt: Date)?
     private var callObserver: AnyCancellable?
+    private var chatObserver: AnyCancellable?
     private var endReported = false       // أُبلغ النظام بانتهاء المكالمة
     private var connectedReported = false
     private var audioActive = false
@@ -119,6 +125,14 @@ final class AppModel: ObservableObject {
             self.incomingPush(payload, completion: completion)
         }
         push.start()
+        // المحادثات ترسل عبر قناة المستخدم نفسها. تغيّرها يحدّث الواجهات التي تراقب AppModel (شارة غير المقروء).
+        chat.myID = { [weak self] in self?.identity.id ?? "" }
+        chat.transmit = { [weak self] message in
+            guard let self, self.channelState == .online, let channel = self.channel else { return false }
+            channel.send(message)
+            return true
+        }
+        chatObserver = chat.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         WidgetBridge.sync(contacts: contacts, language: language)
         scheduleAvailableExpiry()
     }
@@ -209,6 +223,7 @@ final class AppModel: ObservableObject {
 
     private func handleChannel(_ message: [String: Any]) {
         guard let type = message["type"] as? String else { return }
+        if chat.handle(message) { return } // رسائل المحادثات
         switch type {
         case "registered":
             channelState = .online
@@ -217,6 +232,7 @@ final class AppModel: ObservableObject {
             presencePending = nil // اتصال جديد: لا رد منتظر من الاتصال السابق
             presenceQueue = []
             refreshPresence()
+            chat.channelRegistered(contactIDs: contacts.map(\.id))
             let queued = pendingMessages
             pendingMessages = []
             queued.forEach { channel?.send($0) }
@@ -663,6 +679,13 @@ final class AppModel: ObservableObject {
         }
     }
 
+    // MARK: المحادثات
+
+    /// اسم طرف المحادثة: المحفوظ في جهات الاتصال، وإلا «غير محفوظ»
+    func chatName(for id: String) -> String {
+        contacts.first { $0.id == id }?.name ?? tr("غير محفوظ", "Not in contacts")
+    }
+
     // MARK: المفضّلة
 
     static let maxFavorites = 4
@@ -740,6 +763,7 @@ final class AppModel: ObservableObject {
         contacts = []
         calls = []
         blocked = []
+        chat.deleteEverything()
         availableUntil = nil
         availableFriends = [:]
         scheduleAvailableExpiry()
