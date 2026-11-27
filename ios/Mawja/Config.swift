@@ -5,7 +5,7 @@ enum Config {
     static let host = "mawja.alshaye.ai"
     static let stunServers = ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"]
     static let maxAttempts = 2              // محاولة أولى + إعادة محاولة تلقائية واحدة
-    static let attemptTimeout: TimeInterval = 30
+    static let attemptTimeout: TimeInterval = 12   // المسار المباشر إن وُجد يتصل خلال ثوانٍ
     static let pingInterval: TimeInterval = 25
     static let maxNameLength = 40
     static let developerSite = URL(string: "https://alshaye.ai")!

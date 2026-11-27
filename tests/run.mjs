@@ -4,7 +4,7 @@
 // ملاحظة: كل هذا على جهاز واحد، فلا يثبت عبور NAT بين شبكتين مختلفتين.
 import { spawn, execSync } from "node:child_process";
 
-const PORT = 8799;
+const PORT = Number(process.env.TEST_PORT) || 8799;
 const BASE = `http://127.0.0.1:${PORT}`;
 const WS_BASE = `ws://127.0.0.1:${PORT}`;
 const results = [];

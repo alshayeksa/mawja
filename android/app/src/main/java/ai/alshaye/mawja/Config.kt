@@ -12,7 +12,7 @@ object Config {
     const val HOST = "mawja.alshaye.ai"
     val stunServers = listOf("stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302")
     const val MAX_ATTEMPTS = 2              // محاولة أولى + إعادة محاولة تلقائية واحدة
-    const val ATTEMPT_TIMEOUT_MS = 30_000L
+    const val ATTEMPT_TIMEOUT_MS = 12_000L   // المسار المباشر إن وُجد يتصل خلال ثوانٍ
     const val PING_INTERVAL_MS = 25_000L
     const val MAX_NAME_LENGTH = 40
     const val DEVELOPER_SITE = "https://alshaye.ai"

@@ -291,7 +291,7 @@ class CallSession(private val context: Context, val role: Role, val room: String
     private fun noPath(notify: Boolean) {
         if (ended) return
         if (notify) socket.send(jsonOf("type" to "no-path"))
-        finish(tr("تعذّر إنشاء اتصال مباشر بين الجوالين. جرّب شبكة أخرى (Wi‑Fi أو بيانات الجوال).", "A direct connection between the two phones could not be made. Try another network (Wi‑Fi or mobile data)."))
+        finish(tr("تعذّر الاتصال المباشر لأن شبكة أحد الطرفين تمنعه. ليبدّل أحدكما شبكته (من بيانات الجوال إلى Wi‑Fi أو العكس)، ثم أعد الاتصال.", "A direct connection could not be made because one of the two networks blocks it. One of you should switch networks (mobile data to Wi‑Fi or the reverse), then call again."))
     }
 
     private fun iceStateChanged(state: PeerConnection.IceConnectionState, current: Int) {
