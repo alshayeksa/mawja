@@ -46,6 +46,7 @@ object AppModel {
         set(value) {
             contactsState.value = value
             LocalStore.save(value)
+            Widgets.refresh(app) // الأسماء في الودجت تتبع جهات الاتصال
         }
 
     private val callsState = mutableStateOf(emptyList<CallRecord>())
@@ -127,6 +128,7 @@ object AppModel {
     private var outgoingRoom: String? = null
     private var currentPeer: Peer? = null
     private var ringTimeout: Runnable? = null
+    private var widgetCall: Contact? = null   // ضغطة ودجت تنتظر اتصال القناة
 
     private var presenceLoop: Runnable? = null       // يسأل عن المتاحين كل 15 ثانية والتطبيق في الواجهة
     private var availableExpiry: Runnable? = null
@@ -264,6 +266,7 @@ object AppModel {
                 presenceQueue.clear()
                 refreshPresence()
                 ChatCenter.channelRegistered(contacts.map { it.id })
+                widgetCall?.let { widgetCall = null; call(it) }
                 val queued = pendingMessages.toList()
                 pendingMessages.clear()
                 queued.forEach { channel?.send(it) }
@@ -459,6 +462,12 @@ object AppModel {
             outgoing = Outgoing(contact.id, contact.name)
             send(jsonOf("type" to "invite", "to" to contact.id, "name" to Config.cleanName(displayName)))
         }
+    }
+
+    /** ضغطة على شخص في الودجت: يتصل فور جاهزية القناة */
+    fun callFromWidget(id: String) {
+        val contact = contacts.firstOrNull { it.id == id } ?: return
+        if (channelState == ChannelState.ONLINE) call(contact) else { widgetCall = contact; updateChannel() }
     }
 
     /** اتصال من سجل المكالمات، حتى لو حُذفت جهة الاتصال */

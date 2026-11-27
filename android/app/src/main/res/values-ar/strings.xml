@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">موجة</string>
+    <string name="widget_quick_name">اتصال سريع</string>
+    <string name="widget_quick_desc">اتصل بشخص واحد بضغطة.</string>
+    <string name="widget_contacts_name">جهات الاتصال</string>
+    <string name="widget_contacts_desc">اتصل بمن تختار، حتى أربعة أشخاص.</string>
 </resources>

@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Mawja</string>
+    <string name="widget_quick_name">Quick Call</string>
+    <string name="widget_quick_desc">Call one person in a single tap.</string>
+    <string name="widget_contacts_name">Contacts</string>
+    <string name="widget_contacts_desc">Call up to four people you choose.</string>
 </resources>

@@ -85,6 +85,11 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(ChatNotifications.EXTRA_CHAT)
         }
         when (intent?.action) {
+            // ضغطة على شخص في الودجت (بالرمز السري فقط)
+            Widgets.ACTION_CALL -> if (Widgets.isValid(intent)) {
+                intent.getStringExtra(Widgets.EXTRA_ID)?.let { AppModel.callFromWidget(it) }
+                intent.action = null
+            }
             Intent.ACTION_VIEW -> intent.data?.let { AppModel.openLink(it.toString()) }
             CallService.ACTION_ANSWER -> answerOnResume = true
         }

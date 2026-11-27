@@ -48,6 +48,22 @@
             </intent-filter>
         </activity>
 
+        <!-- ودجت الشاشة الرئيسية: «اتصال سريع» و«جهات الاتصال» -->
+        <receiver android:name=".QuickCallWidget" android:exported="false" android:label="@string/widget_quick_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_quick" />
+        </receiver>
+        <receiver android:name=".ContactsWidget" android:exported="false" android:label="@string/widget_contacts_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_contacts" />
+        </receiver>
+        <activity
+            android:name=".WidgetConfigActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Mawja">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" /></intent-filter>
+        </activity>
+
         <service
             android:name=".CallService"
             android:exported="false"
