@@ -121,6 +121,15 @@ fun HomeScreen(sheetsAllowed: Boolean) {
     // مكالمة بدأت: تُغلق المحادثة لتظهر شاشة المكالمة
     val inCall = AppModel.call != null
     LaunchedEffect(inCall) { if (inCall) openChat = null }
+    // ضغطة على إشعار رسالة: تبويب المحادثات ثم محادثة المرسل
+    val chatToOpen = AppModel.chatToOpen
+    LaunchedEffect(chatToOpen) {
+        val id = chatToOpen ?: return@LaunchedEffect
+        AppModel.chatToOpen = null
+        showContacts = false; showSettings = false; showAbout = false
+        tab = Tab.CHATS
+        openChat = ChatPeer(id, AppModel.chatName(id))
+    }
     var renaming by remember { mutableStateOf<Contact?>(null) }
     var deleting by remember { mutableStateOf<Contact?>(null) }
     var blocking by remember { mutableStateOf<Contact?>(null) }

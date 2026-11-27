@@ -801,6 +801,27 @@ async function accessTests() {
         await m.next("invite-sent");
         assert(calls.length === 3, "dead token must not be used again, calls: " + calls.length);
         m.close(); k.close();
+        // رسالة محادثة لأندرويد مغلق: إشعار بيانات FCM يحمل النص المشفّر، والمرسل في sender لا from
+        status = 200; error = "";
+        const rId = roomId(), rKey = key(), rToken = "fcm_Token-02:" + "xY7".repeat(50);
+        let r = await reg(rId, rKey);
+        r.send({ type: "push-token", token: rToken, platform: "fcm" });
+        await sleep(300);
+        r.close(); await r.closed; await sleep(300);
+        const sender = await reg(roomId(), key());
+        const chatId = roomId();
+        sender.send({ type: "chat", to: rId, id: chatId, payload: "ciphertext-for-android" });
+        assert((await sender.next("chat-sent")).status === "stored", "offline android recipient");
+        await sleep(500);
+        const chatPush = calls.at(-1).body.message;
+        assert(calls.length === 4 && chatPush.token === rToken && chatPush.android.priority === "HIGH" && !chatPush.notification, JSON.stringify(chatPush));
+        assert(chatPush.data.type === "chat" && chatPush.data.id === chatId && chatPush.data.payload === "ciphertext-for-android", JSON.stringify(chatPush.data));
+        assert(!Object.keys(chatPush.data).some((k) => /^(from|notification|message_type)$|^(google|gcm)/.test(k)), "reserved FCM data key in chat push");
+        // رسالة صامتة (حذف عند الطرفين) وتأكيدات الوصول لا تُرسل إشعارًا
+        sender.send({ type: "chat", to: rId, id: roomId(), payload: "control", silent: true });
+        await sender.next("chat-sent"); await sleep(400);
+        assert(calls.length === 4, "silent chat must not push");
+        sender.close();
       } finally {
         fcm.close();
       }

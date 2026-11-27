@@ -136,6 +136,7 @@ fun ChatScreen(peer: ChatPeer, onClose: () -> Unit, onCall: () -> Unit) {
     BackHandler(onBack = onClose)
     DisposableEffect(peer.id) {
         ChatCenter.openPeer = peer.id
+        ai.alshaye.mawja.ChatNotifications.clear(context, peer.id)
         onDispose {
             ChatCenter.typingChanged("", peer.id)
             if (ChatCenter.openPeer == peer.id) ChatCenter.openPeer = null

@@ -74,6 +74,10 @@ class MainActivity : ComponentActivity() {
 
     /** رابط دعوة فُتح من خارج التطبيق (mawja://u/<id>?n=<name>)، أو زر «قبول» في إشعار المكالمة الواردة */
     private fun handle(intent: Intent?) {
+        intent?.getStringExtra(ChatNotifications.EXTRA_CHAT)?.let {
+            AppModel.chatToOpen = it
+            intent.removeExtra(ChatNotifications.EXTRA_CHAT)
+        }
         when (intent?.action) {
             Intent.ACTION_VIEW -> intent.data?.let { AppModel.openLink(it.toString()) }
             CallService.ACTION_ANSWER -> answerOnResume = true

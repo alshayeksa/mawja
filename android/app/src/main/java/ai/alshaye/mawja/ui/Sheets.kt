@@ -406,9 +406,11 @@ fun SettingsSheet(onDismiss: () -> Unit) {
             SettingsRow(tr("نغمة الرنين", "Ringtone"), AppModel.ringtone.title, Icons.Filled.Notifications) { page = "ringtone" }
             SettingsRow(tr("المحظورون", "Blocked"), if (AppModel.blocked.isEmpty()) "" else "${AppModel.blocked.size}", Icons.Filled.Block) { page = "blocked" }
             Spacer(Modifier.height(4.dp))
+            SettingsToggle(tr("نص الرسالة في الإشعار", "Message text in notifications"), Icons.Filled.Notifications, ai.alshaye.mawja.ChatNotifications.preview) { ai.alshaye.mawja.ChatNotifications.preview = it }
             SettingsToggle(tr("إشعارات القراءة", "Read receipts"), Icons.Filled.CheckCircle, ChatCenter.readReceipts) { ChatCenter.readReceipts = it }
             Text(
-                tr("بإطفاء إشعارات القراءة لا يعرف الطرف الآخر أنك قرأت رسالته.", "With read receipts off, the other person cannot tell that you read their message."),
+                tr("نص الرسالة يُفك تشفيره داخل جوالك قبل عرضه. بإطفاء إشعارات القراءة لا يعرف الطرف الآخر أنك قرأت رسالته.",
+                   "Message text is decrypted on your phone before it is shown. With read receipts off, the other person cannot tell that you read their message."),
                 style = tajawal(13, color = Brand.secondaryText), modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
             )
             Spacer(Modifier.height(4.dp))

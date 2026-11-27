@@ -78,6 +78,8 @@ object AppModel {
         private set
     var notice: String? by mutableStateOf(null)             // رسالة قصيرة للمستخدم (فشل دعوة، رفض...)
     var pendingContact: PendingContact? by mutableStateOf(null)
+    /** ضُغط إشعار رسالة: تُفتح محادثة هذا المرسل */
+    var chatToOpen: String? by mutableStateOf(null)
     var requiredUpdate: String? by mutableStateOf(null)     // تحديث إلزامي: يغطي التطبيق حتى يُحدَّث
         private set
     var servicePaused by mutableStateOf(false)              // أوقف صاحب التطبيق الخدمة من صفحة التحكم
@@ -151,6 +153,7 @@ object AppModel {
         L10n.current = Lang.from(LocalStore.prefs.getString("language", null)) ?: Lang.deviceDefault
         identity = Identity.loadOrCreate()
         ChatCenter.init(app)
+        ChatNotifications.init()
         ChatCenter.myID = { identity.id }
         // المحادثات ترسل على القناة إن كانت متصلة، وإلا تبقى رسائلها في الجوال ويُعاد إرسالها
         ChatCenter.transmit = { message ->
@@ -170,8 +173,12 @@ object AppModel {
     /** القناة مطلوبة والتطبيق في الواجهة، وأثناء أي مكالمة أو رنين (حتى في الخلفية) */
     private val needsChannel get() = isActive || incoming != null || call != null || outgoing != null
 
+    /** التطبيق ظاهر للمستخدم */
+    val inForeground get() = isActive
+
     fun activate() {
         isActive = true
+        ChatNotifications.clearAll(app) // الرسائل تصل الآن عبر القناة
         checkStatus()
         updateChannel()
         startPresenceLoop()

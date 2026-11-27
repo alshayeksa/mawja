@@ -8,8 +8,8 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
 /**
- * إشعارات Firebase (FCM): الخادم يرسل رسالة بيانات عالية الأولوية عند مكالمة واردة،
- * فيوقظ النظام التطبيق حتى لو كان مغلقًا، ويعرض التطبيق المكالمة.
+ * إشعارات Firebase (FCM): الخادم يرسل رسالة بيانات عالية الأولوية عند مكالمة واردة أو رسالة محادثة تنتظر،
+ * فيوقظ النظام التطبيق حتى لو كان مغلقًا، ويعرض التطبيق المكالمة أو إشعار الرسالة.
  * الرسالة تحمل معرّف المتصل واسمه ورقم الغرفة فقط. الصوت لا يمر بـFirebase ولا بالخادم.
  */
 class PushService : FirebaseMessagingService() {
@@ -22,6 +22,13 @@ class PushService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val data = message.data
         Log.i(TAG, "message received: type=${data["type"]} priority=${message.priority}")
+        if (data["type"] == "chat") {
+            // رسالة محادثة تنتظر في الخادم: إشعار بنصها بعد فكّه هنا. التطبيق الظاهر يستلمها عبر القناة فلا إشعار.
+            val sender = data["sender"] ?: return // الاسم from محجوز في FCM
+            val id = data["id"] ?: return
+            main.post { if (!AppModel.inForeground) ChatNotifications.show(applicationContext, sender, id, data["payload"]) }
+            return
+        }
         if (data["type"] != "invite") return
         val from = data["caller"] ?: return // الاسم from محجوز في FCM
         val room = data["room"] ?: return

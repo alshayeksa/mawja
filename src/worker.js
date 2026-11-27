@@ -552,18 +552,16 @@ async function fcmAccess(env) {
   return fcmAuth;
 }
 
+/// رسالة بيانات عالية الأولوية. القيم في data نصوص فقط، والمفاتيح from و notification و google* محجوزة في FCM.
 /// يعيد "sent" أو "gone" (الرمز لم يعد صالحًا) أو "failed"
-async function sendFcmPush(env, push, payload) {
+async function fcmSend(env, token, data, ttl) {
   if (!env.FCM_SERVICE_ACCOUNT) return "failed";
   try {
     const auth = await fcmAccess(env);
     const response = await fetch(`${env.FCM_URL || "https://fcm.googleapis.com"}/v1/projects/${auth.project}/messages:send`, {
       method: "POST",
       headers: { authorization: `Bearer ${auth.token}`, "content-type": "application/json" },
-      // ttl: مكالمة قديمة لا تُسلَّم. القيم في data نصوص فقط.
-      // المتصل في المفتاح caller: الاسم from محجوز في FCM، ووجوده يجعل Google يرفض الرسالة (400).
-      body: JSON.stringify({ message: { token: push.token, android: { priority: "HIGH", ttl: "30s" },
-        data: { type: "invite", caller: payload.from, name: payload.name || "", room: payload.room } } }),
+      body: JSON.stringify({ message: { token, android: { priority: "HIGH", ttl }, data } }),
     });
     if (response.ok) return "sent";
     const status = (await response.json().catch(() => ({}))).error?.status || "";
@@ -573,6 +571,19 @@ async function sendFcmPush(env, push, payload) {
   } catch {
     return "failed";
   }
+}
+
+// دعوة مكالمة: مكالمة قديمة لا تُسلَّم. المتصل في المفتاح caller لأن from محجوز.
+function sendFcmPush(env, push, payload) {
+  return fcmSend(env, push.token, { type: "invite", caller: payload.from, name: payload.name || "", room: payload.room }, "30s");
+}
+
+// إشعار رسالة محادثة لأندرويد: يحمل الرسالة المشفّرة إن اتسع لها (حد FCM 4 كيلوبايت)، فيفكّها التطبيق ويعرض الاسم والنص.
+// المرسل في المفتاح sender لأن from محجوز. تبقى صالحة يومًا، والرسالة نفسها تنتظر في الطابور حتى 7 أيام.
+function sendFcmChatPush(env, push, message) {
+  const data = { type: "chat", sender: message.from, id: message.id };
+  if (message.payload.length <= MAX_PUSH_PAYLOAD) data.payload = message.payload;
+  return fcmSend(env, push.token, data, "86400s");
 }
 
 /// يرسل الإشعار بخدمة نظام الجهاز: FCM لأندرويد، وAPNs للآيفون
@@ -965,9 +976,15 @@ export class User extends DurableObject {
       // رسالة تنتظر صاحبها: إشعار يوقظ جواله. لا إشعار لتأكيدات الوصول والقراءة.
       if (stored && !isAck && !message.silent) {
         const alert = await this.ctx.storage.get("alertPush");
+        const push = alert ? null : await this.ctx.storage.get("push");
         if (alert) {
           this.ctx.waitUntil(sendChatPush(this.env, alert, message).then(async (result) => {
             if (result === "gone") await this.ctx.storage.delete("alertPush");
+          }));
+        } else if (push?.platform === "fcm") {
+          // أندرويد: رمز Firebase نفسه الذي يوقظ التطبيق للمكالمات
+          this.ctx.waitUntil(sendFcmChatPush(this.env, push, message).then(async (result) => {
+            if (result === "gone") await this.ctx.storage.delete("push");
           }));
         }
       }
