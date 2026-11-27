@@ -142,6 +142,7 @@ object AppModel {
     fun init(context: Context) {
         app = context.applicationContext
         LocalStore.init(app)
+        Appearance.init(app)
         ringer = Ringer(app)
         contactsState.value = LocalStore.loadContacts()
         callsState.value = LocalStore.loadCalls()

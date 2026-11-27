@@ -38,6 +38,12 @@ class MainActivity : ComponentActivity() {
             // المكالمة الواردة والجارية تظهران فوق شاشة القفل
             val inCall = AppModel.incoming != null || AppModel.call != null
             LaunchedEffect(inCall) { showOverLockScreen(inCall) }
+            // أيقونات شريط الحالة داكنة فوق المظهر الفاتح
+            val light = Appearance.light
+            LaunchedEffect(light) {
+                val style = if (light) SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT) else SystemBarStyle.dark(Color.TRANSPARENT)
+                enableEdgeToEdge(style, style)
+            }
             MawjaRoot()
         }
     }

@@ -50,6 +50,10 @@ class CallSession(private val context: Context, val role: Role, val room: String
     /** يُستدعى بعد كل تغيّر في حالة المكالمة */
     var onChange: (() -> Unit)? = null
 
+    /** مستوى صوت الطرفين لموجة شاشة المكالمة */
+    val meter = VoiceMeter()
+    private var levelTimer: Runnable? = null
+
     private val main = Handler(Looper.getMainLooper())
     private val socket = JsonSocket()
     private var pc: PeerConnection? = null
@@ -299,6 +303,7 @@ class CallSession(private val context: Context, val role: Role, val room: String
                 if (connectedAt == null) connectedAt = System.currentTimeMillis()
                 isUnstable = false
                 phase = Phase.Connected
+                startLevels()
                 onChange?.invoke()
             }
             PeerConnection.IceConnectionState.DISCONNECTED -> if (connectedOnce) isUnstable = true
@@ -316,7 +321,31 @@ class CallSession(private val context: Context, val role: Role, val room: String
         attemptTimer = null
     }
 
+    /** مستوى صوت الميكروفون وصوت الطرف الآخر من إحصاءات WebRTC، كل 0.12 ثانية. أرقام فقط، ولا يُسجَّل أي صوت. */
+    private fun startLevels() {
+        if (levelTimer != null) return
+        levelTimer = object : Runnable {
+            override fun run() {
+                val connection = pc ?: return
+                connection.getStats { report ->
+                    var local = 0.0
+                    var remote = 0.0
+                    for (entry in report.statsMap.values) {
+                        if (entry.members["kind"] != "audio") continue
+                        val level = (entry.members["audioLevel"] as? Number)?.toDouble() ?: continue
+                        if (entry.type == "media-source") local = maxOf(local, level)
+                        if (entry.type == "inbound-rtp") remote = maxOf(remote, level)
+                    }
+                    main.post { if (pc === connection) meter.set(if (isMuted) 0.0 else local, remote) }
+                }
+                main.postDelayed(this, 120)
+            }
+        }.also { main.post(it) }
+    }
+
     private fun closePeer() {
+        levelTimer?.let { main.removeCallbacks(it) }
+        levelTimer = null
         cancelAttemptTimer()
         generation++ // استدعاءات الاتصال المغلق تُتجاهل
         pc?.dispose()
@@ -366,4 +395,30 @@ class CallSession(private val context: Context, val role: Role, val room: String
             override fun onSetFailure(error: String?) { onSet?.invoke(error ?: "error") }
         }
     }
+}
+
+/**
+ * مستوى الصوت عند الطرفين، لتتحرك موجة شاشة المكالمة مع الكلام. أرقام فقط، ولا يُسجَّل أي صوت.
+ * شاشة المكالمة تستدعي step مع كل إطار. على الخيط الرئيسي.
+ */
+class VoiceMeter {
+    private var targetLocal = 0.0
+    private var targetRemote = 0.0
+    private var local = 0.0
+    private var remote = 0.0
+
+    fun set(local: Double, remote: Double) {
+        targetLocal = shape(local)
+        targetRemote = shape(remote)
+    }
+
+    /** يقرّب القيمة المعروضة من الحقيقية: صعود سريع مع الكلام وهبوط هادئ بعده */
+    fun step(): Pair<Float, Float> {
+        local += (targetLocal - local) * (if (targetLocal > local) 0.45 else 0.10)
+        remote += (targetRemote - remote) * (if (targetRemote > remote) 0.45 else 0.10)
+        return local.toFloat() to remote.toFloat()
+    }
+
+    /** مستوى WebRTC (0 إلى 1) صغير في الكلام العادي، فنكبّره ليظهر */
+    private fun shape(level: Double) = minOf(1.0, kotlin.math.sqrt(maxOf(0.0, level)) * 1.6)
 }

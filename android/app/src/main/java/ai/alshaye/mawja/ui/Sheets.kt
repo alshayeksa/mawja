@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -110,11 +111,11 @@ fun MawjaDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF0E1A16),
+        containerColor = Brand.menu,
         title = { Text(title, style = tajawal(19, FontWeight.Bold)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (text != null) Text(text, style = tajawal(15, color = Color.White.copy(alpha = 0.75f)).copy(lineHeight = 23.sp))
+                if (text != null) Text(text, style = tajawal(15, color = Brand.text.copy(alpha = 0.75f)).copy(lineHeight = 23.sp))
                 content?.invoke()
             }
         },
@@ -124,7 +125,7 @@ fun MawjaDialog(
             }
         },
         dismissButton = dismiss?.let {
-            { TextButton(onClick = onDismiss) { Text(it, style = tajawal(16, color = Color.White.copy(alpha = 0.75f))) } }
+            { TextButton(onClick = onDismiss) { Text(it, style = tajawal(16, color = Brand.text.copy(alpha = 0.75f))) } }
         },
     )
 }
@@ -152,7 +153,7 @@ fun GlassField(
             Box(Modifier.glass(RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 14.dp)) {
                 if (value.isEmpty()) {
                     Text(
-                        placeholder, style = textStyle.copy(color = Color.White.copy(alpha = 0.35f)),
+                        placeholder, style = textStyle.copy(color = Brand.text.copy(alpha = 0.35f)),
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -328,7 +329,7 @@ fun AddContactSheet(pending: PendingContact) {
                 modifier = Modifier.fillMaxWidth(),
                 decorationBox = { field ->
                     Box(contentAlignment = Alignment.Center) {
-                        if (name.isEmpty()) Text(tr("اسم جهة الاتصال", "Contact name"), style = tajawal(30, FontWeight.Bold, Color.White.copy(alpha = 0.35f)))
+                        if (name.isEmpty()) Text(tr("اسم جهة الاتصال", "Contact name"), style = tajawal(30, FontWeight.Bold, Brand.text.copy(alpha = 0.35f)))
                         field()
                     }
                 },
@@ -386,7 +387,7 @@ fun AboutSheet(onDismiss: () -> Unit) {
             }
             Text(
                 tr("الإصدار", "Version") + " ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                style = tajawal(12, color = Color.White.copy(alpha = 0.35f)), modifier = Modifier.padding(top = 18.dp),
+                style = tajawal(12, color = Brand.text.copy(alpha = 0.35f)), modifier = Modifier.padding(top = 18.dp),
             )
         }
     }
@@ -400,9 +401,11 @@ fun SettingsSheet(onDismiss: () -> Unit) {
     when (page) {
         "blocked" -> { BlockedSheet(onDismiss = { page = "" }); return }
         "ringtone" -> { RingtoneSheet(onDismiss = { page = "" }); return }
+        "appearance" -> { AppearanceSheet(onDismiss = { page = "" }); return }
     }
     MawjaSheet(tr("الإعدادات", "Settings"), onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsRow(tr("المظهر", "Appearance"), ai.alshaye.mawja.Appearance.accent.title, Icons.Filled.Palette) { page = "appearance" }
             SettingsRow(tr("نغمة الرنين", "Ringtone"), AppModel.ringtone.title, Icons.Filled.Notifications) { page = "ringtone" }
             SettingsRow(tr("المحظورون", "Blocked"), if (AppModel.blocked.isEmpty()) "" else "${AppModel.blocked.size}", Icons.Filled.Block) { page = "blocked" }
             Spacer(Modifier.height(4.dp))
@@ -462,7 +465,7 @@ private fun SettingsRow(title: String, value: String, icon: ImageVector, destruc
             Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(12.dp))
-        Text(title, style = tajawal(17, FontWeight.Medium, if (destructive) Brand.decline else Color.White), modifier = Modifier.weight(1f))
+        Text(title, style = tajawal(17, FontWeight.Medium, if (destructive) Brand.decline else Brand.text), modifier = Modifier.weight(1f))
         if (value.isNotEmpty()) Text(value, style = tajawal(15, color = Brand.secondaryText), maxLines = 1)
         if (!destructive) {
             Spacer(Modifier.width(6.dp))

@@ -34,6 +34,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,10 +109,15 @@ fun CallScreen(call: CallSession) {
                 }
             }
             // الموجة تتحرك أثناء الاتصال والمكالمة، وتسكن عند الانتهاء
-            WaveRibbon(
-                Modifier.fillMaxWidth().padding(top = 22.dp).height(150.dp).alpha(if (ended) 0.35f else 1f),
-                mirrored = L10n.current == Lang.EN, animated = !ended,
-            )
+            // أثناء المكالمة موجتان تتحركان مع صوت الطرفين: موجتي بلون السمة وموجة الطرف الآخر بالأزرق
+            if (phase == CallSession.Phase.Connected) {
+                VoiceWave(call.meter, Modifier.fillMaxWidth().padding(top = 22.dp).height(150.dp), mirrored = L10n.current == Lang.EN)
+            } else {
+                WaveRibbon(
+                    Modifier.fillMaxWidth().padding(top = 22.dp).height(150.dp).alpha(if (ended) 0.35f else 1f),
+                    mirrored = L10n.current == Lang.EN, animated = !ended,
+                )
+            }
             Spacer(Modifier.weight(1f))
             if (ended) {
                 PrimaryButton(tr("إغلاق", "Close"), Modifier.padding(horizontal = 24.dp).padding(bottom = 54.dp)) { AppModel.hangUp() }
@@ -119,16 +126,16 @@ fun CallScreen(call: CallSession) {
                     CallButton(
                         if (call.isMuted) tr("إلغاء الكتم", "Unmute") else tr("كتم", "Mute"),
                         if (call.isMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
-                        background = if (call.isMuted) Color.White else Color.White.copy(alpha = 0.10f),
-                        foreground = if (call.isMuted) Brand.ink else Color.White,
+                        background = if (call.isMuted) Brand.text else Brand.text.copy(alpha = 0.10f),
+                        foreground = if (call.isMuted) Brand.ink else Brand.text,
                     ) { call.toggleMute() }
                     CallButton(
                         tr("مكبّر الصوت", "Speaker"), Icons.AutoMirrored.Filled.VolumeUp,
-                        background = if (call.isSpeakerOn) Color.White else Color.White.copy(alpha = 0.10f),
-                        foreground = if (call.isSpeakerOn) Brand.ink else Color.White,
+                        background = if (call.isSpeakerOn) Brand.text else Brand.text.copy(alpha = 0.10f),
+                        foreground = if (call.isSpeakerOn) Brand.ink else Brand.text,
                     ) { call.toggleSpeaker() }
                 }
-                CallButton(tr("إنهاء", "End"), Icons.Filled.CallEnd, background = Brand.decline, size = 72.dp, modifier = Modifier.padding(bottom = 44.dp)) {
+                CallButton(tr("إنهاء", "End"), Icons.Filled.CallEnd, background = Brand.decline, foreground = Color.White, size = 72.dp, modifier = Modifier.padding(bottom = 44.dp)) {
                     AppModel.hangUp()
                 }
             }
@@ -140,7 +147,7 @@ fun CallScreen(call: CallSession) {
 private fun CallStatus(call: CallSession, modifier: Modifier = Modifier) {
     val phase = call.phase
     val start = call.connectedAt
-    val style = tajawal(20, color = Color.White.copy(alpha = 0.75f))
+    val style = tajawal(20, color = Brand.text.copy(alpha = 0.75f))
     if (phase == CallSession.Phase.Connected && start != null && !call.isUnstable) {
         val seconds by produceState(0, start) {
             while (true) {
@@ -178,12 +185,12 @@ fun IncomingCallScreen(invite: IncomingInvite) {
                 invite.name, style = tajawal(42, FontWeight.Bold), textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 16.dp).padding(horizontal = 24.dp),
             )
-            Text(tr("مكالمة موجة واردة…", "Incoming Mawja call…"), style = tajawal(20, color = Color.White.copy(alpha = 0.75f)))
+            Text(tr("مكالمة موجة واردة…", "Incoming Mawja call…"), style = tajawal(20, color = Brand.text.copy(alpha = 0.75f)))
             WaveRibbon(Modifier.fillMaxWidth().padding(top = 22.dp).height(150.dp), mirrored = L10n.current == Lang.EN)
             Spacer(Modifier.weight(1f))
             Row(Modifier.padding(bottom = 54.dp), horizontalArrangement = Arrangement.spacedBy(72.dp)) {
-                CallButton(tr("رفض", "Decline"), Icons.Filled.CallEnd, background = Brand.decline, size = 72.dp) { AppModel.decline() }
-                CallButton(tr("قبول", "Accept"), Icons.Filled.Call, background = Brand.accept, size = 72.dp) { AppModel.answer() }
+                CallButton(tr("رفض", "Decline"), Icons.Filled.CallEnd, background = Brand.decline, foreground = Color.White, size = 72.dp) { AppModel.decline() }
+                CallButton(tr("قبول", "Accept"), Icons.Filled.Call, background = Brand.accept, foreground = Color.White, size = 72.dp) { AppModel.answer() }
             }
         }
     }
@@ -196,18 +203,38 @@ fun CallButton(
     icon: ImageVector,
     background: Color,
     modifier: Modifier = Modifier,
-    foreground: Color = Color.White,
+    foreground: Color = Brand.text,
     size: Dp = 64.dp,
     onClick: () -> Unit,
 ) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Box(
-            Modifier.size(size).clip(CircleShape).background(background).border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+            Modifier.size(size).clip(CircleShape).background(background).border(1.dp, Brand.text.copy(alpha = 0.18f), CircleShape)
                 .clickable(role = Role.Button, onClickLabel = title, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, null, tint = foreground, modifier = Modifier.size(size * 0.42f))
         }
-        Text(title, style = tajawal(12, color = Color.White.copy(alpha = 0.75f)))
+        Text(title, style = tajawal(12, color = Brand.text.copy(alpha = 0.75f)))
+    }
+}
+
+private val theirWave = arrayOf(
+    0f to androidx.compose.ui.graphics.Color(0xFF3DA8EA), 0.42f to androidx.compose.ui.graphics.Color(0xFF96DDFF),
+    0.55f to androidx.compose.ui.graphics.Color(0xFFF2FBFF), 0.68f to androidx.compose.ui.graphics.Color(0xFF78CEFA),
+    1f to androidx.compose.ui.graphics.Color(0xFF2E8FD6),
+)
+
+/** موجتان تتحركان مع صوت الطرفين، كما في الآيفون */
+@Composable
+private fun VoiceWave(meter: ai.alshaye.mawja.VoiceMeter, modifier: Modifier, mirrored: Boolean) {
+    var frame by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { while (true) androidx.compose.runtime.withFrameNanos { frame = it } }
+    val mine = waveColors(ai.alshaye.mawja.Palette(ai.alshaye.mawja.Appearance.accent, ai.alshaye.mawja.Appearance.light))
+    androidx.compose.foundation.Canvas(modifier.clearAndSetSemantics {}) {
+        val (local, remote) = meter.step()
+        val phase = frame / 1e9f * 0.22f
+        drawWave(phase + 1.7f, !mirrored, theirWave, 0.6.dp.toPx(), alpha = 0.6f * (0.45f + 0.75f * remote), gain = 0.40f + 0.95f * remote)
+        drawWave(phase, mirrored, mine, 0.6.dp.toPx(), alpha = 0.6f * (0.45f + 0.75f * local), gain = 0.40f + 0.95f * local)
     }
 }

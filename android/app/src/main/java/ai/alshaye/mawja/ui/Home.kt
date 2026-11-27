@@ -353,18 +353,18 @@ private fun TopBar(onAbout: () -> Unit, onSettings: () -> Unit) {
                 Icons.Outlined.Info, tr("عن التطبيق", "About"), tint = Brand.glow,
                 modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onAbout).padding(7.dp).size(20.dp),
             )
-            Box(Modifier.padding(horizontal = 3.dp).width(1.dp).height(16.dp).background(Color.White.copy(alpha = 0.2f)))
+            Box(Modifier.padding(horizontal = 3.dp).width(1.dp).height(16.dp).background(Brand.text.copy(alpha = 0.2f)))
             // ترس الإعدادات: تدرّج مضيء مع توهج خفيف
             Icon(
-                Icons.Filled.Settings, tr("الإعدادات", "Settings"), tint = Color.White,
+                Icons.Filled.Settings, tr("الإعدادات", "Settings"), tint = Brand.text,
                 modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onSettings).padding(7.dp).size(20.dp)
                     .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                     .drawWithContent {
                         drawContent()
-                        drawRect(Brush.linearGradient(listOf(Color(0xFFC6FFE6), Brand.glow, Brand.mint)), blendMode = androidx.compose.ui.graphics.BlendMode.SrcIn)
+                        drawRect(Brush.linearGradient(listOf(Brand.tone(0xC6FFE6), Brand.glow, Brand.mint)), blendMode = androidx.compose.ui.graphics.BlendMode.SrcIn)
                     },
             )
-            Box(Modifier.padding(horizontal = 3.dp).width(1.dp).height(16.dp).background(Color.White.copy(alpha = 0.2f)))
+            Box(Modifier.padding(horizontal = 3.dp).width(1.dp).height(16.dp).background(Brand.text.copy(alpha = 0.2f)))
             // الزر يعرض اللغة الأخرى بلغتها، فيفهمه من لا يقرأ لغة الواجهة الحالية
             Row(
                 Modifier.clip(CircleShape)
@@ -497,7 +497,7 @@ internal fun SwipeRow(actions: List<RowAction>, clickLabel: String, onClick: () 
             content()
             MawjaMenu(menu, onDismiss = { menu = false }) {
                 actions.forEach { action ->
-                    MenuItem(action.menuLabel, action.icon, if (action.tint == Brand.decline) Brand.decline else Color.White) {
+                    MenuItem(action.menuLabel, action.icon, if (action.tint == Brand.decline) Brand.decline else Brand.text) {
                         menu = false
                         action.onClick()
                     }
@@ -520,7 +520,7 @@ private fun BottomBar(tab: Tab, onTab: (Tab) -> Unit, onInvite: () -> Unit, onPa
                     .clip(CircleShape)
                     .background(
                         Brush.radialGradient(
-                            listOf(Color(0xFF7BFFC9), Color(0xFF1FD38E), Color(0xFF0B6B4E)),
+                            listOf(Brand.tone(0x7BFFC9), Brand.tone(0x1FD38E), Brand.tone(0x0B6B4E)),
                             center = with(LocalDensity.current) { Offset(58.dp.toPx() * 0.35f, 58.dp.toPx() * 0.3f) },
                             radius = with(LocalDensity.current) { 46.dp.toPx() },
                         )
@@ -537,7 +537,7 @@ private fun BottomBar(tab: Tab, onTab: (Tab) -> Unit, onInvite: () -> Unit, onPa
             }
         }
         Row(
-            Modifier.clip(CircleShape).background(Color(0xE60A1512)).glass(CircleShape).padding(6.dp),
+            Modifier.clip(CircleShape).background(Brand.tone(0x0A1512).copy(alpha = 0.9f)).glass(CircleShape).padding(6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             TabButton(tr("جهات الاتصال", "Contacts"), Icons.Filled.People, tab == Tab.CONTACTS) { onTab(Tab.CONTACTS) }
@@ -549,7 +549,7 @@ private fun BottomBar(tab: Tab, onTab: (Tab) -> Unit, onInvite: () -> Unit, onPa
 
 @Composable
 private fun TabButton(title: String, icon: ImageVector, selected: Boolean, badge: Int = 0, onClick: () -> Unit) {
-    val tint = if (selected) Color.White else Color.White.copy(alpha = 0.6f)
+    val tint = if (selected) Brand.text else Brand.text.copy(alpha = 0.6f)
     val background = if (selected) {
         Modifier.background(Brush.verticalGradient(listOf(Brand.mint.copy(alpha = 0.75f), Brand.deepGreen.copy(alpha = 0.85f))))
     } else Modifier
@@ -574,11 +574,11 @@ private fun TabButton(title: String, icon: ImageVector, selected: Boolean, badge
 /** قائمة منسدلة داكنة */
 @Composable
 fun MawjaMenu(expanded: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    DropdownMenu(expanded, onDismissRequest = onDismiss, containerColor = Color(0xFF0E1A16), shape = RoundedCornerShape(18.dp)) { content() }
+    DropdownMenu(expanded, onDismissRequest = onDismiss, containerColor = Brand.menu, shape = RoundedCornerShape(18.dp)) { content() }
 }
 
 @Composable
-fun MenuItem(text: String, icon: ImageVector, color: Color = Color.White, onClick: () -> Unit) {
+fun MenuItem(text: String, icon: ImageVector, color: Color = Brand.text, onClick: () -> Unit) {
     DropdownMenuItem(
         text = { Text(text, style = tajawal(16, color = color)) },
         leadingIcon = { Icon(icon, null, tint = color, modifier = Modifier.size(20.dp)) },

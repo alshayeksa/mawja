@@ -72,9 +72,9 @@ import kotlin.math.ceil
  */
 fun Modifier.premiumGlass(lit: Boolean = false): Modifier {
     val shape = RoundedCornerShape(26.dp)
-    val bright = Color(0xFF7BFFC9)
-    val fill = if (lit) Brush.linearGradient(listOf(Color(0xFF5CF5B8), Color(0xFF1FA87C)))
-               else Brush.linearGradient(listOf(Color(0xFF162C24), Color(0xFF07100D)))
+    val bright = Brand.tone(0x7BFFC9)
+    val fill = if (lit) Brush.linearGradient(listOf(Brand.tone(0x5CF5B8), Brand.tone(0x1FA87C)))
+               else Brush.linearGradient(listOf(Brand.tone(0x162C24), Brand.tone(0x07100D)))
     val edge = if (lit) Brush.linearGradient(listOf(Color.White.copy(alpha = 0.85f), Brand.mint))
                else Brush.linearGradient(0f to bright.copy(alpha = 0.75f), 0.4f to Brand.glow.copy(alpha = 0.12f),
                                          0.62f to Brand.glow.copy(alpha = 0.08f), 1f to bright.copy(alpha = 0.5f))
@@ -108,7 +108,7 @@ fun FavoriteCell(contact: Contact, available: Boolean, modifier: Modifier = Modi
             Box(
                 Modifier.align(Alignment.BottomEnd).offset(x = 3.dp, y = 3.dp).size(22.dp)
                     .background(Brush.verticalGradient(listOf(Brand.glow, Brand.mint)), CircleShape)
-                    .border(2.dp, Color(0xFF04100C), CircleShape),
+                    .border(2.dp, Brand.tone(0x04100C), CircleShape),
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Filled.Call, null, tint = Brand.ink, modifier = Modifier.size(11.dp)) }
         }
@@ -137,7 +137,7 @@ fun AllContactsButton(contacts: List<Contact>, onClick: () -> Unit) {
         // عرض ثابت ليصطفّ العنوان مع زر «متاح للحديث»
         Row(Modifier.widthIn(min = 74.dp), horizontalArrangement = Arrangement.spacedBy((-11).dp)) {
             contacts.take(3).forEachIndexed { index, contact ->
-                Box(Modifier.zIndex((3 - index).toFloat()).border(2.dp, Color(0xFF0A1612), CircleShape)) {
+                Box(Modifier.zIndex((3 - index).toFloat()).border(2.dp, Brand.tone(0x0A1612), CircleShape)) {
                     AvatarView(contact.name, contact.id, size = 32.dp)
                 }
             }
@@ -189,7 +189,7 @@ fun AvailableCard(until: Long?, onToggle: () -> Unit, onInfo: () -> Unit) {
             }
             Spacer(Modifier.width(14.dp))
             Column {
-                Text(tr("متاح للحديث", "Available to talk"), style = tajawal(17, FontWeight.Bold, if (isOn) Brand.ink else Color.White), maxLines = 1)
+                Text(tr("متاح للحديث", "Available to talk"), style = tajawal(17, FontWeight.Bold, if (isOn) Brand.ink else Brand.text), maxLines = 1)
                 Text(
                     if (isOn) remaining(until ?: now, now) else tr("لنصف ساعة", "For half an hour"),
                     style = tajawal(12, color = if (isOn) Brand.ink.copy(alpha = 0.75f) else Brand.secondaryText), maxLines = 1,
@@ -198,7 +198,7 @@ fun AvailableCard(until: Long?, onToggle: () -> Unit, onInfo: () -> Unit) {
         }
         Icon(
             Icons.Outlined.Info, tr("شرح «متاح للحديث»", "About “Available to talk”"),
-            tint = if (isOn) Brand.ink.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.5f),
+            tint = if (isOn) Brand.ink.copy(alpha = 0.7f) else Brand.text.copy(alpha = 0.5f),
             modifier = Modifier.padding(end = 10.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onInfo).padding(7.dp).size(22.dp),
         )
     }
@@ -274,7 +274,7 @@ fun ContactsSheet(onDismiss: () -> Unit, onCall: (Contact) -> Unit, onMessage: (
                     Icon(Icons.Filled.Search, null, tint = Brand.secondaryText, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Box(Modifier.weight(1f)) {
-                        if (search.isEmpty()) Text(tr("بحث بالاسم", "Search by name"), style = tajawal(17, color = Color.White.copy(alpha = 0.35f)))
+                        if (search.isEmpty()) Text(tr("بحث بالاسم", "Search by name"), style = tajawal(17, color = Brand.text.copy(alpha = 0.35f)))
                         field()
                     }
                 }
@@ -336,7 +336,7 @@ private fun ContactRow(contact: Contact, onFavorite: () -> Unit, onMessage: () -
             if (contact.favorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
             if (contact.favorite) tr("إزالة ${contact.name} من المفضّلة", "Remove ${contact.name} from favorites")
             else tr("إضافة ${contact.name} إلى المفضّلة", "Add ${contact.name} to favorites"),
-            tint = if (contact.favorite) Brand.glow else Color.White.copy(alpha = 0.3f),
+            tint = if (contact.favorite) Brand.glow else Brand.text.copy(alpha = 0.3f),
             modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onFavorite).padding(6.dp).size(22.dp),
         )
         Spacer(Modifier.width(4.dp))

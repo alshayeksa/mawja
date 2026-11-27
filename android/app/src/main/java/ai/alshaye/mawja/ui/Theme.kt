@@ -26,6 +26,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -65,18 +68,26 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** ألوان العلامة. الواجهة داكنة دائمًا. */
+/**
+ * ألوان العلامة. كل لون يُحسب من سمة المستخدم (اللون والوضع الفاتح أو الداكن)، والأصل هو الزمرّدي الداكن.
+ * القراءة من حالة Appearance، فتغيير المظهر يعيد تلوين الواجهة فورًا.
+ */
 object Brand {
-    val green = Color(0xFF13684F)
-    val deepGreen = Color(0xFF0B4F3D)
-    val mint = Color(0xFF22B085)
-    val glow = Color(0xFF4FF0B0)          // النص والأيقونات المضيئة
-    val ink = Color(0xFF04241A)           // نص داكن فوق الأزرار المضيئة
+    val green get() = tone(0x13684F)
+    val deepGreen get() = tone(0x0B4F3D)
+    val mint get() = tone(0x22B085)
+    val glow get() = tone(0x4FF0B0)          // النص والأيقونات المضيئة
+    val ink get() = tone(0x04241A)           // نص فوق الأزرار المضيئة: داكن في الداكن وفاتح في الفاتح
+    val text get() = tone(0xFFFFFF)          // النص الأساسي: أبيض في الداكن وداكن في الفاتح
     val accept = Color(0xFF2FBF71)
     val decline = Color(0xFFE5484D)
-    val secondaryText = Color.White.copy(alpha = 0.55f)
-    val base = Color(0xFF020504)
-    val sheet = Color(0xFF07110D)         // خلفية النوافذ والقوائم
+    val secondaryText get() = text.copy(alpha = 0.55f)
+    val base get() = tone(0x020504)
+    val sheet get() = tone(0x07110D)         // خلفية النوافذ
+    val menu get() = tone(0x0E1A16)          // خلفية القوائم والتنبيهات
+
+    /** لون من ألوان الزمرّدي الداكن بعد تحويله إلى السمة الحالية */
+    fun tone(rgb: Long): Color = ai.alshaye.mawja.Appearance.tone(rgb)
 
     private val palette = listOf(
         Color(0xFF1E8E6C), Color(0xFFB07A3F), Color(0xFF4D7FB5),
@@ -95,16 +106,21 @@ private val Tajawal = FontFamily(
 )
 
 /** خط العلامة: تجوال (Tajawal، ترخيص OFL) للعربية والإنجليزية */
-fun tajawal(size: Int, weight: FontWeight = FontWeight.Normal, color: Color = Color.White) =
+fun tajawal(size: Int, weight: FontWeight = FontWeight.Normal, color: Color = Brand.text) =
     TextStyle(fontFamily = Tajawal, fontSize = size.sp, fontWeight = weight, color = color)
 
-/** سمة التطبيق: ألوان داكنة، خط تجوال، واتجاه الكتابة حسب لغة الواجهة */
+/** سمة التطبيق: ألوان المظهر المختار، خط تجوال، واتجاه الكتابة حسب لغة الواجهة */
 @Composable
 fun MawjaTheme(content: @Composable () -> Unit) {
-    val scheme = darkColorScheme(
-        primary = Brand.glow, onPrimary = Brand.ink, background = Brand.base, surface = Brand.sheet,
-        onBackground = Color.White, onSurface = Color.White, error = Brand.decline,
-    )
+    val systemDark = isSystemInDarkTheme()
+    SideEffect { ai.alshaye.mawja.Appearance.systemDark = systemDark }
+    val scheme = if (ai.alshaye.mawja.Appearance.light) {
+        lightColorScheme(primary = Brand.glow, onPrimary = Brand.ink, background = Brand.base, surface = Brand.sheet,
+                         onBackground = Brand.text, onSurface = Brand.text, error = Brand.decline)
+    } else {
+        darkColorScheme(primary = Brand.glow, onPrimary = Brand.ink, background = Brand.base, surface = Brand.sheet,
+                        onBackground = Brand.text, onSurface = Brand.text, error = Brand.decline)
+    }
     MaterialTheme(colorScheme = scheme) {
         CompositionLocalProvider(
             LocalLayoutDirection provides L10n.current.direction,
@@ -114,14 +130,14 @@ fun MawjaTheme(content: @Composable () -> Unit) {
     }
 }
 
-/** خلفية التطبيق: أسود مخضرّ مع إضاءة خفيفة من الأعلى */
+/** خلفية التطبيق: أسود بلون السمة (أو لؤلؤي في الفاتح) مع إضاءة خفيفة من الأعلى */
 @Composable
 fun AppBackground(modifier: Modifier = Modifier) {
     Box(
         modifier.fillMaxSize().background(Brand.base).drawBehind {
             drawRect(
                 Brush.radialGradient(
-                    listOf(Color(0xFF061610), Color.Transparent),
+                    listOf(Brand.tone(0x061610), Color.Transparent),
                     center = Offset(size.width / 2, 0f), radius = 520.dp.toPx(),
                 )
             )
@@ -131,7 +147,7 @@ fun AppBackground(modifier: Modifier = Modifier) {
 
 /** سطح زجاجي: تعبئة شفافة وحد أخضر خافت */
 fun Modifier.glass(shape: Shape): Modifier =
-    clip(shape).background(Color.White.copy(alpha = 0.055f)).border(1.dp, Brand.glow.copy(alpha = 0.22f), shape)
+    clip(shape).background(Brand.text.copy(alpha = 0.055f)).border(1.dp, Brand.glow.copy(alpha = 0.22f), shape)
 
 /** الزر الرئيسي: أخضر مضيء بنص داكن */
 @Composable
@@ -168,7 +184,8 @@ fun GlassButton(text: String, modifier: Modifier = Modifier, icon: @Composable (
 
 /** موجة العلامة: خطوط رفيعة مضيئة تلتف حول بعضها وتتحرك بهدوء */
 @Composable
-fun WaveRibbon(modifier: Modifier = Modifier, mirrored: Boolean = false, animated: Boolean = true) {
+fun WaveRibbon(modifier: Modifier = Modifier, mirrored: Boolean = false, animated: Boolean = true, palette: ai.alshaye.mawja.Palette? = null) {
+    val colors = waveColors(palette ?: ai.alshaye.mawja.Palette(ai.alshaye.mawja.Appearance.accent, ai.alshaye.mawja.Appearance.light))
     var phase by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(animated) {
         if (!animated) return@LaunchedEffect
@@ -179,20 +196,21 @@ fun WaveRibbon(modifier: Modifier = Modifier, mirrored: Boolean = false, animate
     Box(modifier.clearAndSetSemantics {}) {
         // التوهج: نفس الخطوط أعرض ومموّهة
         Canvas(Modifier.fillMaxSize().blur(7.dp, BlurredEdgeTreatment.Unbounded)) {
-            drawWave(phase, mirrored, strokeWidth = 1.8.dp.toPx(), alpha = 0.16f)
+            drawWave(phase, mirrored, colors, strokeWidth = 1.8.dp.toPx(), alpha = 0.16f)
         }
         Canvas(Modifier.fillMaxSize()) {
-            drawWave(phase, mirrored, strokeWidth = 0.6.dp.toPx(), alpha = 0.6f)
+            drawWave(phase, mirrored, colors, strokeWidth = 0.6.dp.toPx(), alpha = 0.6f)
         }
     }
 }
 
-private val waveColors = arrayOf(
-    0f to Color(0xFF1FD38E), 0.42f to Color(0xFF7BFFC9), 0.55f to Color(0xFFF2FFF9),
-    0.68f to Color(0xFF5BF0B4), 1f to Color(0xFF17B57A),
+/** ألوان موجة العلامة بلون السمة */
+fun waveColors(palette: ai.alshaye.mawja.Palette): Array<Pair<Float, Color>> = arrayOf(
+    0f to palette.color(0x1FD38E), 0.42f to palette.color(0x7BFFC9), 0.55f to palette.color(0xF2FFF9),
+    0.68f to palette.color(0x5BF0B4), 1f to palette.color(0x17B57A),
 )
 
-private fun DrawScope.drawWave(phase: Float, mirrored: Boolean, strokeWidth: Float, alpha: Float) {
+fun DrawScope.drawWave(phase: Float, mirrored: Boolean, waveColors: Array<Pair<Float, Color>>, strokeWidth: Float, alpha: Float, gain: Float = 1f) {
     val width = size.width
     val height = size.height
     if (width <= 0f) return
@@ -209,8 +227,8 @@ private fun DrawScope.drawWave(phase: Float, mirrored: Boolean, strokeWidth: Flo
         var first = true
         while (x <= width + margin) {
             val t = (if (mirrored) width - x else x) / width
-            val center = height * 0.50f + height * 0.26f * sin(t * 2 * PI.toFloat() * 0.95f + 0.4f + phase) - height * 0.06f * t
-            val spread = height * 0.30f * sin(t * 2 * PI.toFloat() * 0.72f + 1.15f + phase * 0.6f) * (0.75f + 0.25f * cos(t * 5))
+            val center = height * 0.50f + height * 0.26f * (0.6f + 0.4f * gain) * sin(t * 2 * PI.toFloat() * 0.95f + 0.4f + phase) - height * 0.06f * t
+            val spread = height * 0.30f * gain * sin(t * 2 * PI.toFloat() * 0.72f + 1.15f + phase * 0.6f) * (0.75f + 0.25f * cos(t * 5))
             val y = center + k * spread + k * k * bulge
             if (first) path.moveTo(x, y) else path.lineTo(x, y)
             first = false
@@ -240,7 +258,7 @@ fun AvatarView(name: String, id: String, size: Dp = 44.dp, color: Color? = null)
         Modifier.size(size).background(color ?: Brand.avatarColor(id), CircleShape).clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
-        Text(initial, style = tajawal((size.value * 0.42f).toInt(), FontWeight.Medium))
+        Text(initial, style = tajawal((size.value * 0.42f).toInt(), FontWeight.Medium, Color.White)) // فوق لون الشخص الثابت في كل السمات
     }
 }
 
@@ -258,9 +276,9 @@ fun DeveloperMark() {
             Box(
                 Modifier.size(26.dp).background(Brush.linearGradient(listOf(Brand.deepGreen, Brand.mint)), CircleShape),
                 contentAlignment = Alignment.Center,
-            ) { Text("SA", style = tajawal(10, FontWeight.Bold)) }
+            ) { Text("SA", style = tajawal(10, FontWeight.Bold, Color.White)) }
             Spacer(Modifier.width(7.dp))
-            Box(Modifier.width(1.dp).height(16.dp).background(Color.White.copy(alpha = 0.25f)))
+            Box(Modifier.width(1.dp).height(16.dp).background(Brand.text.copy(alpha = 0.25f)))
             Spacer(Modifier.width(7.dp))
             Text(AppText.developer, style = tajawal(13, FontWeight.Medium), maxLines = 1)
         }

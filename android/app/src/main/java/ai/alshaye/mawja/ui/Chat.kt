@@ -186,7 +186,7 @@ fun ChatScreen(peer: ChatPeer, onClose: () -> Unit, onCall: () -> Unit) {
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.Filled.Call, null, tint = Brand.ink, modifier = Modifier.size(19.dp)) }
             }
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            HorizontalDivider(color = Brand.text.copy(alpha = 0.08f))
 
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth(), state = list,
@@ -246,7 +246,7 @@ fun ChatScreen(peer: ChatPeer, onClose: () -> Unit, onCall: () -> Unit) {
                         modifier = Modifier.weight(1f),
                         decorationBox = { field ->
                             Box(Modifier.glass(RoundedCornerShape(24.dp)).padding(horizontal = 16.dp, vertical = 12.dp)) {
-                                if (draft.isEmpty()) Text(tr("اكتب رسالة", "Message"), style = tajawal(17, color = Color.White.copy(alpha = 0.4f)))
+                                if (draft.isEmpty()) Text(tr("اكتب رسالة", "Message"), style = tajawal(17, color = Brand.text.copy(alpha = 0.4f)))
                                 field()
                             }
                         },
@@ -256,7 +256,7 @@ fun ChatScreen(peer: ChatPeer, onClose: () -> Unit, onCall: () -> Unit) {
                     Box(
                         Modifier.size(46.dp).alpha(if (draft.isBlank()) 0.5f else 1f)
                             .shadow(8.dp, CircleShape, ambientColor = Brand.glow, spotColor = Brand.glow).clip(CircleShape)
-                            .background(Brush.radialGradient(listOf(Color(0xFF7BFFC9), Color(0xFF1FD38E), Color(0xFF0B6B4E)),
+                            .background(Brush.radialGradient(listOf(Brand.tone(0x7BFFC9), Brand.tone(0x1FD38E), Brand.tone(0x0B6B4E)),
                                 center = with(LocalDensity.current) { Offset(46.dp.toPx() * 0.35f, 46.dp.toPx() * 0.3f) },
                                 radius = with(LocalDensity.current) { 38.dp.toPx() }))
                             .clickable(enabled = canSend, role = Role.Button, onClickLabel = tr("إرسال", "Send")) {
@@ -350,14 +350,14 @@ private fun Bubble(
                 Column(
                     Modifier.width(IntrinsicSize.Max).clip(shape)
                         .then(if (mine) Modifier.background(Brush.verticalGradient(listOf(Brand.glow, Brand.mint)))
-                              else Modifier.background(Color.White.copy(alpha = 0.055f)).border(1.dp, Brand.glow.copy(alpha = 0.22f), shape))
+                              else Modifier.background(Brand.text.copy(alpha = 0.055f)).border(1.dp, Brand.glow.copy(alpha = 0.22f), shape))
                         .combinedClickable(onClick = {}, onLongClick = { menu = true })
                         .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp),
                     horizontalAlignment = Alignment.End,
                 ) {
                     if (quoted != null) {
                         // الرسالة المردود عليها: اسم صاحبها وسطر منها
-                        Column(Modifier.fillMaxWidth().background(if (mine) Brand.ink.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.07f), RoundedCornerShape(9.dp))
+                        Column(Modifier.fillMaxWidth().background(if (mine) Brand.ink.copy(alpha = 0.12f) else Brand.text.copy(alpha = 0.07f), RoundedCornerShape(9.dp))
                             .padding(horizontal = 8.dp, vertical = 5.dp)) {
                             Text(if (quoted.mine) tr("أنت", "You") else peer.name, style = tajawal(11, FontWeight.Bold, if (mine) Brand.ink else Brand.glow))
                             Text(snippet(quoted), style = tajawal(12, color = if (mine) Brand.ink.copy(alpha = 0.75f) else Brand.secondaryText), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -368,7 +368,7 @@ private fun Bubble(
                     when {
                         message.deleted -> Text(tr("حُذفت هذه الرسالة", "This message was deleted"), style = tajawal(15, color = if (mine) Brand.ink.copy(alpha = 0.6f) else Brand.secondaryText).copy(fontStyle = FontStyle.Italic), modifier = bodyModifier)
                         message.unreadable -> Text(tr("رسالة تعذّر فكّ تشفيرها", "This message could not be decrypted"), style = tajawal(15, color = Brand.secondaryText).copy(fontStyle = FontStyle.Italic), modifier = bodyModifier)
-                        else -> Text(message.text, style = tajawal(17, color = if (mine) Brand.ink else Color.White), modifier = bodyModifier)
+                        else -> Text(message.text, style = tajawal(17, color = if (mine) Brand.ink else Brand.text), modifier = bodyModifier)
                     }
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
@@ -378,7 +378,7 @@ private fun Bubble(
                     }
                 }
                 // الضغط المطوّل: تفاعل، رد، نسخ، حذف
-                DropdownMenu(menu, onDismissRequest = { menu = false }, containerColor = Color(0xFF0E1A16), shape = RoundedCornerShape(18.dp)) {
+                DropdownMenu(menu, onDismissRequest = { menu = false }, containerColor = Brand.menu, shape = RoundedCornerShape(18.dp)) {
                     if (!gone) {
                         Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             ChatCenter.reactions.forEach { emoji ->
@@ -506,7 +506,7 @@ fun ChatTermsSheet(onAgree: () -> Unit, onDecline: () -> Unit) {
             Text(tr("ليس الآن", "Not now"), style = tajawal(15, color = Brand.secondaryText),
                  modifier = Modifier.padding(top = 10.dp).clip(CircleShape).clickable(onClick = onDecline).padding(horizontal = 14.dp, vertical = 6.dp))
             Text(tr("بالضغط على «أوافق» تقبل شروط الاستخدام وسياسة الخصوصية.", "By tapping “I agree” you accept the Terms of Use and Privacy Policy."),
-                 style = tajawal(11, color = Color.White.copy(alpha = 0.4f)), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+                 style = tajawal(11, color = Brand.text.copy(alpha = 0.4f)), textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
         }
     }
 }
@@ -530,13 +530,13 @@ private fun TermsPoint(icon: ImageVector, title: String, detail: String) {
 private fun ReportDialog(name: String, onDismiss: () -> Unit, onReason: (String) -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF0E1A16),
+        containerColor = Brand.menu,
         title = { Text(tr("الإبلاغ عن $name", "Report $name"), style = tajawal(19, FontWeight.Bold)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(tr("رسائلك مشفّرة ولا نستطيع قراءتها. مع البلاغ تُرسل إلينا آخر ثلاث رسائل وصلتك من هذا الشخص، لنراجعها ونوقف الحساب إن لزم.",
                         "Your messages are encrypted and we cannot read them. The report sends us the last three messages you received from this person, so we can review them and suspend the account if needed."),
-                     style = tajawal(14, color = Color.White.copy(alpha = 0.75f)).copy(lineHeight = 21.sp), modifier = Modifier.padding(bottom = 8.dp))
+                     style = tajawal(14, color = Brand.text.copy(alpha = 0.75f)).copy(lineHeight = 21.sp), modifier = Modifier.padding(bottom = 8.dp))
                 listOf("spam" to tr("إزعاج", "Spam"), "abuse" to tr("محتوى مسيء", "Abusive content"), "fraud" to tr("احتيال", "Fraud"), "other" to tr("سبب آخر", "Something else"))
                     .forEach { (reason, label) ->
                         Text(label, style = tajawal(17, FontWeight.Medium, Brand.glow),
@@ -545,7 +545,7 @@ private fun ReportDialog(name: String, onDismiss: () -> Unit, onReason: (String)
             }
         },
         confirmButton = {},
-        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text(tr("إلغاء", "Cancel"), style = tajawal(16, color = Color.White.copy(alpha = 0.75f))) } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text(tr("إلغاء", "Cancel"), style = tajawal(16, color = Brand.text.copy(alpha = 0.75f))) } },
     )
 }
 
