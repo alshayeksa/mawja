@@ -40,7 +40,7 @@ data class Identity(val id: String, val key: String) {
             return loadOrCreate()
         }
 
-        private fun randomBase64URL(bytes: Int): String {
+        fun randomBase64URL(bytes: Int): String {
             val data = ByteArray(bytes).also { SecureRandom().nextBytes(it) }
             return Base64.encodeToString(data, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
         }
@@ -48,7 +48,7 @@ data class Identity(val id: String, val key: String) {
 }
 
 /** تشفير AES-GCM بمفتاح محفوظ في Android Keystore */
-private object SecretBox {
+internal object SecretBox {
     private const val ALIAS = "ai.alshaye.mawja.identity"
     private const val PLAIN = "plain:"
 

@@ -3,6 +3,7 @@ package ai.alshaye.mawja.ui
 import ai.alshaye.mawja.AppModel
 import ai.alshaye.mawja.AppText
 import ai.alshaye.mawja.BuildConfig
+import ai.alshaye.mawja.ChatCenter
 import ai.alshaye.mawja.Config
 import ai.alshaye.mawja.L10n
 import ai.alshaye.mawja.Lang
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -52,6 +54,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -402,10 +406,16 @@ fun SettingsSheet(onDismiss: () -> Unit) {
             SettingsRow(tr("نغمة الرنين", "Ringtone"), AppModel.ringtone.title, Icons.Filled.Notifications) { page = "ringtone" }
             SettingsRow(tr("المحظورون", "Blocked"), if (AppModel.blocked.isEmpty()) "" else "${AppModel.blocked.size}", Icons.Filled.Block) { page = "blocked" }
             Spacer(Modifier.height(4.dp))
+            SettingsToggle(tr("إشعارات القراءة", "Read receipts"), Icons.Filled.CheckCircle, ChatCenter.readReceipts) { ChatCenter.readReceipts = it }
+            Text(
+                tr("بإطفاء إشعارات القراءة لا يعرف الطرف الآخر أنك قرأت رسالته.", "With read receipts off, the other person cannot tell that you read their message."),
+                style = tajawal(13, color = Brand.secondaryText), modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+            )
+            Spacer(Modifier.height(4.dp))
             SettingsRow(tr("حذف بياناتي", "Delete my data"), "", Icons.Filled.Delete, destructive = true) { confirmDelete = true }
             Text(
-                tr("يحذف معرّفك من الخادم، وجهات الاتصال وسجل المكالمات من هذا الجوال.",
-                   "Deletes your identifier from the server, and your contacts and call history from this phone."),
+                tr("يحذف معرّفك من الخادم، وجهات الاتصال وسجل المكالمات والمحادثات من هذا الجوال.",
+                   "Deletes your identifier from the server, and your contacts, call history, and chats from this phone."),
                 style = tajawal(13, color = Brand.secondaryText), modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
             )
         }
@@ -413,12 +423,28 @@ fun SettingsSheet(onDismiss: () -> Unit) {
     if (confirmDelete) {
         MawjaDialog(
             title = tr("حذف بياناتي", "Delete my data"),
-            text = tr("يُحذف معرّفك من الخادم، وتُحذف من جوالك جهات الاتصال وسجل المكالمات واسمك. يبدأ التطبيق بمعرّف جديد، وروابط دعوتك القديمة تتوقف عن العمل. لا يمكن التراجع.",
-                      "Your identifier is deleted from the server, and your contacts, call history, and name are deleted from this phone. The app starts with a new identifier, and your old invite links stop working. This cannot be undone."),
+            text = tr("يُحذف معرّفك من الخادم، وتُحذف من جوالك جهات الاتصال وسجل المكالمات والمحادثات واسمك. يبدأ التطبيق بمعرّف جديد، وروابط دعوتك القديمة تتوقف عن العمل. لا يمكن التراجع.",
+                      "Your identifier is deleted from the server, and your contacts, call history, chats, and name are deleted from this phone. The app starts with a new identifier, and your old invite links stop working. This cannot be undone."),
             confirm = tr("حذف كل بياناتي", "Delete all my data"), destructive = true,
             onConfirm = { confirmDelete = false; onDismiss(); AppModel.deleteMyData() },
             dismiss = tr("إلغاء", "Cancel"), onDismiss = { confirmDelete = false },
         )
+    }
+}
+
+/** صف زجاجي بمفتاح تشغيل */
+@Composable
+private fun SettingsToggle(title: String, icon: ImageVector, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().glass(RoundedCornerShape(22.dp)).toggleable(checked, role = Role.Switch, onValueChange = onChange).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(36.dp).background(Brand.glow.copy(alpha = 0.12f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = Brand.glow, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(title, style = tajawal(17, FontWeight.Medium), modifier = Modifier.weight(1f))
+        Switch(checked, onCheckedChange = null, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Brand.mint))
     }
 }
 

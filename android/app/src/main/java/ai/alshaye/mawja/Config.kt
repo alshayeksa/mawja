@@ -23,6 +23,7 @@ object Config {
 
     /** صفحتا الخصوصية والدعم على الموقع بلغة الواجهة */
     val privacyURL get() = "https://$HOST/${if (L10n.current == Lang.AR) "" else "en/"}privacy/"
+    val termsURL get() = "https://$HOST/${if (L10n.current == Lang.AR) "" else "en/"}terms/"
     val supportURL get() = "https://$HOST/${if (L10n.current == Lang.AR) "" else "en/"}support/"
 
     /** الرابط الشخصي، ومعه اسم العرض حتى لا يكتب الطرف الآخر شيئًا */

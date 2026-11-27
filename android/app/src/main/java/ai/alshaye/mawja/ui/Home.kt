@@ -2,6 +2,7 @@ package ai.alshaye.mawja.ui
 
 import ai.alshaye.mawja.AppModel
 import ai.alshaye.mawja.AppText
+import ai.alshaye.mawja.ChatCenter
 import ai.alshaye.mawja.CallRecord
 import ai.alshaye.mawja.Contact
 import ai.alshaye.mawja.L10n
@@ -37,12 +38,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Delete
@@ -61,6 +65,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,7 +96,7 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class Tab { CONTACTS, RECENTS }
+private enum class Tab { CONTACTS, CHATS, RECENTS }
 
 /** خيار يظهر عند سحب بطاقة أو الضغط المطوّل عليها */
 internal class RowAction(val label: String, val menuLabel: String, val icon: ImageVector, val tint: Color, val onClick: () -> Unit)
@@ -111,6 +116,11 @@ fun HomeScreen(sheetsAllowed: Boolean) {
     var showContacts by rememberSaveable { mutableStateOf(false) }
     var showAvailableInfo by rememberSaveable { mutableStateOf(false) }
     var favoriteMenu by remember { mutableStateOf<Contact?>(null) }
+    var openChat by remember { mutableStateOf<ChatPeer?>(null) }
+    var deletingChat by remember { mutableStateOf<ChatPeer?>(null) }
+    // مكالمة بدأت: تُغلق المحادثة لتظهر شاشة المكالمة
+    val inCall = AppModel.call != null
+    LaunchedEffect(inCall) { if (inCall) openChat = null }
     var renaming by remember { mutableStateOf<Contact?>(null) }
     var deleting by remember { mutableStateOf<Contact?>(null) }
     var blocking by remember { mutableStateOf<Contact?>(null) }
@@ -128,7 +138,7 @@ fun HomeScreen(sheetsAllowed: Boolean) {
             if (tab != Tab.CONTACTS) item(key = "title") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (tab == Tab.CONTACTS) tr("جهات الاتصال", "Contacts") else tr("الأخيرة", "Recents"),
+                        if (tab == Tab.CHATS) tr("المحادثات", "Chats") else tr("الأخيرة", "Recents"),
                         style = tajawal(22, FontWeight.Bold), modifier = Modifier.weight(1f),
                     )
                     if (tab == Tab.RECENTS && AppModel.calls.isNotEmpty()) {
@@ -161,6 +171,7 @@ fun HomeScreen(sheetsAllowed: Boolean) {
                                                      onClick = { AppModel.call(contact) }, onLongClick = { favoriteMenu = contact })
                                         // الضغط المطوّل: إزالة من المفضّلة، تعديل، حظر، حذف
                                         MawjaMenu(favoriteMenu == contact, onDismiss = { favoriteMenu = null }) {
+                                            MenuItem(tr("مراسلة", "Message"), Icons.AutoMirrored.Filled.Chat) { favoriteMenu = null; openChat = ChatPeer(contact.id, contact.name) }
                                             MenuItem(tr("إزالة من المفضّلة", "Remove from favorites"), Icons.Outlined.StarOutline) { favoriteMenu = null; AppModel.toggleFavorite(contact) }
                                             MenuItem(tr("تعديل الاسم", "Edit name"), Icons.Filled.Edit) { favoriteMenu = null; renaming = contact }
                                             MenuItem(tr("حظر", "Block"), Icons.Filled.Block) { favoriteMenu = null; blocking = contact }
@@ -187,6 +198,34 @@ fun HomeScreen(sheetsAllowed: Boolean) {
                             style = tajawal(13, color = Brand.secondaryText), textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 26.dp).padding(top = 14.dp),
                         )
+                    }
+                }
+            } else if (tab == Tab.CHATS) {
+                val peers = ChatCenter.peers
+                if (peers.isEmpty()) {
+                    item(key = "empty-chats") {
+                        Column(
+                            Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(RoundedCornerShape(26.dp)).padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(tr("لا توجد محادثات بعد", "No chats yet"), style = tajawal(17, FontWeight.Medium))
+                            Text(
+                                tr("افتح «جهات الاتصال» واضغط علامة المحادثة بجانب الاسم. الرسائل مشفّرة بين الجوالين.",
+                                   "Open Contacts and tap the chat button next to a name. Messages are encrypted between the two phones."),
+                                style = tajawal(15, color = Brand.secondaryText), textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                } else {
+                    items(peers, key = { "m-$it" }) { id ->
+                        val peer = ChatPeer(id, AppModel.chatName(id))
+                        SwipeRow(
+                            actions = listOf(RowAction(tr("حذف", "Delete"), tr("حذف المحادثة", "Delete chat"), Icons.Filled.Delete, Brand.decline) { deletingChat = peer }),
+                            clickLabel = tr("فتح المحادثة مع ${peer.name}", "Open chat with ${peer.name}"),
+                            onClick = { openChat = peer },
+                        ) {
+                            ChatRow(peer.name, id, ChatCenter.lastMessage(id), ChatCenter.unread(id), id in ChatCenter.typing)
+                        }
                     }
                 }
             } else {
@@ -218,6 +257,21 @@ fun HomeScreen(sheetsAllowed: Boolean) {
         BottomBar(
             tab, onTab = { tab = it }, onInvite = { showInvite = true }, onPaste = { showPaste = true },
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 10.dp),
+        )
+        // المحادثة تغطي الشاشة الرئيسية
+        openChat?.let { peer ->
+            ChatScreen(peer, onClose = { openChat = null }, onCall = {
+                openChat = null
+                AppModel.call(AppModel.contacts.firstOrNull { it.id == peer.id } ?: Contact(peer.id, peer.name))
+            })
+        }
+    }
+    deletingChat?.let { peer ->
+        MawjaDialog(
+            title = tr("حذف المحادثة؟", "Delete chat?"),
+            text = tr("تُحذف رسائل محادثتك مع «${peer.name}» من هذا الجوال فقط. لا يمكن التراجع.", "Your messages with “${peer.name}” are deleted from this phone only. This cannot be undone."),
+            confirm = tr("حذف المحادثة", "Delete chat"), destructive = true, onConfirm = { ChatCenter.deleteConversation(peer.id); deletingChat = null },
+            dismiss = tr("إلغاء", "Cancel"), onDismiss = { deletingChat = null },
         )
     }
 
@@ -271,6 +325,7 @@ fun HomeScreen(sheetsAllowed: Boolean) {
             showContacts -> ContactsSheet(
                 onDismiss = { showContacts = false },
                 onCall = { contact -> showContacts = false; AppModel.call(contact) },
+                onMessage = { contact -> showContacts = false; openChat = ChatPeer(contact.id, contact.name) },
                 onRename = { renaming = it }, onDelete = { deleting = it }, onBlock = { blocking = it },
             )
         }
@@ -477,23 +532,33 @@ private fun BottomBar(tab: Tab, onTab: (Tab) -> Unit, onInvite: () -> Unit, onPa
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             TabButton(tr("جهات الاتصال", "Contacts"), Icons.Filled.People, tab == Tab.CONTACTS) { onTab(Tab.CONTACTS) }
+            TabButton(tr("المحادثات", "Chats"), Icons.Filled.Forum, tab == Tab.CHATS, badge = ChatCenter.totalUnread) { onTab(Tab.CHATS) }
             TabButton(tr("الأخيرة", "Recents"), Icons.Filled.WatchLater, tab == Tab.RECENTS) { onTab(Tab.RECENTS) }
         }
     }
 }
 
 @Composable
-private fun TabButton(title: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
+private fun TabButton(title: String, icon: ImageVector, selected: Boolean, badge: Int = 0, onClick: () -> Unit) {
     val tint = if (selected) Color.White else Color.White.copy(alpha = 0.6f)
     val background = if (selected) {
         Modifier.background(Brush.verticalGradient(listOf(Brand.mint.copy(alpha = 0.75f), Brand.deepGreen.copy(alpha = 0.85f))))
     } else Modifier
-    Column(
-        Modifier.clip(CircleShape).then(background).clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 18.dp, vertical = 7.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
-        Text(title, style = tajawal(11, FontWeight.Medium, tint), maxLines = 1)
+    Box {
+        Column(
+            Modifier.clip(CircleShape).then(background).clickable(role = Role.Tab, onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+            Text(title, style = tajawal(11, FontWeight.Medium, tint), maxLines = 1)
+        }
+        // عدد الرسائل غير المقروءة
+        if (badge > 0) {
+            Text(
+                if (badge > 99) "99+" else "$badge", style = tajawal(10, FontWeight.Bold, Brand.ink), textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.TopEnd).widthIn(min = 18.dp).background(Brand.glow, CircleShape).padding(horizontal = 5.dp),
+            )
+        }
     }
 }
 

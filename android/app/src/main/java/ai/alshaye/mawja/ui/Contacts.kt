@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
@@ -253,7 +254,7 @@ private fun InfoPoint(title: String, text: String) {
  * السحب على الاسم أو الضغط المطوّل يعرض الحذف والتعديل والحظر.
  */
 @Composable
-fun ContactsSheet(onDismiss: () -> Unit, onCall: (Contact) -> Unit, onRename: (Contact) -> Unit, onDelete: (Contact) -> Unit, onBlock: (Contact) -> Unit) {
+fun ContactsSheet(onDismiss: () -> Unit, onCall: (Contact) -> Unit, onMessage: (Contact) -> Unit, onRename: (Contact) -> Unit, onDelete: (Contact) -> Unit, onBlock: (Contact) -> Unit) {
     var search by remember { mutableStateOf("") }
     var favoritesFull by remember { mutableStateOf(false) }
     // ما دامت النافذة مفتوحة نسأل عن حالة كل جهات الاتصال
@@ -296,7 +297,7 @@ fun ContactsSheet(onDismiss: () -> Unit, onCall: (Contact) -> Unit, onRename: (C
                 onClick = { onCall(contact) },
                 horizontalPadding = 0.dp,
             ) {
-                ContactRow(contact, onFavorite = { if (!AppModel.toggleFavorite(contact)) favoritesFull = true }, onCall = { onCall(contact) })
+                ContactRow(contact, onFavorite = { if (!AppModel.toggleFavorite(contact)) favoritesFull = true }, onMessage = { onMessage(contact) }, onCall = { onCall(contact) })
             }
         }
     }
@@ -310,7 +311,7 @@ fun ContactsSheet(onDismiss: () -> Unit, onCall: (Contact) -> Unit, onRename: (C
 }
 
 @Composable
-private fun ContactRow(contact: Contact, onFavorite: () -> Unit, onCall: () -> Unit) {
+private fun ContactRow(contact: Contact, onFavorite: () -> Unit, onMessage: () -> Unit, onCall: () -> Unit) {
     val available = AppModel.isAvailable(contact)
     val subtitle = AppModel.subtitle(contact, CallText::summary)
     Row(
@@ -338,6 +339,10 @@ private fun ContactRow(contact: Contact, onFavorite: () -> Unit, onCall: () -> U
             tint = if (contact.favorite) Brand.glow else Color.White.copy(alpha = 0.3f),
             modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onFavorite).padding(6.dp).size(22.dp),
         )
+        Spacer(Modifier.width(4.dp))
+        Box(Modifier.size(36.dp).glass(CircleShape).clickable(role = Role.Button, onClickLabel = tr("مراسلة ${contact.name}", "Message ${contact.name}"), onClick = onMessage), contentAlignment = Alignment.Center) {
+            Icon(Icons.AutoMirrored.Filled.Chat, null, tint = Brand.glow, modifier = Modifier.size(16.dp))
+        }
         Spacer(Modifier.width(6.dp))
         Box(Modifier.size(36.dp).glass(CircleShape).clickable(role = Role.Button, onClick = onCall), contentAlignment = Alignment.Center) {
             Icon(Icons.Filled.Call, null, tint = Brand.glow, modifier = Modifier.size(17.dp))

@@ -150,6 +150,13 @@ object AppModel {
         scheduleAvailableExpiry()
         L10n.current = Lang.from(LocalStore.prefs.getString("language", null)) ?: Lang.deviceDefault
         identity = Identity.loadOrCreate()
+        ChatCenter.init(app)
+        ChatCenter.myID = { identity.id }
+        // المحادثات ترسل على القناة إن كانت متصلة، وإلا تبقى رسائلها في الجوال ويُعاد إرسالها
+        ChatCenter.transmit = { message ->
+            val socket = channel
+            if (channelState == ChannelState.ONLINE && socket != null) { socket.send(message); true } else { updateChannel(); false }
+        }
         PushService.requestToken { setPushToken(it) }
     }
 
@@ -239,6 +246,7 @@ object AppModel {
     }
 
     private fun handleChannel(message: JSONObject) {
+        if (ChatCenter.handle(message)) return // رسائل المحادثات
         when (val type = message.string("type")) {
             "registered" -> {
                 channelState = ChannelState.ONLINE
@@ -247,6 +255,7 @@ object AppModel {
                 presencePending = null // اتصال جديد: لا رد منتظر من الاتصال السابق
                 presenceQueue.clear()
                 refreshPresence()
+                ChatCenter.channelRegistered(contacts.map { it.id })
                 val queued = pendingMessages.toList()
                 pendingMessages.clear()
                 queued.forEach { channel?.send(it) }
@@ -573,6 +582,9 @@ object AppModel {
         contacts = contacts.filter { it.id != contact.id }
     }
 
+    /** اسم طرف المحادثة: المحفوظ في جهات الاتصال، وإلا «غير محفوظ» */
+    fun chatName(id: String) = contacts.firstOrNull { it.id == id }?.name ?: tr("غير محفوظ", "Not in contacts")
+
     // المفضّلة
 
     val favorites: List<Contact> get() = contacts.filter { it.favorite }.take(MAX_FAVORITES)
@@ -728,6 +740,8 @@ object AppModel {
         displayName = ""
         saveAvailableUntil(null)
         availableFriends = emptyMap()
+        ChatCenter.deleteEverything()
+        ChatKeys.reset()
         identity = Identity.reset()
         updateChannel() // تسجيل الهوية الجديدة
         notice = tr("تم حذف بياناتك من هذا الجوال ومن الخادم، وبدأ التطبيق بمعرّف جديد.", "Your data has been deleted from this phone and from the server, and the app has started with a new identifier.")
