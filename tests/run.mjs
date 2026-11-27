@@ -467,7 +467,9 @@ async function signalingTests() {
 
 // ---------- وضع Cloudflare Access ----------
 // نحاكي Access: خادم مفاتيح محلي (JWKS) ورموز JWT موقّعة بمفتاح اختبار
-const ACCESS = { team: "test-team.cloudflareaccess.com", aud: "test-aud-tag", certsPort: 8797, apnsPort: 8796, fcmPort: 8795 };
+// المنافذ المساعدة تُغيَّر بـ TEST_AUX_PORT إن كانت مشغولة ببرنامج آخر
+const AUX = Number(process.env.TEST_AUX_PORT) || 8795;
+const ACCESS = { team: "test-team.cloudflareaccess.com", aud: "test-aud-tag", certsPort: AUX + 2, apnsPort: AUX + 1, fcmPort: AUX };
 async function accessTests() {
   const { generateKeyPairSync, createSign } = await import("node:crypto");
   const { createServer } = await import("node:http");

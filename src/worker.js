@@ -100,82 +100,116 @@ function landingPage(id, name, storeUrl) {
   `<meta http-equiv="refresh" content="0;url=${escapeHtml(target)}">\n`);
 }
 
-// قسم التحديث الإلزامي لنظام واحد. أرقام بناء الآيفون وأندرويد مستقلة، فلكل نظام تفعيله ورقمه.
-function updateSection(title, section, enabled, build, hint, enforce) {
-  const status = enabled
-    ? `<div class="state on">التحديث الإلزامي <b>مفعّل</b>: كل تطبيق رقم بنائه أقل من <b>${build}</b> تظهر له شاشة التحديث.${enforce ? " <b>والخادم يرفض اتصاله أيضًا.</b>" : ""}</div>`
-    : `<div class="state">التحديث الإلزامي <b>متوقف</b>: لا أحد محجوب.</div>`;
-  return `<div class="tagline" style="margin-top:2.2rem">${title}</div>
-  ${status}
-  <form method="post" action="/forceupdate">
-    <input type="hidden" name="section" value="${section}">
-    <label class="switch"><input type="checkbox" name="enabled" value="1"${enabled ? " checked" : ""}> تفعيل التحديث الإلزامي</label>
-    <label for="build-${section}">${hint}</label>
-    <input id="build-${section}" name="build" type="number" inputmode="numeric" min="1" max="100000" value="${build || ""}" required>
-    <label class="switch"><input type="checkbox" name="enforce" value="1"${enforce ? " checked" : ""}> ارفض النسخ القديمة من الخادم أيضًا</label>
-    <p style="margin:.2rem 0 0">مع هذا الخيار لا تتصل النسخة الأقدم بالخدمة إطلاقًا، حتى لو تجاوزت شاشة التحديث. النسخ التي لا ترسل رقمها (1.0 و1.1 في الآيفون) تُعامل كقديمة مهما كان الرقم، فلا تفعّله قبل أن تُنشر نسخة ترسل رقمها ويحدّث إليها الناس.</p>
-    <button class="btn" type="submit">حفظ</button>
-  </form>`;
+// ---------- صفحة التحكم (/forceupdate) ----------
+// نماذج HTML عادية بلا JavaScript، محمية بـ Cloudflare Access. كل نظام في بطاقة مستقلة لأن أرقام البناء مستقلة.
+
+const pill = (on, onText, offText, tone = "ok") =>
+  `<span class="pill ${on ? tone : "off"}">${on ? onText : offText}</span>`;
+
+// بطاقة التحديث الإلزامي لنظام واحد
+function platformCard({ icon, name, section, enabled, build, enforce, storeUrl, buildHelp, example }) {
+  const summary = enabled
+    ? `<div class="big"><span>أقل رقم بناء مسموح</span><b dir="ltr">${build}</b></div>
+    <p class="state on">التحديث الإلزامي <b>مفعّل</b>: كل تطبيق رقم بنائه أقل من <b>${build}</b> تظهر له شاشة «يتوفر تحديث ضروري».${enforce ? " <b>والخادم يرفض اتصاله أيضًا.</b>" : ""}</p>`
+    : `<div class="big"><span>أقل رقم بناء مسموح</span><b>—</b></div>
+    <p class="state">التحديث الإلزامي <b>متوقف</b>: لا أحد محجوب.</p>`;
+  return `<section class="card platform" id="${section}">
+    <div class="card-head">
+      <h2><span class="icon" aria-hidden="true">${icon}</span>${name}</h2>
+      ${pill(enabled, "إلزامي مفعّل", "إلزامي متوقف", "warn")}${enforce ? pill(true, "رفض من الخادم", "", "bad") : ""}
+    </div>
+    ${summary}
+    <form method="post" action="/forceupdate" class="form">
+      <input type="hidden" name="section" value="${section}">
+      <label class="field" for="build-${section}">رقم البناء المطلوب
+        <input id="build-${section}" name="build" type="number" inputmode="numeric" min="1" max="100000" value="${build || ""}" required>
+      </label>
+      <p class="help">${buildHelp} <span class="example">${example}</span></p>
+      <label class="check"><input type="checkbox" name="enabled" value="1"${enabled ? " checked" : ""}> تفعيل التحديث الإلزامي</label>
+      <details class="advanced"${enforce ? " open" : ""}>
+        <summary>خيار متقدم: الرفض من الخادم</summary>
+        <label class="check"><input type="checkbox" name="enforce" value="1"${enforce ? " checked" : ""}> ارفض النسخ القديمة من الخادم أيضًا</label>
+        <p class="help warn-text">مع هذا الخيار لا تتصل النسخة الأقدم بالخدمة إطلاقًا، حتى لو تجاوزت شاشة التحديث. النسخ التي لا ترسل رقمها (آيفون 1.0 و1.1، وأندرويد 1.0) تُعامل كقديمة وتنقطع بلا شاشة تحديث، فلا تفعّله قبل أن تكون كل النسخ المستخدمة ترسل رقمها.</p>
+      </details>
+      <button class="btn" type="submit">حفظ ${name}</button>
+    </form>
+    <p class="note">فعّله فقط بعد أن يظهر هذا البناء في المتجر، وإلا يُحجب المستخدمون بلا تحديث.${storeUrl ? ` <a href="${escapeHtml(storeUrl)}" target="_blank" rel="noopener">صفحة المتجر ↗</a>` : ""}</p>
+  </section>`;
 }
 
-// صفحة التحكم بالتحديث الإلزامي. نموذج HTML عادي بلا JavaScript، محمي بـ Cloudflare Access.
+// بطاقة تشغيل/إيقاف بزر واحد
+function toggleCard({ title, section, field, on, onText, offText, offButton, onButton, help }) {
+  return `<section class="card toggle">
+    <div class="card-head"><h2>${title}</h2>${pill(on, "يعمل", "متوقف", "ok").replace('class="pill off"', 'class="pill bad"')}</div>
+    <p class="state${on ? "" : " on"}">${on ? onText : offText}</p>
+    <form method="post" action="/forceupdate">
+      <input type="hidden" name="section" value="${section}"><input type="hidden" name="${field}" value="${on ? "0" : "1"}">
+      <button class="btn${on ? " danger" : ""}" type="submit">${on ? offButton : onButton}</button>
+    </form>
+    ${help ? `<p class="note">${help}</p>` : ""}
+  </section>`;
+}
+
 const REASON_LABEL = { spam: "إزعاج", abuse: "محتوى مسيء", fraud: "احتيال", other: "سبب آخر" };
-// قسم البلاغات: آخر 30 بلاغًا عن مستخدمين، مع زر إيقاف الحساب المبلَّغ عنه
+// البلاغات: آخر 30 بلاغًا، مع زر إيقاف الحساب المبلَّغ عنه
 function abuseSection(reports) {
-  const rows = reports.length ? reports.map((r) => `<div class="state" style="text-align:start">
-      <b>${escapeHtml(REASON_LABEL[r.reason] || "سبب آخر")}</b> · <span dir="ltr">${escapeHtml(String(r.at).slice(0, 16).replace("T", " "))}</span> · ${escapeHtml(r.country || "")}
-      <div dir="ltr" style="font-size:.8rem;word-break:break-all">المبلَّغ عنه: ${escapeHtml(r.reported || "")}<br>المبلِّغ: ${escapeHtml(r.reporter || "")}</div>
-      ${r.text ? `<div style="white-space:pre-wrap;margin-top:.4rem">${escapeHtml(r.text)}</div>` : ""}
+  const rows = reports.length ? reports.map((r) => `<article class="report">
+      <div class="report-head"><b>${escapeHtml(REASON_LABEL[r.reason] || "سبب آخر")}</b>
+        <span dir="ltr">${escapeHtml(String(r.at).slice(0, 16).replace("T", " "))}</span>${r.country ? `<span>${escapeHtml(r.country)}</span>` : ""}</div>
+      ${r.text ? `<blockquote>${escapeHtml(r.text)}</blockquote>` : ""}
+      <dl><dt>المبلَّغ عنه</dt><dd dir="ltr">${escapeHtml(r.reported || "")}</dd><dt>المبلِّغ</dt><dd dir="ltr">${escapeHtml(r.reporter || "")}</dd></dl>
       <form method="post" action="/forceupdate">
         <input type="hidden" name="section" value="ban"><input type="hidden" name="banned" value="1"><input type="hidden" name="id" value="${escapeHtml(r.reported || "")}">
-        <button class="btn danger" type="submit">إيقاف هذا الحساب</button>
+        <button class="btn danger small" type="submit">إيقاف هذا الحساب</button>
       </form>
-    </div>`).join("") : `<div class="state">لا توجد بلاغات.</div>`;
-  return `<div class="tagline" style="margin-top:2.2rem">البلاغات</div>
-  ${rows}
-  <form method="post" action="/forceupdate">
-    <input type="hidden" name="section" value="ban"><input type="hidden" name="banned" value="0">
-    <label for="unban">إعادة حساب موقوف (المعرّف)</label>
-    <input id="unban" name="id" type="text" dir="ltr" maxlength="22" style="width:100%;padding:.8rem;border-radius:12px;border:1px solid #c9d6d1;font:inherit" required>
-    <button class="btn" type="submit">إعادة الحساب</button>
-  </form>
-  <p>الحساب الموقوف لا يتصل بالخدمة. صاحبه يستطيع إعادة تثبيت التطبيق بمعرّف جديد، فالإيقاف يردع ولا يمنع نهائيًا.</p>`;
+    </article>`).join("") : `<div class="empty">لا توجد بلاغات.</div>`;
+  return `<section class="card" id="reports">
+    <div class="card-head"><h2>البلاغات</h2>${pill(reports.length > 0, `${reports.length} بلاغ`, "لا شيء", "warn")}</div>
+    <p class="note" style="margin:0 0 12px">حسب شروط الاستخدام: يُراجع كل بلاغ خلال 24 ساعة.</p>
+    <div class="reports">${rows}</div>
+    <form method="post" action="/forceupdate" class="inline">
+      <input type="hidden" name="section" value="ban"><input type="hidden" name="banned" value="0">
+      <label class="field" for="unban">إعادة حساب موقوف
+        <input id="unban" name="id" type="text" dir="ltr" maxlength="22" placeholder="المعرّف (22 حرفًا)" required>
+      </label>
+      <button class="btn ghost-btn" type="submit">إعادة الحساب</button>
+    </form>
+    <p class="note">الحساب الموقوف لا يتصل بالخدمة. صاحبه يستطيع إعادة تثبيت التطبيق بمعرّف جديد، فالإيقاف يردع ولا يمنع نهائيًا.</p>
+  </section>`;
 }
 
-function forceUpdatePage(state, message, ok, accessUser, stats, reports = []) {
-  const service = state.serviceOn
-    ? `<div class="state">الخدمة <b>تعمل</b>.</div>
-  <form method="post" action="/forceupdate">
-    <input type="hidden" name="section" value="service"><input type="hidden" name="serviceOn" value="0">
-    <button class="btn danger" type="submit">إيقاف الخدمة</button>
-  </form>`
-    : `<div class="state on">الخدمة <b>متوقفة</b>: لا اتصالات ولا دعوات، والمستخدمون يرون «الخدمة متوقفة مؤقتًا».</div>
-  <form method="post" action="/forceupdate">
-    <input type="hidden" name="section" value="service"><input type="hidden" name="serviceOn" value="1">
-    <button class="btn" type="submit">تشغيل الخدمة</button>
-  </form>`;
-  const chat = state.chatStore
-    ? `<div class="state">تخزين الرسائل المنتظرة <b>يعمل</b>: رسالة من تطبيقه مغلق تنتظر مشفّرة في الخادم حتى يتصل، ثم تُحذف.</div>
-  <form method="post" action="/forceupdate">
-    <input type="hidden" name="section" value="chat-store"><input type="hidden" name="chatStore" value="0">
-    <button class="btn danger" type="submit">إيقاف تخزين الرسائل</button>
-  </form>`
-    : `<div class="state on">تخزين الرسائل المنتظرة <b>متوقف</b>: الخادم يمرّر الرسائل للمتصلين فقط، وما عداها ينتظر في جوال المرسل.</div>
-  <form method="post" action="/forceupdate">
-    <input type="hidden" name="section" value="chat-store"><input type="hidden" name="chatStore" value="1">
-    <button class="btn" type="submit">تشغيل تخزين الرسائل</button>
-  </form>`;
-  return page(`${stats || ""}
-  <div class="tagline" style="margin-top:1.6rem">حالة الخدمة</div>
-  ${service}
-  <div class="tagline" style="margin-top:2.2rem">المحادثات النصية</div>
-  ${chat}
-  ${message ? `<div class="msg ${ok ? "ok" : "err"}">${escapeHtml(message)}</div>` : ""}
-  ${updateSection("التحديث الإلزامي: الآيفون", "update", state.enabled, state.build, "رقم آخر إصدار (رقم البناء بين القوسين في TestFlight، مثل 10)", state.enforce)}
-  ${updateSection("التحديث الإلزامي: أندرويد", "update-android", state.androidEnabled, state.androidBuild, "رقم آخر إصدار (الرقم بين القوسين في «عن التطبيق»، وهو رقم الإصدار في Google Play)", state.androidEnforce)}
-  ${abuseSection(reports)}
-  <p>دخلت عبر Cloudflare Access باسم <b dir="ltr">${escapeHtml(accessUser)}</b>.</p>
-  <p>فعّله فقط بعد أن يكون هذا الإصدار متاحًا للتحميل، وإلا يُحجب المستخدمون بلا تحديث.</p>`);
+function forceUpdatePage(state, message, ok, accessUser, stats, reports = [], urls = {}) {
+  return adminShell(`
+  <header class="head">
+    <div class="brand">${LOGO}<div><h1>لوحة تحكم موجة</h1><p>دخلت عبر Cloudflare Access باسم <b dir="ltr">${escapeHtml(accessUser)}</b></p></div></div>
+    <div class="actions">${stats || ""}</div>
+  </header>
+  ${message ? `<div class="banner ${ok ? "ok" : "err"}" role="status">${escapeHtml(message)}</div>` : ""}
+
+  <h3 class="group">عام · للنظامين</h3>
+  <div class="grid two">
+    ${toggleCard({ title: "حالة الخدمة", section: "service", field: "serviceOn", on: state.serviceOn,
+      onText: "الخدمة <b>تعمل</b>: الاتصالات والدعوات والمحادثات متاحة.",
+      offText: "الخدمة <b>متوقفة</b>: لا اتصالات ولا دعوات، والمستخدمون يرون «الخدمة متوقفة مؤقتًا».",
+      offButton: "إيقاف الخدمة", onButton: "تشغيل الخدمة", help: "للصيانة أو الطوارئ فقط. يسري خلال ثوانٍ على الآيفون وأندرويد." })}
+    ${toggleCard({ title: "تخزين الرسائل المنتظرة", section: "chat-store", field: "chatStore", on: state.chatStore,
+      onText: "تخزين الرسائل المنتظرة <b>يعمل</b>: رسالة من تطبيقه مغلق تنتظر مشفّرة في الخادم حتى 7 أيام، ثم تُحذف.",
+      offText: "تخزين الرسائل المنتظرة <b>متوقف</b>: الخادم يمرّر الرسائل للمتصلين فقط، وما عداها ينتظر في جوال المرسل.",
+      offButton: "إيقاف تخزين الرسائل", onButton: "تشغيل تخزين الرسائل", help: "الرسائل مشفّرة بين الجوالين ولا يقرؤها الخادم في الحالتين." })}
+  </div>
+
+  <h3 class="group">التحديث الإلزامي · كل نظام مستقل</h3>
+  <div class="grid two">
+    ${platformCard({ icon: "📱", name: "الآيفون", section: "update", enabled: state.enabled, build: state.build, enforce: state.enforce, storeUrl: urls.ios,
+      buildHelp: "رقم البناء هو الرقم بين القوسين: في «عن التطبيق»، أو في App Store Connect ← صفحة الإصدار ← Build.",
+      example: "مثال: 1.2 (33) ← اكتب 33" })}
+    ${platformCard({ icon: "🤖", name: "أندرويد", section: "update-android", enabled: state.androidEnabled, build: state.androidBuild, enforce: state.androidEnforce, storeUrl: urls.android,
+      buildHelp: "رقم البناء هو Version code في Google Play Console، وهو الرقم بين القوسين في «عن التطبيق».",
+      example: "مثال: 4 (1.2) ← اكتب 4" })}
+  </div>
+
+  <h3 class="group">الإشراف</h3>
+  ${abuseSection(reports)}`, "لوحة تحكم موجة");
 }
 
 function updatePage(url) {
@@ -273,7 +307,7 @@ function bumpStat(env, ctx, event) {
 const statsStub = (env) => env.STATS.get(env.STATS.idFromName("global"));
 
 // زر واضح في صفحة التحكم يفتح لوحة الإحصاءات
-const STATS_BUTTON = `<a class="btn stats-link" href="/forceupdate?view=stats">📊 لوحة الإحصاءات</a>`;
+const STATS_BUTTON = `<a class="stats-link" href="/forceupdate?view=stats">📊 لوحة الإحصاءات</a>`;
 
 const METRIC_LABEL = { active: "نشاط الأجهزة", new: "أجهزة جديدة", attempts: "محاولات الاتصال", accepted: "مكالمات مقبولة", stored: "رسائل مخزَّنة" };
 const RANGES = [["1", "اليوم"], ["7", "7 أيام"], ["30", "30 يومًا"], ["90", "90 يومًا"], ["all", "الكل"]];
@@ -403,13 +437,55 @@ async function statsPage(env, url) {
   <p class="note">الدولة من رمز توفّره Cloudflare مع الاتصال، وهي تقريبية (VPN والتجوال يغيّرانها). المحاولة والقبول يُنسبان إلى دولة المتصل، والمكالمة المقبولة لا تعني بالضرورة نجاح الصوت. لا تُحفظ معرّفات ولا عناوين IP.</p>`);
 }
 
-function dashboardShell(body) {
+// صفحة التحكم بنفس مظهر لوحة الإحصاءات، مع أنماط النماذج
+const adminShell = (body, title) => dashboardShell(body, title, ADMIN_CSS);
+const ADMIN_CSS = `
+  main { max-width: 64rem; }
+  .brand { display: flex; align-items: center; gap: 14px; } .brand .logo { width: 52px; height: 52px; flex: none; }
+  .group { margin: 26px 0 10px; font-size: .85rem; font-weight: 600; color: #9db0a9; }
+  .grid.two { grid-template-columns: 1fr 1fr; }
+  .card h2 { display: flex; align-items: center; gap: 8px; } .icon { font-size: 1.1rem; color: #4FF0B0; }
+  .card-head { justify-content: flex-start; } .card-head h2 { margin-inline-end: auto; }
+  .pill { padding: 3px 10px; border-radius: 999px; font-size: .78rem; font-weight: 700; border: 1px solid transparent; white-space: nowrap; }
+  .pill.ok { background: #0f3b2c; color: #4FF0B0; border-color: #1d6b51; } .pill.off { background: #141f1c; color: #9db0a9; border-color: #2b3a35; }
+  .pill.warn { background: #3a2c0c; color: #F2B84B; border-color: #6b5218; } .pill.bad { background: #3a1616; color: #ffb4ab; border-color: #6b2a2a; }
+  .big { display: flex; align-items: baseline; justify-content: space-between; padding: 6px 0 2px; }
+  .big span { color: #9db0a9; font-size: .88rem; } .big b { font-size: 2.4rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .state { margin: 8px 0 12px; padding: 10px 12px; border-radius: 12px; background: #0a1512; border: 1px solid #1f2e29; color: #cfe3da; font-size: .92rem; }
+  .state.on { background: #2a1f0a; border-color: #5a4515; color: #f6dca6; }
+  .toggle .state.on { background: #3a1616; border-color: #6b2a2a; color: #ffd6d1; }
+  .form { border-top: 1px solid #1f2e29; padding-top: 12px; }
+  .field { display: block; color: #9db0a9; font-size: .88rem; margin: 4px 0; }
+  .field input { display: block; width: 100%; margin-top: 6px; padding: 10px 12px; border-radius: 12px; border: 1px solid #2b3a35; background: #06100d; color: #e8f3ee; font: inherit; font-size: 1.05rem; direction: ltr; text-align: right; }
+  .field input:focus { outline: 2px solid #4FF0B0; outline-offset: 1px; }
+  .help { color: #9db0a9; font-size: .82rem; margin: 6px 0 10px; } .example { display: inline-block; color: #4FF0B0; }
+  .warn-text { color: #f6dca6; }
+  .check { display: flex; align-items: center; gap: 10px; margin: 10px 0; font-weight: 600; cursor: pointer; }
+  .check input { width: 1.25rem; height: 1.25rem; accent-color: #4FF0B0; }
+  .advanced { margin: 10px 0 4px; padding: 8px 12px; border: 1px dashed #2b3a35; border-radius: 12px; }
+  .advanced summary { cursor: pointer; color: #9db0a9; font-size: .88rem; }
+  .btn { display: block; width: 100%; margin-top: 12px; padding: 11px; border: 0; border-radius: 12px; background: #4FF0B0; color: #04241A; font: inherit; font-weight: 700; cursor: pointer; }
+  .btn:hover { filter: brightness(1.08); }
+  .btn.danger { background: #b3261e; color: #fff; } .btn.small { width: auto; padding: 7px 14px; font-size: .88rem; display: inline-block; }
+  .btn.ghost-btn { background: #0d1a16; color: #4FF0B0; border: 1px solid #1d6b51; width: auto; padding: 10px 18px; }
+  .banner { margin: 16px 0 0; padding: 12px 16px; border-radius: 12px; font-weight: 600; }
+  .banner.ok { background: #0f3b2c; color: #4FF0B0; border: 1px solid #1d6b51; } .banner.err { background: #3a1616; color: #ffb4ab; border: 1px solid #6b2a2a; }
+  .reports { display: grid; gap: 10px; }
+  .report { background: #0a1512; border: 1px solid #1f2e29; border-radius: 12px; padding: 12px; }
+  .report-head { display: flex; gap: 12px; flex-wrap: wrap; align-items: baseline; color: #9db0a9; font-size: .88rem; } .report-head b { color: #ffb4ab; font-size: 1rem; }
+  .report blockquote { margin: 8px 0; padding: 8px 12px; border-inline-start: 3px solid #6b2a2a; background: #06100d; border-radius: 8px; white-space: pre-wrap; }
+  .report dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 8px 0; font-size: .8rem; color: #9db0a9; word-break: break-all; } .report dd { margin: 0; color: #cfe3da; font-family: ui-monospace, monospace; text-align: right; }
+  .inline { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-top: 16px; border-top: 1px solid #1f2e29; padding-top: 12px; } .inline .field { flex: 1; min-width: 14rem; margin: 0; }
+  .stats-link { padding: 9px 16px; border-radius: 999px; background: #0d1a16; border: 1px solid #1d6b51; color: #4FF0B0; font-weight: 600; white-space: nowrap; }
+  @media (max-width: 820px) { .grid.two { grid-template-columns: 1fr; } }
+`;
+function dashboardShell(body, title = "إحصاءات موجة", extraCss = "") {
   return `<!doctype html>
 <html lang="ar" dir="rtl">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>إحصاءات موجة</title>
+<title>${title}</title>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; background: #06100d; color: #e8f3ee; font: 15px/1.6 -apple-system, system-ui, "Segoe UI", sans-serif; }
@@ -450,7 +526,7 @@ function dashboardShell(body) {
   .empty { color: #9db0a9; text-align: center; padding: 28px 0; }
   .note { color: #9db0a9; font-size: .85rem; margin: 10px 0 0; }
   @media (max-width: 820px) { .kpis { grid-template-columns: repeat(2, 1fr); } .grid { grid-template-columns: 1fr; } .kpi b { font-size: 1.6rem; } .search input { min-width: 0; flex: 1; } }
-</style>
+${extraCss}</style>
 <main>${body}</main>
 </html>`;
 }
@@ -622,6 +698,7 @@ export default {
       settingsCache = { at: 0, value: null }; // صفحة التحكم تقرأ الحالة الفعلية دائمًا
       const current = await readSettings(env);
       const stats = STATS_BUTTON;
+      const urls = { ios: env.UPDATE_URL || "", android: env.UPDATE_URL_ANDROID || "" };
       const reports = await env.REPORTS.get(env.REPORTS.idFromName("abuse")).fetch("https://reports/list").then((r) => r.json()).catch(() => []);
       if (request.method === "GET" && url.searchParams.get("view") === "stats") return adminHtml(await statsPage(env, url));
       if (request.method === "GET" && url.searchParams.get("export") === "csv") {
@@ -629,39 +706,39 @@ export default {
         return new Response(csv, { headers: { "Content-Type": "text/csv; charset=utf-8", "Cache-Control": "no-store",
           "Content-Disposition": `attachment; filename="mawja-stats-${riyadhDay()}.csv"` } });
       }
-      if (request.method === "GET") return adminHtml(forceUpdatePage(current, "", true, accessUser, stats, reports));
+      if (request.method === "GET") return adminHtml(forceUpdatePage(current, "", true, accessUser, stats, reports, urls));
       // الحفظ يجب أن يأتي من الصفحة نفسها (حماية من نموذج في موقع آخر يستغل دخولك)
       if (request.headers.get("Origin") !== url.origin) {
-        return adminHtml(forceUpdatePage(current, "رُفض الحفظ: الطلب لم يأتِ من هذه الصفحة. حدّث الصفحة وحاول مرة ثانية.", false, accessUser, stats, reports), 403);
+        return adminHtml(forceUpdatePage(current, "رُفض الحفظ: الطلب لم يأتِ من هذه الصفحة. حدّث الصفحة وحاول مرة ثانية.", false, accessUser, stats, reports, urls), 403);
       }
       const form = await request.formData();
       if (form.get("section") === "ban") {
         const target = String(form.get("id") || "").trim();
-        if (!ID_RE.test(target)) return adminHtml(forceUpdatePage(current, "المعرّف غير صالح.", false, accessUser, stats, reports), 400);
+        if (!ID_RE.test(target)) return adminHtml(forceUpdatePage(current, "المعرّف غير صالح.", false, accessUser, stats, reports, urls), 400);
         const banned = form.get("banned") === "1";
         await env.USER.get(env.USER.idFromName(target)).fetch("https://user/ban", { method: "POST", body: JSON.stringify({ banned }) });
-        return adminHtml(forceUpdatePage(current, banned ? "أُوقف الحساب، ولن يتصل بالخدمة." : "أُعيد الحساب.", true, accessUser, stats, reports));
+        return adminHtml(forceUpdatePage(current, banned ? "أُوقف الحساب، ولن يتصل بالخدمة." : "أُعيد الحساب.", true, accessUser, stats, reports, urls));
       }
       if (form.get("section") === "chat-store") {
         const next = { ...current, chatStore: form.get("chatStore") === "1" };
         await writeSettings(env, next);
-        return adminHtml(forceUpdatePage(next, next.chatStore ? "تخزين الرسائل المنتظرة يعمل الآن." : "أُوقف تخزين الرسائل. تنتظر في جوال المرسل حتى يتصل الطرفان.", true, accessUser, stats, reports));
+        return adminHtml(forceUpdatePage(next, next.chatStore ? "تخزين الرسائل المنتظرة يعمل الآن." : "أُوقف تخزين الرسائل. تنتظر في جوال المرسل حتى يتصل الطرفان.", true, accessUser, stats, reports, urls));
       }
       if (form.get("section") === "service") {
         const next = { ...current, serviceOn: form.get("serviceOn") === "1" };
         await writeSettings(env, next);
-        return adminHtml(forceUpdatePage(next, next.serviceOn ? "الخدمة تعمل الآن." : "أُوقفت الخدمة. المستخدمون يرون شاشة التوقف.", true, accessUser, stats, reports));
+        return adminHtml(forceUpdatePage(next, next.serviceOn ? "الخدمة تعمل الآن." : "أُوقفت الخدمة. المستخدمون يرون شاشة التوقف.", true, accessUser, stats, reports, urls));
       }
       const build = Number(form.get("build"));
       if (!Number.isInteger(build) || build < 1 || build > 100000) {
-        return adminHtml(forceUpdatePage(current, "رقم الإصدار غير صالح.", false, accessUser, stats, reports), 400);
+        return adminHtml(forceUpdatePage(current, "رقم الإصدار غير صالح.", false, accessUser, stats, reports, urls), 400);
       }
       const on = form.get("enabled") === "1";
       const enforce = form.get("enforce") === "1";
       const next = form.get("section") === "update-android" ? { ...current, androidEnabled: on, androidBuild: build, androidEnforce: enforce }
         : { ...current, enabled: on, build, enforce };
       await writeSettings(env, next);
-      return adminHtml(forceUpdatePage(next, "تم الحفظ، والتغيير يسري الآن.", true, accessUser, stats, reports));
+      return adminHtml(forceUpdatePage(next, "تم الحفظ، والتغيير يسري الآن.", true, accessUser, stats, reports, urls));
     }
 
     // التحديث الإلزامي: التطبيق يسأل عن أقل رقم بناء مسموح. من يفتح العنوان في المتصفح يرى صفحة التحديث.
