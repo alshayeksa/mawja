@@ -1,11 +1,11 @@
-// يرسم رسوم Google Play: أيقونة 512×512، وصورة العرض 1024×500، وأربع صور شاشة 1080×1920 (9:16) لكل لغة.
+// يرسم رسوم Google Play: أيقونة 512×512، وصورة العرض 1024×500، وست صور شاشة 1080×1920 (9:16) لكل لغة (الإصدار 1.2).
 // الشاشات من site/render-shots.mjs بنصوص تطبيق أندرويد، وهي رسم مطابق للتصميم لا لقطات من جهاز.
 // التشغيل: node site/render-play.mjs   (يحتاج Chrome؛ المسار في CHROME_PATH إن اختلف)
 import { chromium } from "playwright-core";
 import { mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { home, call, add, invite, ribbon } from "./render-shots.mjs";
+import { home2, chat, appearance, call, add, invite, ribbon } from "./render-shots.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "store/google-play");
@@ -18,18 +18,22 @@ const BG = "radial-gradient(130% 55% at 50% 0%,#0B2A20 0%,#04100C 55%,#020504 10
 const slides = {
   ar: [
     ["home", "اتصل بمن تحب بضغطة واحدة", "مكالمات صوتية بلا رقم جوال وبلا تسجيل"],
+    ["chat", "محادثات لا يقرؤها أحد غيركما", "مشفّرة بين الجوالين، حتى نحن لا نستطيع قراءتها"],
+    ["appearance", "موجة بلونك", "ستة ألوان، ووضع داكن أو فاتح"],
     ["add", "أضف صديقك برابط", "يضغط رابطك فيُضاف كل منكما عند الآخر"],
     ["call", "صوتك يصل مباشرة", "من جوالك إلى جوال الطرف الآخر، بلا وسيط"],
     ["invite", "ادعُ صديقك برابط أو رمز QR", "شاركه بأي تطبيق مراسلة، أو دعه يمسح الرمز"],
   ],
   en: [
     ["home", "Call the people you love in one tap", "Voice calls with no phone number and no sign-up"],
+    ["chat", "Chats no one else can read", "Encrypted between the two phones. Not even we can read them"],
+    ["appearance", "Mawja in your color", "Six colors, with dark or light mode"],
     ["add", "Add a friend with a link", "They tap your link and you are both added"],
     ["call", "Your voice, delivered directly", "From your phone to theirs, with no middleman"],
     ["invite", "Invite a friend with a link or QR code", "Share it in any messaging app, or let them scan it"],
   ],
 };
-const screens = { home, call, add, invite: (lang) => invite(lang, "android") };
+const screens = { home: home2, chat, appearance, call, add, invite: (lang) => invite(lang, "android") };
 
 // صورة شاشة 9:16: العنوان في الأعلى، والجوال يُصغَّر ليملأ ما بقي
 const W = 360, H = 640, SCALE = 3;

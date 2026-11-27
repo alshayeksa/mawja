@@ -1,6 +1,6 @@
 # موجة | Mawja — بيانات الرفع إلى Google Play
 
-هذا الملف فيه كل ما يُدخل في Google Play Console لتطبيق موجة، مرتبًا بترتيب أقسام الموقع، ومعه مكان الحزمة والصور. أسماء الحقول بالإنجليزية كما تظهر في Play Console، والقيمة تحت كل حقل تُنسخ كما هي.
+هذا الملف فيه كل ما يُدخل في Google Play Console لتطبيق موجة، للإصدار **1.2** (المكالمات، والمحادثات المشفّرة، والمظهر، والودجت)، مرتبًا بترتيب أقسام الموقع، ومعه مكان الحزمة والصور. أسماء الحقول بالإنجليزية كما تظهر في Play Console، والقيمة تحت كل حقل تُنسخ كما هي.
 
 ## تعليمات لمن ينفّذ الرفع
 
@@ -27,9 +27,9 @@
 | الحقل | القيمة |
 |---|---|
 | Package name | `ai.alshaye.mawja` |
-| Version name | `1.0` |
-| Version code | `1` |
-| ملف الحزمة | `C:\Users\shaye\Downloads\Mawja-google-play\mawja-1.0-1.aab` |
+| Version name | `1.2` |
+| Version code | `3` |
+| ملف الحزمة | `C:\Users\shaye\Downloads\Mawja-google-play\mawja-1.2-3.aab` |
 | نسخة منها | `d:\projects\mawja\android\app\build\outputs\bundle\release\app-release.aab` |
 | الصيغة | Android App Bundle (AAB) موقّعة بمفتاح الرفع (upload key) |
 | أقل نظام | Android 8.0 (API 26) |
@@ -42,17 +42,19 @@
 ### Internal testing ← Create new release
 
 - App bundle: الملف أعلاه.
-- Release name: `1.0 (1)`
+- Release name: `1.2 (3)`
 - Release notes:
 
 ```
 <ar>
-الإصدار الأول من موجة.
+موجة 1.2: مكالمات صوتية مباشرة، ومحادثات مشفّرة بين الجوالين، وودجت للشاشة الرئيسية، وستة ألوان مع وضع فاتح وداكن.
 </ar>
 <en-US>
-The first release of Mawja.
+Mawja 1.2: direct voice calls, chats encrypted between the two phones, Home screen widgets, and six colors with light and dark mode.
 </en-US>
 ```
+
+إن كان في Play Console إصدار سابق بالرقم `1` أو `2`، فالرقم `3` أكبر منهما ويُقبل. إن رُفض لأن الرقم مستخدم، فتوقف وأبلغ: يُبنى بالرقم التالي.
 
 - Testers: قائمة بريد المختبِرين **يملؤها صاحب التطبيق**.
 
@@ -60,23 +62,27 @@ The first release of Mawja.
 
 ## 3. Main store listing
 
-### App name (30 حرفًا كحد أقصى)
+### App name (30 حرفًا كحد أقصى) — قرار صاحب التطبيق
 
-- Arabic: `موجة: مكالمات صوتية مباشرة`
-- English (United States): `Mawja: Direct Voice Calls`
+مقترح يذكر المحادثات:
+
+- Arabic: `موجة: مكالمات ومحادثات` (22 حرفًا)
+- English (United States): `Mawja: Calls & Chats` (20 حرفًا)
+
+البديل الحالي: `موجة: مكالمات صوتية مباشرة` و`Mawja: Direct Voice Calls`.
 
 ### Short description (80 حرفًا كحد أقصى)
 
-Arabic:
+Arabic (72 حرفًا):
 
 ```
-مكالمات صوتية مباشرة بين جوالك وجوال من تحب. بلا رقم جوال وبلا تسجيل.
+مكالمات ومحادثات مشفّرة بين جوالك وجوال من تحب. بلا رقم جوال وبلا تسجيل.
 ```
 
-English (United States):
+English (United States) (79 حرفًا):
 
 ```
-Direct voice calls between your phone and theirs. No phone number, no sign-up.
+Direct calls and encrypted chats with your people. No phone number, no sign-up.
 ```
 
 ### Full description (4000 حرف كحد أقصى)
@@ -84,28 +90,37 @@ Direct voice calls between your phone and theirs. No phone number, no sign-up.
 Arabic:
 
 ```
-موجة تطبيق مكالمات صوتية بسيط: صوتك يذهب من جوالك إلى جوال الطرف الآخر مباشرة.
+موجة تطبيق مكالمات ومحادثات بسيط: صوتك ورسائلك تذهب من جوالك إلى جوال الطرف الآخر، ولا يستطيع أحد غيركما سماعها أو قراءتها.
 
 بلا تسجيل
 لا رقم جوال، ولا بريد، ولا كلمة سر. تفتح التطبيق وتبدأ.
 
-مباشر
-الصوت يمر بين الجهازين مباشرة ومشفّرًا، ولا يمر بخوادمنا. خادمنا يوصل الدعوة فقط وينسّق بدء المكالمة.
+مكالمات مباشرة
+الصوت يمر بين الجهازين مباشرة ومشفّرًا، ولا يمر بخوادمنا. خادمنا يوصل الدعوة فقط وينسّق بدء المكالمة. يصلك إشعار مكالمة واردة فيه «قبول» و«رفض»، حتى لو كان التطبيق مغلقًا.
+
+محادثات مشفّرة
+الرسائل مشفّرة بين الجوالين، ومفتاح فك التشفير لا يغادر جوالك. تعرف متى يكتب صديقك ومتى قرأ رسالتك، وتستطيع الرد على رسالة بعينها والتفاعل بالرموز والحذف عند الجميع. وإشعار الرسالة يُفك تشفيره داخل جوالك.
 
 بسيط
-أرسل رابط دعوتك لمن تريد بأي تطبيق مراسلة، أو اعرض رمز QR. يضغط صديقك الرابط فيُضاف كل منكما عند الآخر، وبعدها الاتصال بضغطة واحدة.
+أرسل رابط دعوتك لمن تريد بأي تطبيق مراسلة، أو اعرض رمز QR. يضغط صديقك الرابط فيُضاف كل منكما عند الآخر، وبعدها الاتصال أو المراسلة بضغطة واحدة.
 
 كيف يعمل
 ١. اضغط (+) وأرسل رابط الدعوة.
 ٢. صديقك يضغط الرابط ثم «إضافة».
-٣. اضغط على اسمه لتتصل. يصله إشعار مكالمة واردة فيه «قبول» و«رفض»، حتى لو كان التطبيق مغلقًا.
+٣. اضغط على اسمه لتتصل، أو على أيقونة الرسالة لتراسله.
+
+أقرب من ضغطة
+• ودجت للشاشة الرئيسية يتصل بمن تختار مباشرة.
+• المفضّلة: من تتصل بهم كثيرًا في أعلى الشاشة.
+• متاح للحديث: أخبر أصدقاءك أنك فاضٍ الآن لنصف ساعة.
+• سبع نغمات رنين، وستة ألوان للتطبيق مع وضع فاتح وداكن.
 
 الخصوصية أولًا
 • لا نجمع رقمك ولا بريدك ولا جهات اتصال جوالك.
-• لا نسجّل مكالماتك ولا نستطيع سماعها.
-• جهات اتصالك وسجل مكالماتك تبقى في جوالك فقط.
+• لا نسجّل مكالماتك ولا نستطيع سماعها، ولا نستطيع قراءة رسائلك.
+• جهات اتصالك وسجل مكالماتك ومحادثاتك تبقى في جوالك.
 • تحذف بياناتك من الخادم متى شئت من داخل التطبيق.
-• تحظر من لا تريد أن يتصل بك.
+• تحظر من لا تريد أن يتصل بك أو يراسلك، وتبلّغ عن أي إساءة.
 
 ملاحظة
 موجة يعتمد على الاتصال المباشر بين الجهازين دون خادم وسيط للصوت. بعض الشبكات المقيّدة تمنع هذا النوع من الاتصال، وعندها جرّب شبكة Wi‑Fi أخرى أو بيانات الجوال.
@@ -116,28 +131,37 @@ Arabic:
 English (United States):
 
 ```
-Mawja is a simple voice calling app: your voice travels straight from your phone to the other person's phone.
+Mawja is a simple app for calls and chats: your voice and your messages go from your phone to the other person's phone, and no one else can hear or read them.
 
 No sign-up
 No phone number, no email, no password. Open the app and start.
 
-Direct
-Audio goes directly between the two devices, encrypted, and never passes through our servers. Our server only delivers the invitation and helps the call get started.
+Direct calls
+Audio goes directly between the two devices, encrypted, and never passes through our servers. Our server only delivers the invitation and helps the call get started. You get an incoming call notification with Accept and Decline, even when the app is closed.
+
+Encrypted chats
+Messages are encrypted between the two phones, and the key to decrypt them never leaves your phone. See when your friend is typing and when they read your message, reply to a specific message, react with emoji, and delete for everyone. Message notifications are decrypted on your phone.
 
 Simple
-Send your invite link with any messaging app, or show your QR code. Your friend taps the link and you are both added to each other. After that, calling takes one tap.
+Send your invite link with any messaging app, or show your QR code. Your friend taps the link and you are both added to each other. After that, calling or messaging takes one tap.
 
 How it works
 1. Tap (+) and send your invite link.
 2. Your friend taps the link, then “Add”.
-3. Tap their name to call. They get an incoming call notification with Accept and Decline, even when the app is closed.
+3. Tap their name to call, or the message icon to chat.
+
+Closer than one tap
+• Home screen widgets that call the people you choose right away.
+• Favorites: the people you call most, at the top of the screen.
+• Available to talk: let your friends know you are free for the next half hour.
+• Seven ringtones, and six app colors with light and dark mode.
 
 Privacy first
 • We do not collect your number, your email, or your phone's contacts.
-• Calls are never recorded, and we cannot listen to them.
-• Your contacts and call history stay on your phone.
+• Calls are never recorded and we cannot listen to them, and we cannot read your messages.
+• Your contacts, call history, and chats stay on your phone.
 • You can delete your data from the server at any time, from inside the app.
-• You can block anyone you do not want to hear from.
+• You can block anyone you do not want to hear from, and report any abuse.
 
 Please note
 Mawja relies on a direct connection between the two devices, with no relay server for audio. Some restricted networks block this kind of connection. If that happens, try another Wi‑Fi network or mobile data.
@@ -152,15 +176,17 @@ Works between Android and iPhone. The app is available in Arabic and English, an
 | App icon | 512×512 PNG | `d:\projects\mawja\store\google-play\icon-512.png` |
 | Feature graphic (عربي) | 1024×500 | `d:\projects\mawja\store\google-play\feature-graphic-ar.png` |
 | Feature graphic (إنجليزي) | 1024×500 | `d:\projects\mawja\store\google-play\feature-graphic-en.png` |
-| Phone screenshots (عربي) | 1080×1920، أربع صور | `d:\projects\mawja\store\google-play\screenshots\ar\` |
-| Phone screenshots (إنجليزي) | 1080×1920، أربع صور | `d:\projects\mawja\store\google-play\screenshots\en\` |
+| Phone screenshots (عربي) | 1080×1920، ست صور | `d:\projects\mawja\store\google-play\screenshots\ar\` |
+| Phone screenshots (إنجليزي) | 1080×1920، ست صور | `d:\projects\mawja\store\google-play\screenshots\en\` |
 
-ترتيب صور الشاشة لكل لغة:
+احذف صور الإصدار السابق إن وُجدت، وارفع الست بالترتيب:
 
-1. `1-home.png` — الشاشة الرئيسية
-2. `2-add.png` — إضافة صديق برابط
-3. `3-call.png` — أثناء المكالمة
-4. `4-invite.png` — دعوة صديق برابط أو رمز QR
+1. `1-home.png`: الشاشة الرئيسية
+2. `2-chat.png`: المحادثة
+3. `3-appearance.png`: صفحة المظهر
+4. `4-add.png`: إضافة صديق برابط
+5. `5-call.png`: أثناء المكالمة
+6. `6-invite.png`: دعوة صديق برابط أو رمز QR
 
 لا فيديو (YouTube URL فارغ)، ولا صور للأجهزة اللوحية أو الساعات أو التلفاز.
 
@@ -190,11 +216,14 @@ Works between Android and iPhone. The app is available in Arabic and English, an
 اختر **All or some functionality is restricted** واكتب التعليمات التالية (لا يوجد حساب ولا كلمة سر، لكن الاتصال يحتاج جهازين):
 
 ```
-No account, login, or password is needed. To test a call, two devices are needed.
+No account, login, or password is needed. To test calls and chats, two devices are needed. People can only call or message someone who added them with a personal invite link; there is no public directory and no search for strangers.
 1. Install the app on two devices (Android or iPhone) and open it once on each. Allow the microphone and notifications when asked.
 2. On device A, tap (+), choose "Invite a friend", enter a name (at least 3 characters), and share or copy the invite link. A QR code for the same link is shown on that screen.
 3. Open the link on device B, or scan the QR code with its camera. The app opens on an "Add" card. Tap "Add". Both devices now have each other as a contact.
 4. Tap the contact to call. The other device shows an incoming call notification with Accept and Decline, even when the app is closed.
+5. Chats: in Contacts, tap the message icon next to the contact. Accept the one-time Terms of Use sheet, then send a message. Messages are end-to-end encrypted.
+6. Report and block: in a chat, tap the menu (three dots) at the top, then Report or Block. Reports reach us with the last three messages received from that person; we review them within 24 hours and suspend abusive accounts.
+Terms of Use: https://mawja.alshaye.ai/en/terms/
 Audio goes directly between the two devices (WebRTC, STUN servers only). Some restricted networks block direct connections; ordinary Wi-Fi works.
 ```
 
@@ -209,14 +238,14 @@ Audio goes directly between the two devices (WebRTC, STUN servers only). Some re
 | Email address | `support@alshaye.ai` |
 | Category | الفئة الخاصة بتطبيقات التواصل أو «All other app types» حسب ما يعرضه الاستبيان |
 | Violence, fear, sexuality, language, controlled substances, gambling | `No` لكل واحد |
-| Does the app allow users to interact or exchange content (voice, text, images)? | `Yes` (مكالمات صوتية بين شخصين) |
+| Does the app allow users to interact or exchange content (voice, text, images)? | `Yes` (مكالمات صوتية ومحادثات نصية بين شخصين أضاف أحدهما الآخر برابط) |
 | Does the app share the user's current physical location with other users? | `No` |
 | Does the app allow users to purchase digital goods? | `No` |
 | Is the app a web browser or search engine? | `No` |
 
 ### Target audience and content — قرار صاحب التطبيق
 
-- Target age groups: **18 and over** (مقترح، أبسط من جهة سياسات الأطفال. سياسة الخصوصية تقول إن التطبيق غير موجّه لمن هم دون 13).
+- Target age groups: **18 and over** (مقترح، أبسط من جهة سياسات الأطفال. شروط الاستخدام وسياسة الخصوصية تشترطان 13 عامًا على الأقل، فيمكن أيضًا اختيار 13–15 و16–17 و18+، وكلاهما خارج سياسة الأسرة لأنهما فوق 13).
 - Appeals to children: `No`
 
 ### News app
@@ -237,7 +266,7 @@ Audio goes directly between the two devices (WebRTC, STUN servers only). Some re
 
 **Which of the following methods of account creation does your app support?** `My app does not allow users to create an account` (المعرّف يُنشأ تلقائيًا في الجهاز، بلا تسجيل ولا دخول).
 
-**Do you provide a way for users to request that their data is deleted?** `Yes` (من داخل التطبيق: «عن التطبيق» ← «حذف بياناتي»، أو بمراسلة `support@alshaye.ai`).
+**Do you provide a way for users to request that their data is deleted?** `Yes` (من داخل التطبيق: «الإعدادات» ← «حذف بياناتي»، أو بمراسلة `support@alshaye.ai`).
 
 | Data type | Collected | Shared | Processed ephemerally | Required or optional | Purpose |
 |---|---|---|---|---|---|
@@ -245,15 +274,17 @@ Audio goes directly between the two devices (WebRTC, STUN servers only). Some re
 | Location → Approximate location | Yes | No | No | Required | Analytics |
 | App activity → App interactions | Yes | No | No | Required | Analytics |
 | Device or other IDs | Yes | No | No | Required | App functionality |
+| Messages → Other in-app messages | Yes | No | No | Optional | Fraud prevention, security, and compliance |
 
 توضيح لكل بند:
 
 - **Name**: اسم العرض الذي يكتبه المستخدم. يمر عبر الخادم إلى الطرف الآخر ولا يُخزَّن (معالجة عابرة). وصوله للطرف الآخر بفعل المستخدم نفسه، فلا يُعدّ «مشاركة» حسب تعريف Google.
 - **Approximate location**: الدولة فقط، يستنتجها Cloudflare من عنوان الاتصال، لإحصاءات يومية مجمّعة. لا تُخزَّن مع المعرّف.
 - **App interactions**: أعداد يومية للأجهزة والمكالمات حسب الدولة.
-- **Device or other IDs**: معرّف عشوائي يُنشأ في الجهاز ويُستخدم لتوجيه المكالمات، ورمز إشعارات Firebase ليصل الاتصال والتطبيق مغلق.
+- **Device or other IDs**: معرّف عشوائي يُنشأ في الجهاز ويُستخدم لتوجيه المكالمات والرسائل، ورمز إشعارات Firebase ليصل الاتصال والرسالة والتطبيق مغلق.
+- **Other in-app messages**: عند البلاغ عن شخص تصلنا آخر ثلاث رسائل وصلت المبلِّغ منه، بنص مقروء، لنراجع البلاغ. اختياري (بفعل المستخدم). الرسائل العادية مشفّرة بين الطرفين ولا نستطيع قراءتها، والمنتظرة منها تُحذف بعد استلامها، فلا تُعدّ بيانات «مجموعة» بتعريف Google.
 
-ما لا يُجمع إطلاقًا: رقم الجوال، البريد، جهات الاتصال، الموقع الدقيق، الصوت ومحتوى المكالمات، الصور، معرّف الإعلانات. لا إعلانات، ولا تحليلات Firebase، ولا تقارير أعطال.
+ما لا يُجمع إطلاقًا: رقم الجوال، البريد، جهات الاتصال، الموقع الدقيق، الصوت ومحتوى المكالمات، محتوى المحادثات (عدا البلاغ)، الصور، معرّف الإعلانات. لا إعلانات، ولا تحليلات Firebase، ولا تقارير أعطال.
 
 ### Foreground service permissions
 
@@ -264,7 +295,7 @@ Audio goes directly between the two devices (WebRTC, STUN servers only). Some re
 | `microphone` | `Keeps the microphone and call audio active during an ongoing voice call when the user leaves the app. Shown as an ongoing call notification with an End button. Stops when the call ends.` |
 | `phoneCall` | `Rings for an incoming voice call when the app is not in the foreground, showing an incoming call notification with Accept and Decline. Mawja is a voice calling app that manages its own calls. Stops when the call is answered, declined, or missed.` |
 
-- Video link: **يملؤه صاحب التطبيق** (فيديو قصير من الجوال: مكالمة واردة والتطبيق مغلق، ثم الخروج من التطبيق أثناء المكالمة. يُرفع إلى YouTube كغير مدرج أو Google Drive برابط عام).
+- Video link: **يملؤه صاحب التطبيق**. الفيديو جاهز في `C:\Users\shaye\Downloads\Mawja-google-play\mawja-foreground-service-demo.mp4`، ويُرفع إلى YouTube كغير مدرج (Unlisted) ثم يُلصق رابطه.
 
 ### Full-screen intent permission
 
@@ -280,9 +311,10 @@ Audio goes directly between the two devices (WebRTC, STUN servers only). Some re
 
 ## 7. ما ينقص قبل الإرسال للمراجعة
 
-1. **نشر الخادم**: سياسة الخصوصية وصفحة الدعم حُدّثتا لتشملا أندرويد (Firebase، Keystore، أذونات الإشعارات والخدمة الظاهرة)، لكن التحديث في الكود فقط حتى يُنشر الخادم. Google يراجع رابط السياسة.
-2. **فيديو الخدمة الظاهرة** (القسم 5).
-3. **قائمة المختبِرين** للاختبار الداخلي.
-4. **قرارات صاحب التطبيق**: التصنيف العمري، الجمهور المستهدف، Data safety.
-5. **تجربة نسخة النشر على جوال حقيقي** قبل الإنتاج: جُرّبت على المحاكي فقط (الإضافة والمكالمة)، ولم تُجرَّب إشعاراتها.
-6. **رابط التحديث**: بعد النشر في Google Play يعمل زر «تحديث» تلقائيًا، فهو يشير من الآن إلى صفحة التطبيق في المتجر.
+1. **رابط فيديو الخدمة الظاهرة** على YouTube (القسم 5). الملف جاهز.
+2. **قائمة المختبِرين** للاختبار الداخلي، ثم الاختبار المغلق إن طلبه Google (12 مختبِرًا لمدة 14 يومًا للحسابات الشخصية الجديدة).
+3. **قرارات صاحب التطبيق**: اسم التطبيق، التصنيف العمري، الجمهور المستهدف، Data safety.
+4. **المكالمات على جوال حقيقي**: جُرّبت المحادثات والإشعارات على Galaxy A56 مع الخادم الحقيقي. المكالمات في 1.2 لم تُجرَّب بعد بين جهازين.
+5. **رابط التحديث**: بعد النشر يعمل زر «تحديث» في التطبيق تلقائيًا، فهو يشير إلى صفحة التطبيق في المتجر.
+
+سياسة الخصوصية وشروط الاستخدام وصفحة الدعم منشورة وتشمل المحادثات وأندرويد.
