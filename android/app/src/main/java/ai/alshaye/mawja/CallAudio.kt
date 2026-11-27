@@ -79,7 +79,7 @@ object CallAudio {
     }
 }
 
-/** رنين المكالمة الواردة (ring.wav مع اهتزاز)، ونغمة الانتظار عند المتصل (ringback.wav) إلى أن يرد الطرف الآخر. */
+/** رنين المكالمة الواردة (النغمة المختارة مع اهتزاز)، ونغمة الانتظار عند المتصل (ringback.wav) إلى أن يرد الطرف الآخر. */
 class Ringer(private val context: Context) {
     private var player: MediaPlayer? = null
     private var vibrator: Vibrator? = null
@@ -93,7 +93,7 @@ class Ringer(private val context: Context) {
     /** يتبع وضع الجوال: صامت بلا صوت ولا اهتزاز، واهتزاز فقط في وضع الاهتزاز */
     fun startRing() {
         if (player != null) return
-        play(R.raw.ring, AudioAttributes.USAGE_NOTIFICATION_RINGTONE, volume = 1f)
+        play(AppModel.ringtone.resource, AudioAttributes.USAGE_NOTIFICATION_RINGTONE, volume = 1f)
         val mode = context.getSystemService(AudioManager::class.java).ringerMode
         if (mode != AudioManager.RINGER_MODE_SILENT) {
             @Suppress("DEPRECATION")

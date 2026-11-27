@@ -51,7 +51,10 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.WatchLater
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -67,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -79,6 +83,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -89,7 +94,7 @@ import kotlin.math.roundToInt
 private enum class Tab { CONTACTS, RECENTS }
 
 /** خيار يظهر عند سحب بطاقة أو الضغط المطوّل عليها */
-private class RowAction(val label: String, val menuLabel: String, val icon: ImageVector, val tint: Color, val onClick: () -> Unit)
+internal class RowAction(val label: String, val menuLabel: String, val icon: ImageVector, val tint: Color, val onClick: () -> Unit)
 
 /**
  * الشاشة الرئيسية: علامة المطوّر وأزرار المعلومات واللغة في الأعلى، موجة العلامة،
@@ -102,6 +107,10 @@ fun HomeScreen(sheetsAllowed: Boolean) {
     var showInvite by rememberSaveable { mutableStateOf(false) }
     var showPaste by rememberSaveable { mutableStateOf(false) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showContacts by rememberSaveable { mutableStateOf(false) }
+    var showAvailableInfo by rememberSaveable { mutableStateOf(false) }
+    var favoriteMenu by remember { mutableStateOf<Contact?>(null) }
     var renaming by remember { mutableStateOf<Contact?>(null) }
     var deleting by remember { mutableStateOf<Contact?>(null) }
     var blocking by remember { mutableStateOf<Contact?>(null) }
@@ -111,12 +120,12 @@ fun HomeScreen(sheetsAllowed: Boolean) {
         AppBackground()
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = top + 6.dp, bottom = 130.dp)) {
-            item(key = "top") { TopBar(onAbout = { showAbout = true }) }
+            item(key = "top") { TopBar(onAbout = { showAbout = true }, onSettings = { showSettings = true }) }
             item(key = "header") { Header() }
             item(key = "wave") {
                 WaveRibbon(Modifier.fillMaxWidth().padding(top = 4.dp).height(150.dp), mirrored = L10n.current == Lang.EN)
             }
-            item(key = "title") {
+            if (tab != Tab.CONTACTS) item(key = "title") {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (tab == Tab.CONTACTS) tr("جهات الاتصال", "Contacts") else tr("الأخيرة", "Recents"),
@@ -134,22 +143,50 @@ fun HomeScreen(sheetsAllowed: Boolean) {
                 if (AppModel.contacts.isEmpty()) {
                     item(key = "empty-contacts") { EmptyContacts(onInvite = { showInvite = true }) }
                 } else {
-                    items(AppModel.contacts, key = { "c-" + it.id }) { contact ->
-                        SwipeRow(
-                            actions = listOf(
-                                RowAction(tr("حظر", "Block"), tr("حظر", "Block"), Icons.Filled.Block, Color(0xFF6B7280)) { blocking = contact },
-                                RowAction(tr("تعديل", "Edit"), tr("تعديل الاسم", "Edit name"), Icons.Filled.Edit, Brand.mint) { renaming = contact },
-                                RowAction(tr("حذف", "Delete"), tr("حذف", "Delete"), Icons.Filled.Delete, Brand.decline) { deleting = contact },
-                            ),
-                            clickLabel = tr("اتصال بـ ${contact.name}", "Call ${contact.name}"),
-                            onClick = { AppModel.call(contact) },
-                        ) {
-                            PersonCard(contact.name, contact.id, subtitle(contact), subtitleIsAlert = false) {
-                                Box(Modifier.size(40.dp).glass(CircleShape), contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Filled.Call, null, tint = Brand.glow, modifier = Modifier.size(18.dp))
-                                }
+                    val favorites = AppModel.favorites
+                    if (favorites.isNotEmpty()) {
+                        item(key = "favorites-title") {
+                            Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.Star, null, tint = Brand.glow, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr("المفضّلة", "Favorites"), style = tajawal(15, FontWeight.Bold, Brand.secondaryText))
                             }
                         }
+                        // أربع خانات متساوية دائمًا، فلا تتمدد الدوائر إذا كان المفضّلون أقل
+                        item(key = "favorites") {
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                favorites.forEach { contact ->
+                                    Box(Modifier.weight(1f)) {
+                                        FavoriteCell(contact, AppModel.isAvailable(contact), Modifier.fillMaxWidth(),
+                                                     onClick = { AppModel.call(contact) }, onLongClick = { favoriteMenu = contact })
+                                        // الضغط المطوّل: إزالة من المفضّلة، تعديل، حظر، حذف
+                                        MawjaMenu(favoriteMenu == contact, onDismiss = { favoriteMenu = null }) {
+                                            MenuItem(tr("إزالة من المفضّلة", "Remove from favorites"), Icons.Outlined.StarOutline) { favoriteMenu = null; AppModel.toggleFavorite(contact) }
+                                            MenuItem(tr("تعديل الاسم", "Edit name"), Icons.Filled.Edit) { favoriteMenu = null; renaming = contact }
+                                            MenuItem(tr("حظر", "Block"), Icons.Filled.Block) { favoriteMenu = null; blocking = contact }
+                                            MenuItem(tr("حذف", "Delete"), Icons.Filled.Delete, Brand.decline) { favoriteMenu = null; deleting = contact }
+                                        }
+                                    }
+                                }
+                                repeat(AppModel.MAX_FAVORITES - favorites.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                    item(key = "all-contacts") {
+                        Box(Modifier.padding(horizontal = 14.dp)) { AllContactsButton(AppModel.contacts) { showContacts = true } }
+                    }
+                    item(key = "available") {
+                        Box(Modifier.padding(horizontal = 14.dp).padding(top = 10.dp)) {
+                            AvailableCard(AppModel.availableUntil, onToggle = { AppModel.toggleAvailable() }, onInfo = { showAvailableInfo = true })
+                        }
+                    }
+                    if (favorites.isEmpty()) item(key = "favorites-hint") {
+                        Text(
+                            tr("ضع نجمة على من تتصل بهم كثيرًا ليظهروا هنا، والاتصال بهم بضغطة واحدة.",
+                               "Star the people you call most to see them here and call them in one tap."),
+                            style = tajawal(13, color = Brand.secondaryText), textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 26.dp).padding(top = 14.dp),
+                        )
                     }
                 }
             } else {
@@ -207,8 +244,8 @@ fun HomeScreen(sheetsAllowed: Boolean) {
     blocking?.let { person ->
         MawjaDialog(
             title = tr("حظر هذا الشخص؟", "Block this person?"),
-            text = tr("لن تصلك مكالمات «${person.name}» ولا إضافاته، ولن يُبلَّغ بأنك حظرته. سيُحذف من جهات اتصالك، ويمكنك إلغاء الحظر في أي وقت من «عن التطبيق» ← «المحظورون».",
-                      "You will no longer receive calls or add requests from “${person.name}”, and they will not be told. They will be removed from your contacts. You can unblock them at any time from About > Blocked."),
+            text = tr("لن تصلك مكالمات «${person.name}» ولا إضافاته، ولن يُبلَّغ بأنك حظرته. سيُحذف من جهات اتصالك، ويمكنك إلغاء الحظر في أي وقت من «الإعدادات» ← «المحظورون».",
+                      "You will no longer receive calls or add requests from “${person.name}”, and they will not be told. They will be removed from your contacts. You can unblock them at any time from Settings > Blocked."),
             confirm = tr("حظر", "Block"), destructive = true, onConfirm = { AppModel.block(person.id, person.name); blocking = null },
             dismiss = tr("إلغاء", "Cancel"), onDismiss = { blocking = null },
         )
@@ -229,6 +266,13 @@ fun HomeScreen(sheetsAllowed: Boolean) {
             showInvite -> InviteSheet(onDismiss = { showInvite = false })
             showPaste -> PasteLinkSheet(onDismiss = { showPaste = false })
             showAbout -> AboutSheet(onDismiss = { showAbout = false })
+            showSettings -> SettingsSheet(onDismiss = { showSettings = false })
+            showAvailableInfo -> AvailableInfoSheet(onDismiss = { showAvailableInfo = false })
+            showContacts -> ContactsSheet(
+                onDismiss = { showContacts = false },
+                onCall = { contact -> showContacts = false; AppModel.call(contact) },
+                onRename = { renaming = it }, onDelete = { deleting = it }, onBlock = { blocking = it },
+            )
         }
     }
 }
@@ -236,7 +280,7 @@ fun HomeScreen(sheetsAllowed: Boolean) {
 // الأعلى
 
 @Composable
-private fun TopBar(onAbout: () -> Unit) {
+private fun TopBar(onAbout: () -> Unit, onSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         DeveloperMark()
         Spacer(Modifier.weight(1f))
@@ -244,6 +288,17 @@ private fun TopBar(onAbout: () -> Unit) {
             Icon(
                 Icons.Outlined.Info, tr("عن التطبيق", "About"), tint = Brand.glow,
                 modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onAbout).padding(7.dp).size(20.dp),
+            )
+            Box(Modifier.padding(horizontal = 3.dp).width(1.dp).height(16.dp).background(Color.White.copy(alpha = 0.2f)))
+            // ترس الإعدادات: تدرّج مضيء مع توهج خفيف
+            Icon(
+                Icons.Filled.Settings, tr("الإعدادات", "Settings"), tint = Color.White,
+                modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onSettings).padding(7.dp).size(20.dp)
+                    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(Brush.linearGradient(listOf(Color(0xFFC6FFE6), Brand.glow, Brand.mint)), blendMode = androidx.compose.ui.graphics.BlendMode.SrcIn)
+                    },
             )
             Box(Modifier.padding(horizontal = 3.dp).width(1.dp).height(16.dp).background(Color.White.copy(alpha = 0.2f)))
             // الزر يعرض اللغة الأخرى بلغتها، فيفهمه من لا يقرأ لغة الواجهة الحالية
@@ -330,7 +385,7 @@ fun PersonCard(name: String, id: String, subtitle: String, subtitleIsAlert: Bool
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SwipeRow(actions: List<RowAction>, clickLabel: String, onClick: () -> Unit, content: @Composable () -> Unit) {
+internal fun SwipeRow(actions: List<RowAction>, clickLabel: String, onClick: () -> Unit, horizontalPadding: Dp = 14.dp, content: @Composable () -> Unit) {
     val scope = rememberCoroutineScope()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val actionWidth = 66.dp
@@ -339,7 +394,7 @@ private fun SwipeRow(actions: List<RowAction>, clickLabel: String, onClick: () -
     var menu by remember { mutableStateOf(false) }
     val close: () -> Unit = { scope.launch { reveal.animateTo(0f) } }
 
-    Box(Modifier.padding(horizontal = 14.dp).padding(bottom = 10.dp).fillMaxWidth().height(IntrinsicSize.Min)) {
+    Box(Modifier.padding(horizontal = horizontalPadding).padding(bottom = 10.dp).fillMaxWidth().height(IntrinsicSize.Min)) {
         if (actions.isNotEmpty()) {
             Row(
                 Modifier.align(Alignment.CenterEnd).fillMaxHeight().graphicsLayer { alpha = if (maxReveal > 0) reveal.value / maxReveal else 0f },

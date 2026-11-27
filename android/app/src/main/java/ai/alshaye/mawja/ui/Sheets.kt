@@ -7,6 +7,8 @@ import ai.alshaye.mawja.Config
 import ai.alshaye.mawja.L10n
 import ai.alshaye.mawja.Lang
 import ai.alshaye.mawja.PendingContact
+import ai.alshaye.mawja.Ringtone
+import android.media.MediaPlayer
 import ai.alshaye.mawja.tr
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -36,7 +38,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
@@ -50,6 +57,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +72,10 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
@@ -340,17 +352,10 @@ fun AddContactSheet(pending: PendingContact) {
     }
 }
 
-/** عن التطبيق: الشعار، الجملة الدعائية، المطوّر، والموقع. */
+/** عن التطبيق: الشعار، الجملة الدعائية، المطوّر، والموقع. الإعدادات في SettingsSheet. */
 @Composable
 fun AboutSheet(onDismiss: () -> Unit) {
     val open = rememberUrlOpener()
-    var confirmDelete by remember { mutableStateOf(false) }
-    var showBlocked by remember { mutableStateOf(false) }
-
-    if (showBlocked) {
-        BlockedSheet(onDismiss = { showBlocked = false })
-        return
-    }
     MawjaSheet(tr("عن التطبيق", "About"), onDismiss) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             LogoView(112.dp, Modifier.padding(top = 10.dp))
@@ -375,18 +380,33 @@ fun AboutSheet(onDismiss: () -> Unit) {
                 Text("·", style = tajawal(15, color = Brand.secondaryText))
                 LinkText(tr("الدعم", "Support")) { open(Config.supportURL) }
             }
-            Row(
-                Modifier.padding(top = 8.dp).clip(CircleShape).clickable { showBlocked = true }.padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Filled.Block, null, tint = Brand.glow, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(tr("المحظورون", "Blocked") + if (AppModel.blocked.isEmpty()) "" else " (${AppModel.blocked.size})", style = tajawal(15, color = Brand.glow))
-            }
-            LinkText(tr("حذف بياناتي", "Delete my data"), Brand.decline) { confirmDelete = true }
             Text(
                 tr("الإصدار", "Version") + " ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                style = tajawal(12, color = Color.White.copy(alpha = 0.35f)), modifier = Modifier.padding(top = 12.dp),
+                style = tajawal(12, color = Color.White.copy(alpha = 0.35f)), modifier = Modifier.padding(top = 18.dp),
+            )
+        }
+    }
+}
+
+/** الإعدادات: نغمة الرنين، المحظورون، وحذف البيانات. تُفتح من الترس في الشاشة الرئيسية. */
+@Composable
+fun SettingsSheet(onDismiss: () -> Unit) {
+    var page by remember { mutableStateOf("") } // "" الإعدادات، أو نافذة فرعية
+    var confirmDelete by remember { mutableStateOf(false) }
+    when (page) {
+        "blocked" -> { BlockedSheet(onDismiss = { page = "" }); return }
+        "ringtone" -> { RingtoneSheet(onDismiss = { page = "" }); return }
+    }
+    MawjaSheet(tr("الإعدادات", "Settings"), onDismiss) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsRow(tr("نغمة الرنين", "Ringtone"), AppModel.ringtone.title, Icons.Filled.Notifications) { page = "ringtone" }
+            SettingsRow(tr("المحظورون", "Blocked"), if (AppModel.blocked.isEmpty()) "" else "${AppModel.blocked.size}", Icons.Filled.Block) { page = "blocked" }
+            Spacer(Modifier.height(4.dp))
+            SettingsRow(tr("حذف بياناتي", "Delete my data"), "", Icons.Filled.Delete, destructive = true) { confirmDelete = true }
+            Text(
+                tr("يحذف معرّفك من الخادم، وجهات الاتصال وسجل المكالمات من هذا الجوال.",
+                   "Deletes your identifier from the server, and your contacts and call history from this phone."),
+                style = tajawal(13, color = Brand.secondaryText), modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
             )
         }
     }
@@ -399,6 +419,72 @@ fun AboutSheet(onDismiss: () -> Unit) {
             onConfirm = { confirmDelete = false; onDismiss(); AppModel.deleteMyData() },
             dismiss = tr("إلغاء", "Cancel"), onDismiss = { confirmDelete = false },
         )
+    }
+}
+
+/** صف زجاجي: أيقونة في دائرة، العنوان، القيمة الحالية، وسهم */
+@Composable
+private fun SettingsRow(title: String, value: String, icon: ImageVector, destructive: Boolean = false, onClick: () -> Unit) {
+    val tint = if (destructive) Brand.decline else Brand.glow
+    Row(
+        Modifier.fillMaxWidth().glass(RoundedCornerShape(22.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(36.dp).background(tint.copy(alpha = 0.12f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Text(title, style = tajawal(17, FontWeight.Medium, if (destructive) Brand.decline else Color.White), modifier = Modifier.weight(1f))
+        if (value.isNotEmpty()) Text(value, style = tajawal(15, color = Brand.secondaryText), maxLines = 1)
+        if (!destructive) {
+            Spacer(Modifier.width(6.dp))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Brand.secondaryText, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+/** اختيار نغمة الرنين: ضغطة على النغمة تختارها وتُسمعها */
+@Composable
+fun RingtoneSheet(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val player = remember { mutableStateOf<MediaPlayer?>(null) }
+    fun stop() {
+        player.value?.let { runCatching { it.stop() }; it.release() }
+        player.value = null
+    }
+    DisposableEffect(Unit) { onDispose { stop() } }
+    MawjaSheet(tr("نغمة الرنين", "Ringtone"), onDismiss = { stop(); onDismiss() }) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Ringtone.entries.forEach { tone ->
+                val selected = AppModel.ringtone == tone
+                Row(
+                    Modifier.fillMaxWidth().glass(RoundedCornerShape(22.dp))
+                        .clickable(role = Role.RadioButton) {
+                            AppModel.ringtone = tone
+                            stop()
+                            // التجربة تُسمع بصوت الوسائط، لأن المستخدم طلبها بنفسه
+                            player.value = runCatching { MediaPlayer.create(context, tone.resource)?.apply { start() } }.getOrNull()
+                        }
+                        .semantics { this.selected = selected }
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(36.dp).glass(CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Filled.PlayArrow, null, tint = Brand.glow, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(tone.title, style = tajawal(17, FontWeight.Medium))
+                        Text(tone.detail, style = tajawal(12, color = Brand.secondaryText))
+                    }
+                    if (selected) Icon(Icons.Filled.CheckCircle, null, tint = Brand.glow, modifier = Modifier.size(24.dp))
+                }
+            }
+            Text(
+                tr("في الوضع الصامت لا ترنّ المكالمات، مثل مكالمات الجوال العادية.", "In silent mode calls do not ring, just like regular phone calls."),
+                style = tajawal(13, color = Brand.secondaryText), textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+        }
     }
 }
 

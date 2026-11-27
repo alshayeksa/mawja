@@ -83,6 +83,27 @@ object AppModel {
     var servicePaused by mutableStateOf(false)              // أوقف صاحب التطبيق الخدمة من صفحة التحكم
         private set
 
+    private val ringtoneState = mutableStateOf(Ringtone.MAWJA)
+    var ringtone: Ringtone
+        get() = ringtoneState.value
+        set(value) {
+            ringtoneState.value = value
+            LocalStore.prefs.edit().putString(Ringtone.STORAGE_KEY, value.key).apply()
+        }
+
+    /** «متاح للحديث»: وقت انتهاء حالتي بالملّي ثانية، أو null إذا كانت مطفأة */
+    var availableUntil: Long? by mutableStateOf(null)
+        private set
+    /** المتاحون من جهات اتصالي: المعرّف ووقت انتهاء حالته */
+    var availableFriends: Map<String, Long> by mutableStateOf(emptyMap())
+        private set
+    /** نافذة جهات الاتصال مفتوحة: نسأل عن الجميع لا عن المفضّلين فقط */
+    var watchingAllContacts = false
+        set(value) {
+            field = value
+            if (value) refreshPresence()
+        }
+
     lateinit var identity: Identity
         private set
     val personalLink get() = Config.personalLink(identity.id, displayName)
@@ -105,7 +126,16 @@ object AppModel {
     private var currentPeer: Peer? = null
     private var ringTimeout: Runnable? = null
 
+    private var presenceLoop: Runnable? = null       // يسأل عن المتاحين كل 15 ثانية والتطبيق في الواجهة
+    private var availableExpiry: Runnable? = null
+    private var availableReply: Runnable? = null     // مهلة انتظار رد الخادم على «متاح للحديث»
+    private var presenceQueue = ArrayDeque<List<String>>() // دفعات تنتظر دورها
+    private var presencePending: List<String>? = null      // الدفعة التي ننتظر ردها (الرد لا يذكر المعرّفات المسؤول عنها)
+    private var presenceTimeout: Runnable? = null
+
     private const val RING_MS = 45_000L
+    private const val PRESENCE_CHUNK = 40             // حد الخادم لسؤال واحد
+    const val MAX_FAVORITES = 4
 
     fun init(context: Context) {
         app = context.applicationContext
@@ -115,6 +145,9 @@ object AppModel {
         callsState.value = LocalStore.loadCalls()
         blockedState.value = LocalStore.loadBlocked()
         displayNameState.value = LocalStore.prefs.getString("displayName", "") ?: ""
+        ringtoneState.value = Ringtone.from(LocalStore.prefs.getString(Ringtone.STORAGE_KEY, null))
+        availableUntil = LocalStore.prefs.getLong("availableUntil", 0).takeIf { it > System.currentTimeMillis() }
+        scheduleAvailableExpiry()
         L10n.current = Lang.from(LocalStore.prefs.getString("language", null)) ?: Lang.deviceDefault
         identity = Identity.loadOrCreate()
         PushService.requestToken { setPushToken(it) }
@@ -134,10 +167,13 @@ object AppModel {
         isActive = true
         checkStatus()
         updateChannel()
+        startPresenceLoop()
     }
 
     fun deactivate() {
         isActive = false
+        presenceLoop?.let { main.removeCallbacks(it) }
+        presenceLoop = null
         // رنين بدأ والتطبيق ظاهر ثم خرج المستخدم: يكمل بإشعار المكالمة الواردة
         incoming?.let { CallService.ring(app, it.name) }
         // في الخلفية لا توجد شاشة تعرض سبب انتهاء المكالمة، فننظف مباشرة
@@ -162,7 +198,7 @@ object AppModel {
         channelState = ChannelState.CONNECTING
         val socket = JsonSocket()
         channel = socket
-        socket.onOpen = { socket.send(jsonOf("type" to "register", "key" to identity.key)) }
+        socket.onOpen = { socket.send(jsonOf("type" to "register", "key" to identity.key, "build" to BuildConfig.VERSION_CODE, "platform" to "android")) }
         socket.onMessage = { handleChannel(it) }
         socket.onClose = {
             if (channel === socket) {
@@ -208,13 +244,30 @@ object AppModel {
                 channelState = ChannelState.ONLINE
                 sendPushToken()
                 sendBlockedList()
+                presencePending = null // اتصال جديد: لا رد منتظر من الاتصال السابق
+                presenceQueue.clear()
+                refreshPresence()
                 val queued = pendingMessages.toList()
                 pendingMessages.clear()
                 queued.forEach { channel?.send(it) }
             }
             "rejected", "replaced" -> {
-                // هوية مستخدمة من جهاز آخر: لا نعيد المحاولة تلقائيًا
                 isActive = false
+                when (if (type == "rejected") message.string("reason") else null) {
+                    // الخادم رفض هذه النسخة لأنها أقدم من المطلوب: نعرض شاشة التحديث ولا نعيد المحاولة
+                    "update-required" -> {
+                        if (requiredUpdate == null) requiredUpdate = Config.UPDATE_URL
+                        checkStatus() // يجلب رابط المتجر الصحيح
+                        return
+                    }
+                    // أوقف صاحب التطبيق هذا الحساب بعد بلاغات
+                    "banned" -> {
+                        notice = tr("أُوقف هذا الحساب لمخالفته شروط الاستخدام. للاستفسار راسل الدعم من صفحة «عن التطبيق».",
+                                    "This account has been suspended for violating the terms of use. To ask about it, contact support from the About page.")
+                        return
+                    }
+                }
+                // هوية مستخدمة من جهاز آخر: لا نعيد المحاولة تلقائيًا
                 notice = if (type == "replaced") tr("تم فتح حسابك على جهاز آخر، فتوقّف استقبال المكالمات على هذا الجهاز.", "Your account was opened on another device, so this device has stopped receiving calls.")
                 else tr("تعذّر تسجيل هذا الجهاز في الخدمة. يُرجى المحاولة لاحقًا.", "This device could not be registered with the service. Please try again later.")
             }
@@ -234,6 +287,28 @@ object AppModel {
             }
             "cancelled" -> incoming?.let { if (it.room == message.string("room")) missed(it) }
             "account-deleted" -> finishDeletingData()
+            "available" -> {
+                // رد الخادم: وقت انتهاء حالتي بالملّي ثانية، أو 0 إذا أُطفئت
+                availableReply?.let { main.removeCallbacks(it) }
+                availableReply = null
+                val until = message.optLong("until", 0)
+                saveAvailableUntil(if (until > 0) until else null)
+            }
+            "presence" -> {
+                // الرد يذكر المتاحين فقط: من سألنا عنه في هذه الدفعة ولم يُذكر فهو غير متاح
+                presenceTimeout?.let { main.removeCallbacks(it) }
+                val friends = availableFriends.toMutableMap()
+                presencePending?.forEach { friends.remove(it) }
+                val list = message.optJSONArray("available")
+                if (list != null) for (index in 0 until list.length()) {
+                    val entry = list.optJSONObject(index) ?: continue
+                    val id = entry.string("id") ?: continue
+                    friends[id] = entry.optLong("until", 0)
+                }
+                presencePending = null
+                if (friends != availableFriends) availableFriends = friends
+                sendNextPresence()
+            }
             "invite-sent" -> {
                 val room = message.string("room") ?: return
                 val to = message.string("to") ?: return
@@ -351,7 +426,7 @@ object AppModel {
     fun call(contact: Contact) {
         if (isBusy || servicePaused) return
         if (isBlocked(contact.id)) {
-            notice = tr("هذا الشخص محظور. ألغِ الحظر من «عن التطبيق» ← «المحظورون» لتتمكن من الاتصال به.", "This person is blocked. Unblock them from About > Blocked to call them.")
+            notice = tr("هذا الشخص محظور. ألغِ الحظر من «الإعدادات» ← «المحظورون» لتتمكن من الاتصال به.", "This person is blocked. Unblock them from Settings > Blocked to call them.")
             return
         }
         if (channelState != ChannelState.ONLINE) {
@@ -479,7 +554,7 @@ object AppModel {
     fun confirmAdd(pending: PendingContact, name: String) {
         val finalName = Config.cleanName(name).ifEmpty { tr("جهة اتصال", "Contact") }
         contacts = if (contacts.any { it.id == pending.id }) {
-            contacts.map { if (it.id == pending.id) Contact(it.id, finalName) else it }
+            contacts.map { if (it.id == pending.id) it.copy(name = finalName, viaLink = false) else it }
         } else {
             contacts + Contact(pending.id, finalName)
         }
@@ -496,6 +571,103 @@ object AppModel {
 
     fun delete(contact: Contact) {
         contacts = contacts.filter { it.id != contact.id }
+    }
+
+    // المفضّلة
+
+    val favorites: List<Contact> get() = contacts.filter { it.favorite }.take(MAX_FAVORITES)
+
+    /** يضيف إلى المفضّلة أو يزيل منها. يعيد false إذا كانت المفضّلة ممتلئة. */
+    fun toggleFavorite(contact: Contact): Boolean {
+        val current = contacts.firstOrNull { it.id == contact.id } ?: return true
+        if (current.favorite) {
+            contacts = contacts.map { if (it.id == contact.id) it.copy(favorite = false) else it }
+            return true
+        }
+        if (favorites.size >= MAX_FAVORITES) return false
+        contacts = contacts.map { if (it.id == contact.id) it.copy(favorite = true) else it }
+        refreshPresence()
+        return true
+    }
+
+    /** السطر الصغير تحت الاسم: آخر مكالمة، أو كيف أُضيف */
+    fun subtitle(contact: Contact, summary: (CallRecord) -> String): String {
+        lastCall(contact.id)?.let { return summary(it) }
+        return if (contact.viaLink) tr("أضافك عبر رابطك", "Added you via your link") else ""
+    }
+
+    // متاح للحديث
+
+    val isAvailable get() = (availableUntil ?: 0) > System.currentTimeMillis()
+
+    fun isAvailable(contact: Contact) = (availableFriends[contact.id] ?: 0) > System.currentTimeMillis()
+
+    private fun saveAvailableUntil(until: Long?) {
+        availableUntil = until
+        LocalStore.prefs.edit().putLong("availableUntil", until ?: 0).apply()
+        scheduleAvailableExpiry()
+    }
+
+    /** يشغّل «متاح للحديث» نصف ساعة أو يطفئه. الحالة تتغير عند رد الخادم. */
+    fun toggleAvailable() {
+        val socket = channel
+        if (channelState != ChannelState.ONLINE || socket == null) {
+            notice = tr("لا يوجد اتصال بالخدمة حاليًا. تحقق من اتصالك بالإنترنت ثم حاول مرة أخرى.", "Not connected to the service right now. Check your internet connection and try again.")
+            return
+        }
+        socket.send(jsonOf("type" to "available", "on" to !isAvailable))
+        availableReply?.let { main.removeCallbacks(it) }
+        availableReply = Runnable {
+            availableReply = null
+            notice = tr("تعذّر تغيير حالة «متاح للحديث» الآن. يُرجى المحاولة لاحقًا.", "Could not change “Available to talk” right now. Please try again later.")
+        }.also { main.postDelayed(it, 6000) }
+    }
+
+    /** عند انتهاء نصف الساعة تنطفئ الحالة في الواجهة (الخادم يتجاهلها من نفسه) */
+    private fun scheduleAvailableExpiry() {
+        availableExpiry?.let { main.removeCallbacks(it) }
+        availableExpiry = null
+        val until = availableUntil ?: return
+        availableExpiry = Runnable { availableUntil = null }.also { main.postDelayed(it, (until - System.currentTimeMillis()).coerceAtLeast(0)) }
+    }
+
+    /**
+     * يسأل الخادم عن المتاحين: المفضّلون في الشاشة الرئيسية، وكل جهات الاتصال ما دامت نافذتها مفتوحة.
+     * الأسئلة على دفعات، واحدة بعد رد الأخرى، ليُعرف أي دفعة يخصها كل رد.
+     */
+    fun refreshPresence() {
+        val ids = (if (watchingAllContacts) contacts else favorites).map { it.id }
+        if (ids.isEmpty()) {
+            if (availableFriends.isNotEmpty()) availableFriends = emptyMap()
+            return
+        }
+        if (channelState != ChannelState.ONLINE || presencePending != null) return // جولة سابقة لم تنتهِ
+        presenceQueue = ArrayDeque(ids.chunked(PRESENCE_CHUNK))
+        sendNextPresence()
+    }
+
+    private fun sendNextPresence() {
+        val socket = channel
+        if (presencePending != null || presenceQueue.isEmpty() || channelState != ChannelState.ONLINE || socket == null) return
+        val ids = presenceQueue.removeFirst()
+        presencePending = ids
+        socket.send(jsonOf("type" to "presence", "ids" to JSONArray(ids)))
+        // إن لم يصل رد (انقطاع أو تجاوز حد الأسئلة) تُلغى الجولة لتبدأ التالية من جديد
+        presenceTimeout?.let { main.removeCallbacks(it) }
+        presenceTimeout = Runnable {
+            presencePending = null
+            presenceQueue.clear()
+        }.also { main.postDelayed(it, 5000) }
+    }
+
+    private fun startPresenceLoop() {
+        if (presenceLoop != null) return
+        presenceLoop = object : Runnable {
+            override fun run() {
+                refreshPresence()
+                main.postDelayed(this, 15_000)
+            }
+        }.also { main.post(it) }
     }
 
     // الحظر
@@ -554,6 +726,8 @@ object AppModel {
         calls = emptyList()
         blocked = emptyList()
         displayName = ""
+        saveAvailableUntil(null)
+        availableFriends = emptyMap()
         identity = Identity.reset()
         updateChannel() // تسجيل الهوية الجديدة
         notice = tr("تم حذف بياناتك من هذا الجوال ومن الخادم، وبدأ التطبيق بمعرّف جديد.", "Your data has been deleted from this phone and from the server, and the app has started with a new identifier.")

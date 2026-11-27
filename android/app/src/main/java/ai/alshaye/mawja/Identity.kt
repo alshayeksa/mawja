@@ -92,6 +92,8 @@ data class Contact(
     val name: String,
     /** أضافك هو عبر رابطك (إضافة متبادلة)، ولم تضفه أنت يدويًا */
     val viaLink: Boolean = false,
+    /** في صف المفضّلة أعلى الشاشة الرئيسية */
+    val favorite: Boolean = false,
 )
 
 /** شخص محظور. الاسم في الجهاز فقط؛ الخادم يحفظ المعرّف وحده ليمنع وصول مكالماته. */
@@ -123,11 +125,11 @@ object LocalStore {
     }
 
     fun loadContacts(): List<Contact> = load("contacts.v1") {
-        Contact(it.getString("id"), it.getString("name"), it.optBoolean("viaLink"))
+        Contact(it.getString("id"), it.getString("name"), it.optBoolean("viaLink"), it.optBoolean("favorite"))
     }
 
     fun save(contacts: List<Contact>) = store("contacts.v1", contacts) {
-        JSONObject().put("id", it.id).put("name", it.name).put("viaLink", it.viaLink)
+        JSONObject().put("id", it.id).put("name", it.name).put("viaLink", it.viaLink).put("favorite", it.favorite)
     }
 
     fun loadBlocked(): List<BlockedContact> = load("blocked.v1") {
