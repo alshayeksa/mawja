@@ -326,6 +326,7 @@ fun HomeScreen(sheetsAllowed: Boolean) {
         val pending = AppModel.pendingContact
         when {
             pending != null -> AddContactSheet(pending)
+            openChat != null -> Unit // نوافذ الشاشة الرئيسية لا تظهر فوق المحادثة
             showInvite -> InviteSheet(onDismiss = { showInvite = false })
             showPaste -> PasteLinkSheet(onDismiss = { showPaste = false })
             showAbout -> AboutSheet(onDismiss = { showAbout = false })
