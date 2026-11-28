@@ -1,9 +1,40 @@
 import Foundation
 
-/// إعدادات ثابتة. شرط المشروع: STUN فقط، بلا TURN أو SFU، فالصوت لا يمر بأي خادم.
+/// خادم مساعدة اتصال بصيغة WebRTC
+struct IceServer: Codable, Equatable {
+    let urls: [String]
+    var username: String?
+    var credential: String?
+}
+
+/// إعدادات ثابتة. قرار المشروع الحالي: STUN فقط، بلا TURN أو SFU، فالصوت لا يمر بأي خادم.
 enum Config {
     static let host = "mawja.alshaye.ai"
+    /// احتياط فقط: القائمة الفعلية يرسلها الخادم في /update (انظر iceServers)
     static let stunServers = ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"]
+    private static let iceServersKey = "iceServers"
+
+    /// خوادم مساعدة الاتصال: آخر قائمة أرسلها الخادم، وإلا فالقائمة المكتوبة هنا.
+    /// بهذا يتغير مسار المكالمات (مثل إضافة ترحيل) من الخادم وحده بلا رفع للتطبيق.
+    static var iceServers: [IceServer] {
+        guard let data = UserDefaults.standard.data(forKey: iceServersKey),
+              let saved = try? JSONDecoder().decode([IceServer].self, from: data), !saved.isEmpty
+        else { return [IceServer(urls: stunServers)] }
+        return saved
+    }
+
+    /// يحفظ القائمة من رد /update. الرد الخالي أو غير الصالح يُتجاهل وتبقى القائمة السابقة.
+    static func saveIceServers(_ value: Any?) {
+        guard let array = value as? [[String: Any]] else { return }
+        let list: [IceServer] = array.compactMap { item in
+            let raw = (item["urls"] as? [String]) ?? (item["urls"] as? String).map { [$0] } ?? []
+            let urls = raw.filter { $0.hasPrefix("stun:") || $0.hasPrefix("turn:") || $0.hasPrefix("turns:") }
+            guard !urls.isEmpty else { return nil }
+            return IceServer(urls: urls, username: item["username"] as? String, credential: item["credential"] as? String)
+        }
+        guard !list.isEmpty, let data = try? JSONEncoder().encode(list) else { return }
+        UserDefaults.standard.set(data, forKey: iceServersKey)
+    }
     static let maxAttempts = 2              // محاولة أولى + إعادة محاولة تلقائية واحدة
     static let attemptTimeout: TimeInterval = 12   // المسار المباشر إن وُجد يتصل خلال ثوانٍ
     static let pingInterval: TimeInterval = 25

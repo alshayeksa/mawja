@@ -777,6 +777,7 @@ object AppModel {
             override fun onResponse(call: Call, response: Response) {
                 val info = response.use { runCatching { JSONObject(it.body.string()) }.getOrNull() } ?: return
                 if (!info.has("serviceOn") && !info.has("minBuild")) return
+                Config.saveIceServers(info.optJSONArray("iceServers"))
                 val minBuild = info.optInt("minBuildAndroid", 0)
                 val link = info.string("urlAndroid")?.takeIf { it.isNotEmpty() } ?: Config.UPDATE_URL
                 val serviceOn = info.optBoolean("serviceOn", true)

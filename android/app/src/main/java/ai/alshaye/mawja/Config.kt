@@ -5,11 +5,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.LayoutDirection
+import org.json.JSONArray
 import java.util.Locale
 
-/** إعدادات ثابتة. شرط المشروع: STUN فقط، بلا TURN أو SFU، فالصوت لا يمر بأي خادم. */
+/** إعدادات ثابتة. قرار المشروع الحالي: STUN فقط، بلا TURN أو SFU، فالصوت لا يمر بأي خادم. */
 object Config {
     const val HOST = "mawja.alshaye.ai"
+    /** احتياط فقط: القائمة الفعلية يرسلها الخادم في /update (انظر iceServers) */
     val stunServers = listOf("stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302")
     const val MAX_ATTEMPTS = 2              // محاولة أولى + إعادة محاولة تلقائية واحدة
     const val ATTEMPT_TIMEOUT_MS = 12_000L   // المسار المباشر إن وُجد يتصل خلال ثوانٍ
@@ -54,6 +56,37 @@ object Config {
             if (!isValidID(last)) return null
             last to cleanName(uri.getQueryParameter("n") ?: "")
         }.getOrNull()
+    }
+
+    /** خادم مساعدة اتصال بصيغة WebRTC */
+    data class IceServer(val urls: List<String>, val username: String? = null, val credential: String? = null)
+
+    private const val ICE_SERVERS_KEY = "iceServers"
+
+    /**
+     * خوادم مساعدة الاتصال: آخر قائمة أرسلها الخادم في /update، وإلا فالقائمة المكتوبة هنا.
+     * بهذا يتغير مسار المكالمات (مثل إضافة ترحيل) من الخادم وحده بلا رفع للتطبيق.
+     */
+    val iceServers: List<IceServer>
+        get() {
+            val saved = LocalStore.prefs.getString(ICE_SERVERS_KEY, null)
+            val list = saved?.let { runCatching { parseIceServers(JSONArray(it)) }.getOrNull() }
+            return list?.takeIf { it.isNotEmpty() } ?: listOf(IceServer(stunServers))
+        }
+
+    /** يحفظ القائمة من رد /update. الرد الخالي أو غير الصالح يُتجاهل وتبقى القائمة السابقة. */
+    fun saveIceServers(array: JSONArray?) {
+        if (array == null || parseIceServers(array).isEmpty()) return
+        LocalStore.prefs.edit().putString(ICE_SERVERS_KEY, array.toString()).apply()
+    }
+
+    private fun parseIceServers(array: JSONArray): List<IceServer> = (0 until array.length()).mapNotNull { i ->
+        val item = array.optJSONObject(i) ?: return@mapNotNull null
+        val raw = item.optJSONArray("urls")?.let { a -> (0 until a.length()).map { a.optString(it) } }
+            ?: listOf(item.optString("urls"))
+        val urls = raw.filter { it.startsWith("stun:") || it.startsWith("turn:") || it.startsWith("turns:") }
+        if (urls.isEmpty()) return@mapNotNull null
+        IceServer(urls, item.optString("username").ifEmpty { null }, item.optString("credential").ifEmpty { null })
     }
 }
 

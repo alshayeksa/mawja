@@ -833,6 +833,7 @@ final class AppModel: ObservableObject {
         URLSession.shared.dataTask(with: request) { data, _, _ in
             guard let data, let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let minBuild = info["minBuild"] as? Int else { return }
+            Config.saveIceServers(info["iceServers"])
             let current = Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0
             let link = URL(string: info["url"] as? String ?? "") ?? Config.updateURL
             let serviceOn = info["serviceOn"] as? Bool ?? true

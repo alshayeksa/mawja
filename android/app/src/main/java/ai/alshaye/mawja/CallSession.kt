@@ -166,9 +166,14 @@ class CallSession(private val context: Context, val role: Role, val room: String
         remoteCandidates.clear()
         val current = ++generation
 
-        val configuration = PeerConnection.RTCConfiguration(
-            listOf(PeerConnection.IceServer.builder(Config.stunServers).createIceServer()) // STUN فقط
-        ).apply {
+        // القائمة من الخادم (STUN فقط حاليًا)، فتغييرها لا يحتاج رفع التطبيق
+        val servers = Config.iceServers.map { server ->
+            PeerConnection.IceServer.builder(server.urls).apply {
+                server.username?.let { setUsername(it) }
+                server.credential?.let { setPassword(it) }
+            }.createIceServer()
+        }
+        val configuration = PeerConnection.RTCConfiguration(servers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             iceTransportsType = PeerConnection.IceTransportsType.ALL
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY

@@ -104,6 +104,9 @@ async function signalingTests() {
   await test("التحديث الإلزامي /update: JSON للتطبيق وصفحة للمتصفح", async () => {
     const info = await (await fetch(BASE + "/update", { headers: { Accept: "application/json" } })).json();
     assert(Number.isInteger(info.minBuild) && info.url.startsWith("https://"), JSON.stringify(info));
+    // خوادم مساعدة الاتصال تأتي من الخادم، وافتراضيًا STUN فقط
+    const urls = (info.iceServers || []).flatMap((s) => s.urls);
+    assert(urls.length > 0 && urls.every((u) => u.startsWith("stun:")) && info.iceServers.every((s) => !s.credential), "iceServers: " + JSON.stringify(info.iceServers));
     const html = await (await fetch(BASE + "/update")).text();
     assert(html.includes("تحديث") && html.includes(info.url), "update page");
   });

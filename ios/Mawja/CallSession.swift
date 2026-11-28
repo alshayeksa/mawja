@@ -195,7 +195,10 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
         remoteCandidates = []
 
         let configuration = RTCConfiguration()
-        configuration.iceServers = [RTCIceServer(urlStrings: Config.stunServers)] // STUN فقط
+        // القائمة من الخادم (STUN فقط حاليًا)، فتغييرها لا يحتاج رفع التطبيق
+        configuration.iceServers = Config.iceServers.map {
+            RTCIceServer(urlStrings: $0.urls, username: $0.username, credential: $0.credential)
+        }
         configuration.sdpSemantics = .unifiedPlan
         configuration.iceTransportPolicy = .all
         configuration.continualGatheringPolicy = .gatherContinually

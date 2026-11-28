@@ -264,6 +264,28 @@ async function verifyAccess(request, env) {
 // الحفظ من صفحة التحكم يحدّثها فورًا في هذه النسخة من الخادم، وخلال ثوانٍ في بقية النسخ.
 const SETTINGS_TTL = 10000;
 let settingsCache = { at: 0, value: null };
+
+// خوادم مساعدة الاتصال للتطبيقات (آيفون 1.3 وأندرويد بناء 5 فأحدث). تُرسل في /update حتى يتغير المسار
+// من الخادم وحده بلا رفع للتطبيقات. الافتراضي STUN فقط (قرار المشروع: لا ترحيل).
+// ICE_SERVERS (اختياري) مصفوفة JSON بصيغة WebRTC: [{"urls":["turn:…"],"username":"…","credential":"…"}]
+const DEFAULT_ICE_SERVERS = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
+const ICE_URL = /^(stun|turns?):[^\s]+$/;
+function iceServers(env) {
+  if (!env.ICE_SERVERS) return DEFAULT_ICE_SERVERS;
+  try {
+    const list = (JSON.parse(env.ICE_SERVERS) || []).map((s) => {
+      const urls = (Array.isArray(s?.urls) ? s.urls : [s?.urls]).filter((u) => typeof u === "string" && ICE_URL.test(u));
+      if (!urls.length) return null;
+      const server = { urls };
+      if (typeof s.username === "string") server.username = s.username;
+      if (typeof s.credential === "string") server.credential = s.credential;
+      return server;
+    }).filter(Boolean);
+    return list.length ? list : DEFAULT_ICE_SERVERS;
+  } catch {
+    return DEFAULT_ICE_SERVERS;
+  }
+}
 async function readSettings(env) {
   if (settingsCache.value && Date.now() - settingsCache.at < SETTINGS_TTL) return settingsCache.value;
   const value = await (await env.SETTINGS.get(env.SETTINGS.idFromName("global")).fetch("https://settings/get")).json();
@@ -746,7 +768,8 @@ export default {
       const state = await readSettings(env);
       // minBuild و url للآيفون (النسخ المنشورة تقرؤهما)، ولأندرويد حقلان مستقلان
       const info = { minBuild: state.enabled ? state.build : 0, url: env.UPDATE_URL || "",
-        minBuildAndroid: state.androidEnabled ? state.androidBuild : 0, urlAndroid: env.UPDATE_URL_ANDROID || "", serviceOn: state.serviceOn };
+        minBuildAndroid: state.androidEnabled ? state.androidBuild : 0, urlAndroid: env.UPDATE_URL_ANDROID || "", serviceOn: state.serviceOn,
+        iceServers: iceServers(env) };
       if ((request.headers.get("Accept") || "").includes("application/json")) {
         return Response.json(info, { headers: { "Cache-Control": "no-store" } });
       }
