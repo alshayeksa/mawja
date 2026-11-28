@@ -647,6 +647,25 @@ async function accessTests() {
       assert((await opens("user")) && (await opens("room")), "connections must work again");
       assert((await info()).minBuild === 0, "service switch must not touch the forced update setting");
     });
+    await test("منع دول: من الدولة الممنوعة يرى الخدمة متوقفة ويُرفض اتصاله، وغيرها يعمل", async () => {
+      const info = async (country) => (await fetch(BASE + "/update", { headers: { Accept: "application/json", "X-Test-Country": country } })).json();
+      const opens = async (path, country) => { const c = client(roomId(), path === "user" ? null : "host", null, country); const e = await Promise.race([c.closed, new Promise((r) => c.ws.addEventListener("open", () => r({ open: true })))]); c.close(); return Boolean(e.open); };
+      const bad = await save(token(), { section: "countries", countries: "IR, Iran" });
+      assert(bad.status === 400 && (await bad.text()).includes("IRAN"), "invalid code must be refused");
+      assert((await info("IR")).serviceOn === true, "invalid save must not change anything");
+      assert((await save(null, { section: "countries", countries: "IR" })).status === 403, "country list needs Access");
+      const on = await save(token(), { section: "countries", countries: "ir،kp  ir" });
+      const page = await on.text();
+      assert(on.ok && page.includes("KP") && page.includes("إيران"), "save list");
+      assert((await info("IR")).serviceOn === false && (await info("KP")).serviceOn === false, "blocked countries see the pause screen");
+      assert((await info("SA")).serviceOn === true, "other countries unaffected");
+      assert(!(await opens("user", "IR")) && !(await opens("room", "KP")), "blocked countries cannot connect");
+      assert((await opens("user", "SA")) && (await opens("room", "SA")), "other countries connect");
+      await save(token(), { section: "service", serviceOn: "1" });
+      assert((await info("IR")).serviceOn === false, "service switch must keep the country list");
+      const off = await save(token(), { section: "countries", countries: "" });
+      assert(off.ok && (await info("IR")).serviceOn === true && (await opens("user", "IR")), "clearing the list lifts the block");
+    });
     await test("إشعار المحادثة: رسالة لمن تطبيقه مغلق تصله بإشعار عادي يحمل النص المشفّر", async () => {
       const calls = [];
       let status = 200, reason = "";

@@ -150,6 +150,29 @@ function toggleCard({ title, section, field, on, onText, offText, offButton, onB
   </section>`;
 }
 
+// بطاقة منع الدول
+function countriesCard(codes = []) {
+  const chips = codes.length
+    ? `<div class="chips">${codes.map((c) => `<span class="chip">${escapeHtml(countryName(c))} <b dir="ltr">${c}</b></span>`).join("")}</div>`
+    : "";
+  return `<section class="card" id="countries">
+    <div class="card-head"><h2>منع دول</h2>${pill(codes.length > 0, `${codes.length} ممنوعة`, "لا منع", "bad")}</div>
+    <p class="state${codes.length ? " on" : ""}">${codes.length
+      ? "من شبكته في هذه الدول يرى «الخدمة متوقفة مؤقتًا»، والخادم يرفض اتصالاته ومكالماته."
+      : "الخدمة متاحة في كل الدول."}</p>
+    ${chips}
+    <form method="post" action="/forceupdate" class="inline">
+      <input type="hidden" name="section" value="countries">
+      <label class="field" for="countries-input">رموز الدول الممنوعة
+        <input id="countries-input" name="countries" type="text" dir="ltr" maxlength="1000" value="${escapeHtml(codes.join(", "))}" placeholder="IR, KP" autocomplete="off">
+      </label>
+      <button class="btn ghost-btn" type="submit">حفظ القائمة</button>
+    </form>
+    <p class="help">رمز كل دولة من حرفين إنجليزيين، بينها فاصلة أو مسافة. أمثلة: IR إيران، KP كوريا الشمالية، SY سوريا. لإلغاء المنع امسح الحقل واحفظ. الرموز نفسها في لوحة الإحصاءات.</p>
+    <p class="note">الدولة تُعرف من شبكة المستخدم: من يستعمل VPN يتجاوز المنع، والمسافر إلى دولة ممنوعة يُمنع ما دام فيها. من كان التطبيق مفتوحًا عنده لحظة الحفظ يُمنع عند اتصاله التالي.</p>
+  </section>`;
+}
+
 const REASON_LABEL = { spam: "إزعاج", abuse: "محتوى مسيء", fraud: "احتيال", other: "سبب آخر" };
 // البلاغات: آخر 30 بلاغًا، مع زر إيقاف الحساب المبلَّغ عنه
 function abuseSection(reports) {
@@ -197,6 +220,7 @@ function forceUpdatePage(state, message, ok, accessUser, stats, reports = [], ur
       offText: "تخزين الرسائل المنتظرة <b>متوقف</b>: الخادم يمرّر الرسائل للمتصلين فقط، وما عداها ينتظر في جوال المرسل.",
       offButton: "إيقاف تخزين الرسائل", onButton: "تشغيل تخزين الرسائل", help: "الرسائل مشفّرة بين الجوالين ولا يقرؤها الخادم في الحالتين." })}
   </div>
+  ${countriesCard(state.blockedCountries)}
 
   <h3 class="group">التحديث الإلزامي · كل نظام مستقل</h3>
   <div class="grid two">
@@ -297,6 +321,16 @@ async function writeSettings(env, value) {
   settingsCache = { at: Date.now(), value };
 }
 const paused = () => new Response("Service paused", { status: 503 });
+
+// منع دول: من شبكته في دولة ممنوعة يُعامل كأن الخدمة متوقفة (شاشة التوقف موجودة في كل النسخ منذ 1.0).
+// الدولة من Cloudflare حسب شبكة الطلب، ولا تُخزَّن. القائمة تُعدَّل من صفحة التحكم.
+function parseCountries(value) {
+  const tokens = (Array.isArray(value) ? value : String(value || "").split(/[\s,،;]+/)).map((t) => String(t).trim().toUpperCase()).filter(Boolean);
+  const codes = [...new Set(tokens.filter((t) => /^[A-Z]{2}$/.test(t) && t !== "ZZ" && t !== "XX"))].sort().slice(0, 250);
+  return { codes, invalid: tokens.filter((t) => !codes.includes(t)) };
+}
+const serviceOnFor = (settings, request, env) =>
+  settings.serviceOn && !(settings.blockedCountries || []).includes(countryOf(request, env));
 
 // ---------- إحصاءات الاستخدام المجمّعة ----------
 // أعداد يومية حسب الدولة لكل المستخدمين. لا نقرأ عنوان IP: نأخذ رمز الدولة الذي توفّره Cloudflare للطلب.
@@ -498,6 +532,10 @@ const ADMIN_CSS = `
   .report blockquote { margin: 8px 0; padding: 8px 12px; border-inline-start: 3px solid #6b2a2a; background: #06100d; border-radius: 8px; white-space: pre-wrap; }
   .report dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 8px 0; font-size: .8rem; color: #9db0a9; word-break: break-all; } .report dd { margin: 0; color: #cfe3da; font-family: ui-monospace, monospace; text-align: right; }
   .inline { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-top: 16px; border-top: 1px solid #1f2e29; padding-top: 12px; } .inline .field { flex: 1; min-width: 14rem; margin: 0; }
+  #countries { margin-top: 14px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 4px; }
+  .chip { padding: 5px 12px; border-radius: 999px; background: #3a1616; border: 1px solid #6b2a2a; color: #ffd6d1; font-size: .88rem; }
+  .chip b { color: #ffb4ab; font-weight: 700; margin-inline-start: 4px; }
   .stats-link { padding: 9px 16px; border-radius: 999px; background: #0d1a16; border: 1px solid #1d6b51; color: #4FF0B0; font-weight: 600; white-space: nowrap; }
   @media (max-width: 820px) { .grid.two { grid-template-columns: 1fr; } }
 `;
@@ -746,6 +784,15 @@ export default {
         await writeSettings(env, next);
         return adminHtml(forceUpdatePage(next, next.chatStore ? "تخزين الرسائل المنتظرة يعمل الآن." : "أُوقف تخزين الرسائل. تنتظر في جوال المرسل حتى يتصل الطرفان.", true, accessUser, stats, reports, urls));
       }
+      if (form.get("section") === "countries") {
+        const { codes, invalid } = parseCountries(form.get("countries"));
+        if (invalid.length) {
+          return adminHtml(forceUpdatePage(current, `رموز غير صالحة: ${invalid.join("، ")}. اكتب رمز كل دولة من حرفين إنجليزيين، مثل IR.`, false, accessUser, stats, reports, urls), 400);
+        }
+        const next = { ...current, blockedCountries: codes };
+        await writeSettings(env, next);
+        return adminHtml(forceUpdatePage(next, codes.length ? `حُفظ. الخدمة ممنوعة الآن في: ${codes.map((c) => countryName(c)).join("، ")}.` : "أُلغي منع الدول. الخدمة متاحة في كل الدول.", true, accessUser, stats, reports, urls));
+      }
       if (form.get("section") === "service") {
         const next = { ...current, serviceOn: form.get("serviceOn") === "1" };
         await writeSettings(env, next);
@@ -768,7 +815,7 @@ export default {
       const state = await readSettings(env);
       // minBuild و url للآيفون (النسخ المنشورة تقرؤهما)، ولأندرويد حقلان مستقلان
       const info = { minBuild: state.enabled ? state.build : 0, url: env.UPDATE_URL || "",
-        minBuildAndroid: state.androidEnabled ? state.androidBuild : 0, urlAndroid: env.UPDATE_URL_ANDROID || "", serviceOn: state.serviceOn,
+        minBuildAndroid: state.androidEnabled ? state.androidBuild : 0, urlAndroid: env.UPDATE_URL_ANDROID || "", serviceOn: serviceOnFor(state, request, env),
         iceServers: iceServers(env) };
       if ((request.headers.get("Accept") || "").includes("application/json")) {
         return Response.json(info, { headers: { "Cache-Control": "no-store" } });
@@ -790,7 +837,7 @@ export default {
     if (user) {
       if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("WebSocket required", { status: 426 });
       if (!originAllowed(request, url)) return new Response("Forbidden", { status: 403 });
-      if (!(await readSettings(env)).serviceOn) return paused();
+      if (!serviceOnFor(await readSettings(env), request, env)) return paused();
       return env.USER.get(env.USER.idFromName(user[1])).fetch(withCountry(request, countryOf(request, env)));
     }
     // تقارير التشخيص: POST من الصفحة نفسها، وقراءتها بمفتاح سري (REPORT_KEY)
@@ -815,7 +862,7 @@ export default {
     if (!originAllowed(request, url)) return new Response("Forbidden", { status: 403 });
     const role = url.searchParams.get("role");
     if (role !== "host" && role !== "guest") return new Response("Bad role", { status: 400 });
-    if (!(await readSettings(env)).serviceOn) return paused();
+    if (!serviceOnFor(await readSettings(env), request, env)) return paused();
     return env.ROOM.get(env.ROOM.idFromName(match[1])).fetch(withCountry(request, countryOf(request, env)));
   },
 };
@@ -918,16 +965,18 @@ export class Stats extends DurableObject {
 export class Settings extends DurableObject {
   async fetch(request) {
     if (new URL(request.url).pathname === "/set") {
-      const { enabled, build, androidEnabled, androidBuild, serviceOn, enforce, androidEnforce, chatStore } = await request.json();
+      const { enabled, build, androidEnabled, androidBuild, serviceOn, enforce, androidEnforce, chatStore, blockedCountries } = await request.json();
       await this.ctx.storage.put("forceUpdate", { enabled: Boolean(enabled), build: Number(build) || 0,
         androidEnabled: Boolean(androidEnabled), androidBuild: Number(androidBuild) || 0, serviceOn: serviceOn !== false,
-        enforce: Boolean(enforce), androidEnforce: Boolean(androidEnforce), chatStore: chatStore !== false });
+        enforce: Boolean(enforce), androidEnforce: Boolean(androidEnforce), chatStore: chatStore !== false,
+        blockedCountries: parseCountries(blockedCountries).codes });
       return new Response(null, { status: 204 });
     }
     const saved = (await this.ctx.storage.get("forceUpdate")) || {};
     return Response.json({ enabled: Boolean(saved.enabled), build: Number(saved.build) || 0,
       androidEnabled: Boolean(saved.androidEnabled), androidBuild: Number(saved.androidBuild) || 0, serviceOn: saved.serviceOn !== false,
-      enforce: Boolean(saved.enforce), androidEnforce: Boolean(saved.androidEnforce), chatStore: saved.chatStore !== false });
+      enforce: Boolean(saved.enforce), androidEnforce: Boolean(saved.androidEnforce), chatStore: saved.chatStore !== false,
+      blockedCountries: parseCountries(saved.blockedCountries).codes });
   }
 }
 
