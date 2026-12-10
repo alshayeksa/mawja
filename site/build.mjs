@@ -12,8 +12,11 @@ const out = join(root, "public");
 // بريد التواصل الذي يظهر في صفحتي الخصوصية والدعم. اتركه فارغًا لعرض رابط الموقع فقط.
 const CONTACT_EMAIL = "support@alshaye.ai";
 const DEV_SITE = "https://alshaye.ai";
-// رابط التطبيق في App Store (يحوّل الزائر إلى متجر بلده)
-const APP_STORE_URL = "https://apps.apple.com/app/id6838544206";
+// رابط التطبيق في App Store (يحوّل الزائر إلى متجر بلده)؛ الصفحة العربية تفتح المتجر بواجهته العربية
+const APP_STORE_URL = {
+  ar: "https://apps.apple.com/app/id6838544206?l=ar",
+  en: "https://apps.apple.com/app/id6838544206",
+};
 // صفحة التطبيق في Google Play بلغة الصفحة
 const PLAY_URL = {
   ar: "https://play.google.com/store/apps/details?id=ai.alshaye.mawja&hl=ar",
@@ -423,7 +426,7 @@ function homePage(lang) {
       <h1>${c.name}</h1>
       <p class="tagline">${h.tagline}</p>
       <p class="lead">${h.lead}</p>
-      <p class="stores"><a class="store" href="${APP_STORE_URL}">${h.appStore}</a><a class="store" href="${PLAY_URL[lang].replace("&", "&amp;")}">${h.play}</a></p>
+      <p class="stores"><a class="store" href="${APP_STORE_URL[lang]}">${h.appStore}</a><a class="store" href="${PLAY_URL[lang].replace("&", "&amp;")}">${h.play}</a></p>
     </div>
     <img class="hero-shot" src="/assets/shots/home-${lang}.png" alt="${h.shots[0]}" width="338" height="698">
   </section>
