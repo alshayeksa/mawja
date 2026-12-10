@@ -52,15 +52,15 @@ const common = {
 // ---------- الرئيسية ----------
 const home = {
   ar: {
-    title: "موجة — مكالمات صوتية مباشرة",
-    description: "موجة: مكالمات صوتية مباشرة بين جوالك وجوال من تحب، بلا وسيط وبلا تسجيل.",
+    title: "موجة — مكالمات ومحادثات",
+    description: "موجة: مكالمات ومحادثات مشفّرة بين جوالك وجوال من تحب.",
     tagline: "صوتك يصل مباشرة",
-    lead: "مكالمات صوتية بين جوالك وجوال من تحب، بلا وسيط وبلا تسجيل.",
+    lead: "مكالمات ومحادثات مشفّرة بين جوالك وجوال من تحب.",
     appStore: "حمّل من App Store",
     play: "حمّل من Google Play",
     features: [
       ["مباشر", "صوتك يذهب من جوالك إلى جوال الطرف الآخر مباشرة، مشفّرًا بين الجهازين، ولا يمر بخوادمنا."],
-      ["بلا تسجيل", "لا رقم جوال، ولا بريد، ولا كلمة سر. تفتح التطبيق وتبدأ."],
+      ["محادثات مشفّرة", "الرسائل مشفّرة بين الجوالين، ومفتاح فك التشفير لا يغادر جوالك."],
       ["بسيط", "أرسل رابطك لمن تريد. يضغطه فيُضاف كل منكما عند الآخر، ثم الاتصال بضغطة واحدة."],
     ],
     howTitle: "كيف يعمل",
@@ -75,15 +75,15 @@ const home = {
     privacyLink: "اقرأ سياسة الخصوصية",
   },
   en: {
-    title: "Mawja — Direct voice calls",
-    description: "Mawja: direct voice calls between your phone and theirs, with no middleman and no sign-up.",
+    title: "Mawja — Calls &amp; Chats",
+    description: "Mawja: direct calls and encrypted chats with your people.",
     tagline: "Your voice, delivered directly",
-    lead: "Voice calls between your phone and theirs, with no middleman and no sign-up.",
+    lead: "Direct calls and encrypted chats with your people.",
     appStore: "Download on the App Store",
     play: "Get it on Google Play",
     features: [
       ["Direct", "Your voice travels straight from your phone to theirs, encrypted between the two devices. It never passes through our servers."],
-      ["No sign-up", "No phone number, no email, no password. Open the app and start."],
+      ["Encrypted chats", "Messages are encrypted between the two phones, and the key to decrypt them never leaves your phone."],
       ["Simple", "Send your link to anyone. They tap it, you are both added to each other, and calling takes one tap."],
     ],
     howTitle: "How it works",
