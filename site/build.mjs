@@ -14,6 +14,11 @@ const CONTACT_EMAIL = "support@alshaye.ai";
 const DEV_SITE = "https://alshaye.ai";
 // رابط التطبيق في App Store (يحوّل الزائر إلى متجر بلده)
 const APP_STORE_URL = "https://apps.apple.com/app/id6838544206";
+// صفحة التطبيق في Google Play بلغة الصفحة
+const PLAY_URL = {
+  ar: "https://play.google.com/store/apps/details?id=ai.alshaye.mawja&hl=ar",
+  en: "https://play.google.com/store/apps/details?id=ai.alshaye.mawja&hl=en",
+};
 const UPDATED = { ar: "26 نوفمبر 2026", en: "November 26, 2026" };
 
 const paths = {
@@ -52,7 +57,7 @@ const home = {
     tagline: "صوتك يصل مباشرة",
     lead: "مكالمات صوتية بين جوالك وجوال من تحب، بلا وسيط وبلا تسجيل.",
     appStore: "حمّل من App Store",
-    playSoon: "قريبًا على Google Play",
+    play: "حمّل من Google Play",
     features: [
       ["مباشر", "صوتك يذهب من جوالك إلى جوال الطرف الآخر مباشرة، مشفّرًا بين الجهازين، ولا يمر بخوادمنا."],
       ["بلا تسجيل", "لا رقم جوال، ولا بريد، ولا كلمة سر. تفتح التطبيق وتبدأ."],
@@ -75,7 +80,7 @@ const home = {
     tagline: "Your voice, delivered directly",
     lead: "Voice calls between your phone and theirs, with no middleman and no sign-up.",
     appStore: "Download on the App Store",
-    playSoon: "Coming soon to Google Play",
+    play: "Get it on Google Play",
     features: [
       ["Direct", "Your voice travels straight from your phone to theirs, encrypted between the two devices. It never passes through our servers."],
       ["No sign-up", "No phone number, no email, no password. Open the app and start."],
@@ -418,7 +423,7 @@ function homePage(lang) {
       <h1>${c.name}</h1>
       <p class="tagline">${h.tagline}</p>
       <p class="lead">${h.lead}</p>
-      <p class="stores"><a class="store" href="${APP_STORE_URL}">${h.appStore}</a><span class="soon">${h.playSoon}</span></p>
+      <p class="stores"><a class="store" href="${APP_STORE_URL}">${h.appStore}</a><a class="store" href="${PLAY_URL[lang].replace("&", "&amp;")}">${h.play}</a></p>
     </div>
     <img class="hero-shot" src="/assets/shots/home-${lang}.png" alt="${h.shots[0]}" width="338" height="698">
   </section>
@@ -501,7 +506,6 @@ main{max-width:68rem;margin:0 auto;padding:0 20px}
 .stores{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0}
 .store{display:inline-block;padding:10px 22px;border-radius:24px;background:var(--glow);color:var(--ink);font-weight:700;text-decoration:none;font-size:1.02rem}
 .store:hover{background:#7ff5c8}
-.soon{display:inline-block;margin:0;padding:9px 18px;border-radius:24px;background:var(--glass);border:1px solid var(--edge);color:#fff;font-size:.98rem}
 .hero-shot{justify-self:center;width:min(100%,300px);filter:drop-shadow(0 0 46px rgba(47,235,160,.22))}
 .wave{display:block;width:100vw;max-width:none;height:150px;margin:8px calc(50% - 50vw)}
 .features{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding:10px 0 26px}
