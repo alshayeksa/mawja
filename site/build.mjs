@@ -22,6 +22,8 @@ const PLAY_URL = {
   ar: "https://play.google.com/store/apps/details?id=ai.alshaye.mawja&hl=ar",
   en: "https://play.google.com/store/apps/details?id=ai.alshaye.mawja&hl=en",
 };
+// شارة PeerPush في تذييل الرئيسية: الصورة نسخة محلية لأن الموقع لا يحمّل شيئًا من أطراف ثالثة
+const PEERPUSH_URL = "https://peerpush.com/p/mawja-direct-calls-ewnk";
 const UPDATED = { ar: "26 نوفمبر 2026", en: "November 26, 2026" };
 
 const paths = {
@@ -33,6 +35,7 @@ const common = {
   ar: {
     dir: "rtl", name: "موجة", latin: "MAWJA", other: "English", otherLang: "en",
     nav: { privacy: "الخصوصية", support: "الدعم", terms: "شروط الاستخدام" },
+    peerpush: "موجة على PeerPush",
     by: "تطوير", dev: "شايع الشايع", role: "مطوّر وخبير ذكاء اصطناعي",
     rights: "جميع الحقوق محفوظة.", updated: "آخر تحديث",
     contactTitle: "التواصل",
@@ -43,6 +46,7 @@ const common = {
   en: {
     dir: "ltr", name: "Mawja", latin: "موجة", other: "العربية", otherLang: "ar",
     nav: { privacy: "Privacy", support: "Support", terms: "Terms of Use" },
+    peerpush: "Mawja: Direct Calls on PeerPush",
     by: "By", dev: "Shaye Alshaye", role: "Developer & AI Expert",
     rights: "All rights reserved.", updated: "Last updated",
     contactTitle: "Contact",
@@ -410,7 +414,7 @@ ${body}
   <img class="wave" src="/assets/wave.svg" alt="">
   <p class="by">${c.by} <a href="${DEV_SITE}"><b>${c.dev}</b></a><span>${c.role}</span></p>
   <p class="links"><a href="${p.home}">${c.name}</a> · <a href="${p.privacy}">${c.nav.privacy}</a> · <a href="${p.support}">${c.nav.support}</a> · <a href="${p.terms}">${c.nav.terms}</a> · <a href="${DEV_SITE}">alshaye.ai</a></p>
-  <p class="copy">© 2026 ${c.dev}. ${c.rights}</p>
+${page === "home" ? `  <p class="badge"><a href="${PEERPUSH_URL}" target="_blank" rel="noopener"><img src="/assets/peerpush-badge.png" alt="${c.peerpush}" width="230" height="65" loading="lazy"></a></p>\n` : ""}  <p class="copy">© 2026 ${c.dev}. ${c.rights}</p>
 </footer>
 </body>
 </html>
@@ -537,6 +541,7 @@ main{max-width:68rem;margin:0 auto;padding:0 20px}
 .updated{color:var(--sub);font-size:.95rem}
 footer{text-align:center;padding:10px 20px 40px;color:var(--sub)}
 footer .wave{height:110px;opacity:.7}
+footer .badge img{width:230px;height:auto;vertical-align:middle}
 .by{margin:0;font-size:.95rem}
 .by b{display:block;font-size:1.3rem;color:#fff}
 .by a{text-decoration:none}
