@@ -66,7 +66,7 @@ const home = {
     appStore: "حمّل من App Store",
     play: "حمّل من Google Play",
     features: [
-      ["مباشر", "صوتك يذهب من جوالك إلى جوال الطرف الآخر مباشرة، مشفّرًا بين الجهازين، ولا يمر بخوادمنا."],
+      ["مباشر", "صوتك يذهب من جوالك إلى جوال الطرف الآخر مباشرة متى أمكن، ومشفّرًا بين الجهازين دائمًا، فلا يسمعه أحد غيركما."],
       ["محادثات مشفّرة", "الرسائل مشفّرة بين الجوالين، ومفتاح فك التشفير لا يغادر جوالك."],
       ["بسيط", "أرسل رابطك لمن تريد. يضغطه فيُضاف كل منكما عند الآخر، ثم الاتصال بضغطة واحدة."],
     ],
@@ -89,7 +89,7 @@ const home = {
     appStore: "Download on the App Store",
     play: "Get it on Google Play",
     features: [
-      ["Direct", "Your voice travels straight from your phone to theirs, encrypted between the two devices. It never passes through our servers."],
+      ["Direct", "Your voice travels straight from your phone to theirs whenever possible, and it is always encrypted between the two devices, so no one else can hear it."],
       ["Encrypted chats", "Messages are encrypted between the two phones, and the key to decrypt them never leaves your phone."],
       ["Simple", "Send your link to anyone. They tap it, you are both added to each other, and calling takes one tap."],
     ],

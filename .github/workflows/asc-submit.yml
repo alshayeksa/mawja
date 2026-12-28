@@ -1,0 +1,33 @@
+# يجهّز نسخة App Store من بناء مرفوع إلى TestFlight، ثم يقدّمها للمراجعة (تشغيل يدوي فقط).
+# النصوص من store/app-store/release.json. mode=check يقرأ فقط، و prepare يملأ النسخة، و submit يقدّمها.
+name: App Store submission
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: Build number
+        required: true
+      mode:
+        description: check, prepare or submit
+        type: choice
+        options: [check, prepare, submit]
+        default: check
+
+permissions:
+  contents: read
+
+jobs:
+  submission:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      BUILD: ${{ inputs.build }}
+      MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --quiet pyjwt cryptography requests
+      - run: python3 store/app-store/submit.py
