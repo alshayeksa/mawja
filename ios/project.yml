@@ -55,9 +55,9 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        NSMicrophoneUsageDescription: يحتاج التطبيق الميكروفون لإجراء المكالمات الصوتية.
-        # مكتبة WebRTC تحتوي كود كاميرا، فيشترط App Store هذا النص حتى مع أن التطبيق صوتي فقط
-        NSCameraUsageDescription: موجة تطبيق مكالمات صوتية ولا يستخدم الكاميرا.
+        NSMicrophoneUsageDescription: يحتاج التطبيق الميكروفون لإجراء المكالمات الصوتية والمرئية.
+        # الكاميرا تُستعمل فقط حين يشغّلها المستخدم بزرها أثناء المكالمة. لا تسجيل ولا تخزين.
+        NSCameraUsageDescription: تُستخدم الكاميرا فقط عندما تشغّلها أنت أثناء المكالمة ليراك الطرف الآخر. لا يُسجَّل الفيديو ولا يُخزَّن.
         # الاتصال المباشر بجهاز على نفس شبكة الواي فاي يحتاج إذن الشبكة المحلية
         NSLocalNetworkUsageDescription: للاتصال المباشر بالطرف الآخر إذا كان على نفس الشبكة.
         # خط تجوال (الملفات في Mawja/Fonts)

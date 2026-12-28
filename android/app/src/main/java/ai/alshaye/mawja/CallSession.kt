@@ -9,27 +9,39 @@ import androidx.compose.runtime.setValue
 import org.json.JSONObject
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
+import org.webrtc.Camera2Enumerator
+import org.webrtc.CameraVideoCapturer
 import org.webrtc.DataChannel
+import org.webrtc.DefaultVideoDecoderFactory
+import org.webrtc.DefaultVideoEncoderFactory
+import org.webrtc.EglBase
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
+import org.webrtc.MediaStreamTrack
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
+import org.webrtc.RtpParameters
+import org.webrtc.RtpTransceiver
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
+import org.webrtc.SurfaceTextureHelper
+import org.webrtc.VideoSource
+import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
 
 /**
- * مكالمة واحدة: تنسيق عبر غرفة في الخادم، ثم صوت مباشر بين الجهازين (STUN فقط).
+ * مكالمة واحدة: تنسيق عبر غرفة في الخادم، ثم صوت (وفيديو إن شُغّل) مباشرة بين الجهازين.
+ * المسار المباشر هو الأصل. إن تعذّر وكان الترحيل مفعّلًا في الخادم يختار WebRTC مسار الترحيل ببيانات مؤقتة لهذه المكالمة.
  * نفس بروتوكول الآيفون وصفحة الويب (PROTOCOL.md).
  * كل الحالة تُعدَّل على الخيط الرئيسي؛ استدعاءات WebRTC تُحوَّل إليه.
  */
-class CallSession(private val context: Context, val role: Role, val room: String, val peerName: String) {
+class CallSession(private val context: Context, val role: Role, val room: String, val peerName: String, private val identity: Identity) {
     enum class Role(val wire: String) { HOST("host"), GUEST("guest") }
 
     sealed interface Phase {
         data object Ringing : Phase                    // المتصل ينتظر رد الطرف الآخر
-        data class Connecting(val round: Int) : Phase  // جاري البحث عن مسار مباشر
+        data class Connecting(val round: Int) : Phase  // جاري البحث عن مسار
         data object Connected : Phase
         data class Ended(val message: String) : Phase
     }
@@ -44,6 +56,20 @@ class CallSession(private val context: Context, val role: Role, val room: String
         private set
     var connectedAt: Long? by mutableStateOf(null)   // بداية الصوت، لعدّاد المدة وسجل المكالمات
         private set
+    var isRelayed by mutableStateOf(false)           // المسار المختار فعلًا يمر بخادم الترحيل (من getStats)
+        private set
+    var videoAvailable by mutableStateOf(false)      // الطرفان يدعمان الفيديو والخادم يسمح به
+        private set
+    var isCameraOn by mutableStateOf(false)
+        private set
+    var isRemoteVideoOn by mutableStateOf(false)
+        private set
+    var videoNotice by mutableStateOf("")            // سبب تعذّر الفيديو أو توقفه
+        private set
+    var localVideoTrack: VideoTrack? by mutableStateOf(null)
+        private set
+    var remoteVideoTrack: VideoTrack? by mutableStateOf(null)
+        private set
     var endedAt: Long? = null
         private set
 
@@ -53,9 +79,10 @@ class CallSession(private val context: Context, val role: Role, val room: String
     /** مستوى صوت الطرفين لموجة شاشة المكالمة */
     val meter = VoiceMeter()
     private var levelTimer: Runnable? = null
+    private var statsTimer: Runnable? = null
 
     private val main = Handler(Looper.getMainLooper())
-    private val socket = JsonSocket()
+    private var socket = JsonSocket()
     private var pc: PeerConnection? = null
     private var generation = 0          // يميّز الاتصال الحالي عن استدعاءات اتصال أُغلق
     private var audioSource: AudioSource? = null
@@ -70,12 +97,45 @@ class CallSession(private val context: Context, val role: Role, val room: String
     private val remoteCandidates = mutableListOf<IceCandidate>()   // وصلت قبل ضبط الوصف البعيد
     private var attemptTimer: Runnable? = null
 
+    // خوادم ICE لهذه المكالمة (في الذاكرة فقط)
+    private var servers: CallServers? = null
+    private var fetching = false
+    private val serverWaiters = mutableListOf<() -> Unit>()
+    private var expiryTimer: Runnable? = null
+
+    // النسخ الجديدة (v=2): عودة إلى الغرفة، وإعادة بناء المسار، وتقرير المسار
+    private var peerVersion = 1
+    private var token: String? = null
+    private var rejoinAttempts = 0
+    private var pendingRestart = false
+    private var restarting = false
+    private var restartDeadline: Runnable? = null
+    private var disconnectTimer: Runnable? = null
+    private var pathReported = false
+
+    // الفيديو
+    private var peerVideo = false
+    private var videoTransceiver: RtpTransceiver? = null
+    private var videoSource: VideoSource? = null
+    private var capturer: CameraVideoCapturer? = null
+    private var textureHelper: SurfaceTextureHelper? = null
+    private var weakSamples = 0
+
+    private val videoWanted get() = videoCapable(context) && Config.video.enabled
+
     // التحكم
 
     fun start() {
-        socket.onMessage = { handle(it) }
-        socket.onClose = { signalingClosed() }
-        socket.connect(Config.roomURL(room, role.wire))
+        fetchServers() // يبدأ مع المكالمة ولا ينتظره شيء أكثر من لحظات
+        connectSocket()
+    }
+
+    private fun connectSocket() {
+        val next = JsonSocket()
+        socket = next
+        next.onMessage = { handle(it) }
+        next.onClose = { if (socket === next) signalingClosed() }
+        next.connect(Config.roomURL(room, role.wire, NetworkKind.current(context), token))
     }
 
     fun hangUp() {
@@ -92,6 +152,67 @@ class CallSession(private val context: Context, val role: Role, val room: String
         CallAudio.setSpeaker(isSpeakerOn)
     }
 
+    // خوادم ICE (STUN دائمًا، والترحيل ببيانات مؤقتة إن سمح الخادم)
+
+    private fun fetchServers() {
+        if (fetching || ended) return
+        fetching = true
+        CallServers.fetch(identity, room) { result ->
+            fetching = false
+            if (result != null && !ended) {
+                servers = result
+                scheduleExpiry()
+            }
+            flushServerWaiters()
+        }
+    }
+
+    /**
+     * ينفّذ العمل فورًا إن لم يكن هناك طلب جارٍ، وإلا عند وصول الرد أو بعد ثانية ونصف أيهما أسبق.
+     * المكالمة لا تتوقف على هذا الطلب: إن تأخر أو فشل تبدأ بالمسار المباشر (STUN).
+     */
+    private fun withServers(action: () -> Unit) {
+        if (!fetching) return action()
+        serverWaiters.add(action)
+        main.postDelayed({ flushServerWaiters() }, 1500)
+    }
+
+    private fun flushServerWaiters() {
+        val waiters = serverWaiters.toList()
+        serverWaiters.clear()
+        waiters.forEach { it() }
+    }
+
+    /** قبل محاولة جديدة أو إعادة بناء المسار: نطلب بيانات جديدة إن لم يكن معنا ترحيل أو قاربت صلاحيته على الانتهاء */
+    private fun refreshServersIfNeeded() {
+        if (servers?.needsRefresh(900_000) != false) fetchServers()
+    }
+
+    /** المكالمة الطويلة عبر الترحيل: قبل انتهاء الصلاحية بخمس دقائق نعيد بناء المسار ببيانات جديدة */
+    private fun scheduleExpiry() {
+        expiryTimer?.let { main.removeCallbacks(it) }
+        val expiresAt = servers?.expiresAt ?: return
+        expiryTimer = Runnable {
+            if (!ended && connectedOnce && isRelayed) requestRestart()
+        }.also { main.postDelayed(it, maxOf(60_000L, expiresAt - System.currentTimeMillis() - 300_000L)) }
+    }
+
+    private fun rtcConfiguration(): PeerConnection.RTCConfiguration {
+        val list = (servers?.servers ?: Config.iceServers).map { server ->
+            PeerConnection.IceServer.builder(server.urls).apply {
+                server.username?.let { setUsername(it) }
+                server.credential?.let { setPassword(it) }
+            }.createIceServer()
+        }
+        return PeerConnection.RTCConfiguration(list).apply {
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            iceTransportsType = PeerConnection.IceTransportsType.ALL // المباشر أولًا، و WebRTC يختار الترحيل عند الحاجة فقط
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+            // للاختبار فقط: إجبار الترحيل للتأكد من عمله. لا يعمل في نسخة المتجر.
+            if (BuildConfig.DEBUG && LocalStore.prefs.getBoolean("debugForceRelay", false)) iceTransportsType = PeerConnection.IceTransportsType.RELAY
+        }
+    }
+
     // رسائل التنسيق
 
     private fun handle(message: JSONObject) {
@@ -99,20 +220,42 @@ class CallSession(private val context: Context, val role: Role, val room: String
         val round = message.optInt("round", 0)
 
         when (message.string("type")) {
-            "joined" -> if (role == Role.GUEST) {
-                prepareAudio()
-                socket.send(jsonOf("type" to "accept"))
+            "joined" -> {
+                message.string("token")?.let { token = it }
+                if (message.optBoolean("resumed", false)) { // عدنا إلى الغرفة بعد انقطاع التنسيق والمكالمة قائمة
+                    rejoinAttempts = 0
+                    if (pendingRestart) { pendingRestart = false; requestRestart() }
+                    return
+                }
+                if (role == Role.GUEST) {
+                    prepareAudio()
+                    socket.send(jsonOf("type" to "accept", "v" to 2, "video" to videoWanted))
+                }
             }
-            "rejected" -> finish(tr("تعذّر الانضمام إلى المكالمة. اطلب من الطرف الآخر الاتصال مرة أخرى.", "Could not join the call. Ask them to call again."))
+            "rejected" -> {
+                if (connectedOnce) return // تعذّرت العودة إلى الغرفة: الصوت مباشر فتستمر المكالمة
+                finish(tr("تعذّر الانضمام إلى المكالمة. اطلب من الطرف الآخر الاتصال مرة أخرى.", "Could not join the call. Ask them to call again."))
+            }
             "accept" -> if (role == Role.HOST && !accepted) {
                 accepted = true
+                peerVersion = message.optInt("v", 1)
+                peerVideo = message.optBoolean("video", false)
                 prepareAudio()
-                startAttempt(1)
+                withServers { startAttempt(1) }
             }
             "mic-denied" -> finish(tr("تعذّر بدء المكالمة لأن الميكروفون غير مفعّل لدى الطرف الآخر.", "The call could not start because the microphone is not enabled on their device."))
             "offer" -> {
                 val sdp = message.string("sdp") ?: return
-                if (role == Role.GUEST && round > attempt) answerOffer(sdp, round)
+                if (role != Role.GUEST) return
+                peerVersion = message.optInt("v", 1)
+                if (message.optBoolean("restart", false)) {
+                    if (round == attempt && connectedOnce) answerRestart(sdp)
+                    return
+                }
+                if (round <= attempt) return
+                val video = message.optBoolean("video", false)
+                if (round > 1) refreshServersIfNeeded()
+                withServers { if (!ended && round > attempt) answerOffer(sdp, round, video) }
             }
             "answer" -> {
                 val sdp = message.string("sdp") ?: return
@@ -120,7 +263,7 @@ class CallSession(private val context: Context, val role: Role, val room: String
                 if (role != Role.HOST || round != attempt) return
                 val current = generation
                 connection.setRemoteDescription(
-                    sdpObserver(onSet = { error -> main.post { remoteDescriptionApplied(current, error) } }),
+                    sdpObserver(onSet = { error -> main.post { restarting = false; remoteDescriptionApplied(current, error) } }),
                     SessionDescription(SessionDescription.Type.ANSWER, sdp),
                 )
             }
@@ -133,17 +276,29 @@ class CallSession(private val context: Context, val role: Role, val room: String
                 if (remoteDescriptionSet) connection.addIceCandidate(candidate) else remoteCandidates.add(candidate)
             }
             "failed" -> if (role == Role.HOST) attemptFailed(round)
+            "restart" -> if (role == Role.HOST && connectedOnce) restartIce() // الطرف الآخر يطلب إعادة بناء المسار
+            "video" -> if (videoTransceiver != null) {
+                isRemoteVideoOn = message.optBoolean("on", false)
+                onChange?.invoke()
+            }
+            // عاد الطرف الآخر إلى الغرفة: إن كان المسار منقطعًا نعيد بناءه الآن
+            "peer-back" -> if (role == Role.HOST && connectedOnce && isUnstable) restartIce()
             "no-path" -> noPath(notify = false)
             "end" -> finish(tr("أنهى الطرف الآخر المكالمة.", "They ended the call."))
             "peer-left" -> finish(tr("انقطع اتصال الطرف الآخر بالشبكة.", "They lost their network connection."))
-            else -> Unit // peer-joined و stats لا يحتاجان إجراء
+            else -> Unit // peer-joined و peer-away و stats لا تحتاج إجراء
         }
     }
 
     private fun signalingClosed() {
         if (ended) return
-        // بعد الاتصال، الصوت مباشر ولا يعتمد على الخادم، فتستمر المكالمة
-        if (connectedOnce) return
+        // بعد الاتصال، الصوت لا يعتمد على الخادم فتستمر المكالمة. مع النسخ الجديدة نعود إلى الغرفة لنبقى قادرين على إعادة بناء المسار.
+        if (connectedOnce) {
+            if (peerVersion < 2 || token == null || rejoinAttempts >= 8) return
+            rejoinAttempts++
+            main.postDelayed({ if (!ended) connectSocket() }, 2000)
+            return
+        }
         finish(tr("انقطع الاتصال بالخدمة قبل اكتمال إعداد المكالمة. يُرجى المحاولة مرة أخرى.", "The connection to the service was lost before the call was set up. Please try again."))
     }
 
@@ -166,19 +321,7 @@ class CallSession(private val context: Context, val role: Role, val room: String
         remoteCandidates.clear()
         val current = ++generation
 
-        // القائمة من الخادم (STUN فقط حاليًا)، فتغييرها لا يحتاج رفع التطبيق
-        val servers = Config.iceServers.map { server ->
-            PeerConnection.IceServer.builder(server.urls).apply {
-                server.username?.let { setUsername(it) }
-                server.credential?.let { setPassword(it) }
-            }.createIceServer()
-        }
-        val configuration = PeerConnection.RTCConfiguration(servers).apply {
-            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-            iceTransportsType = PeerConnection.IceTransportsType.ALL
-            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
-        }
-        val connection = factory(context).createPeerConnection(configuration, object : PeerConnection.Observer {
+        val connection = factory(context).createPeerConnection(rtcConfiguration(), object : PeerConnection.Observer {
             // تُستدعى على خيوط WebRTC
             override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
                 main.post { iceStateChanged(state, current) }
@@ -201,6 +344,14 @@ class CallSession(private val context: Context, val role: Role, val room: String
             override fun onRenegotiationNeeded() {}
         }) ?: return null
         audioTrack?.let { connection.addTrack(it, listOf("stream0")) }
+        // مسار فيديو جاهز بلا كاميرا: تشغيل الكاميرا لاحقًا لا يحتاج إعادة تفاوض ولا يمس الصوت.
+        // يُضاف فقط إن كان الفيديو مفعّلًا من الخادم والطرف الآخر يدعمه.
+        if (role == Role.HOST && videoWanted && peerVideo) {
+            videoTransceiver = connection.addTransceiver(
+                MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,
+                RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV, listOf("stream0")),
+            )
+        }
         pc = connection
 
         phase = Phase.Connecting(round)
@@ -212,6 +363,7 @@ class CallSession(private val context: Context, val role: Role, val room: String
     }
 
     private fun startAttempt(round: Int) {
+        if (ended || connectedOnce) return
         val connection = newPeer(round) ?: return noPath(notify = true)
         val current = generation
         val constraints = MediaConstraints().apply { mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true")) }
@@ -227,7 +379,7 @@ class CallSession(private val context: Context, val role: Role, val room: String
         }), constraints)
     }
 
-    private fun answerOffer(sdp: String, round: Int) {
+    private fun answerOffer(sdp: String, round: Int, video: Boolean) {
         val connection = newPeer(round) ?: return socket.send(jsonOf("type" to "failed", "round" to round))
         val current = generation
         connection.setRemoteDescription(sdpObserver(onSet = { error ->
@@ -235,28 +387,41 @@ class CallSession(private val context: Context, val role: Role, val room: String
                 if (current != generation || ended) return@post
                 remoteDescriptionApplied(current, error)
                 if (error != null) return@post
-                connection.createAnswer(sdpObserver(onCreate = { answer ->
-                    if (answer == null) {
-                        main.post { if (current == generation && !ended) socket.send(jsonOf("type" to "failed", "round" to round)) }
-                    } else {
-                        connection.setLocalDescription(
-                            sdpObserver(onSet = { failure -> main.post { localDescriptionApplied(current, answer, "answer", round, failure) } }),
-                            answer,
-                        )
+                if (video && videoWanted) {
+                    connection.transceivers.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO }?.let { transceiver ->
+                        transceiver.setDirection(RtpTransceiver.RtpTransceiverDirection.SEND_RECV)
+                        videoTransceiver = transceiver
                     }
-                }), MediaConstraints())
+                }
+                createAnswer(connection, current, round, restart = false)
             }
         }), SessionDescription(SessionDescription.Type.OFFER, sdp))
     }
 
+    private fun createAnswer(connection: PeerConnection, current: Int, round: Int, restart: Boolean) {
+        connection.createAnswer(sdpObserver(onCreate = { answer ->
+            if (answer == null) {
+                main.post { if (current == generation && !ended) socket.send(jsonOf("type" to "failed", "round" to round)) }
+            } else {
+                connection.setLocalDescription(
+                    sdpObserver(onSet = { failure -> main.post { localDescriptionApplied(current, answer, "answer", round, failure, restart) } }),
+                    answer,
+                )
+            }
+        }), MediaConstraints())
+    }
+
     /** نرسل الوصف أولًا ثم المرشحات واحدًا واحدًا (trickle)، حتى لا يسبق مرشّحٌ الوصفَ عند الطرف الآخر */
-    private fun localDescriptionApplied(current: Int, sdp: SessionDescription, type: String, round: Int, error: String?) {
+    private fun localDescriptionApplied(current: Int, sdp: SessionDescription, type: String, round: Int, error: String?, restart: Boolean = false) {
         if (current != generation || ended) return
         if (error != null) {
             if (role == Role.HOST) attemptFailed(round) else socket.send(jsonOf("type" to "failed", "round" to round))
             return
         }
-        socket.send(jsonOf("type" to type, "round" to round, "sdp" to sdp.description))
+        val message = jsonOf("type" to type, "round" to round, "sdp" to sdp.description, "v" to 2)
+        if (type == "offer") message.put("video", videoTransceiver != null)
+        if (restart) message.put("restart", true)
+        socket.send(message)
         descriptionSent = true
         localCandidates.forEach { send(it, round) }
         localCandidates.clear()
@@ -290,13 +455,17 @@ class CallSession(private val context: Context, val role: Role, val room: String
     private fun attemptFailed(round: Int) {
         if (ended || connectedOnce || role != Role.HOST || round != attempt) return
         cancelAttemptTimer()
-        if (attempt < Config.MAX_ATTEMPTS) startAttempt(attempt + 1) else noPath(notify = true)
+        if (attempt >= Config.MAX_ATTEMPTS) return noPath(notify = true)
+        // المحاولة الثانية: إن لم تصل بيانات الترحيل في الأولى نطلبها الآن
+        refreshServersIfNeeded()
+        val next = attempt + 1
+        withServers { if (attempt == next - 1) startAttempt(next) }
     }
 
     private fun noPath(notify: Boolean) {
         if (ended) return
         if (notify) socket.send(jsonOf("type" to "no-path"))
-        finish(tr("تعذّر الاتصال المباشر لأن شبكة أحد الطرفين تمنعه. ليبدّل أحدكما شبكته (من بيانات الجوال إلى Wi‑Fi أو العكس)، ثم أعد الاتصال.", "A direct connection could not be made because one of the two networks blocks it. One of you should switch networks (mobile data to Wi‑Fi or the reverse), then call again."))
+        finish(tr("تعذّر الاتصال لأن شبكة أحد الطرفين تمنعه. ليبدّل أحدكما شبكته (من بيانات الجوال إلى Wi‑Fi أو العكس)، ثم أعد الاتصال.", "The call could not connect because one of the two networks blocks it. One of you should switch networks (mobile data to Wi‑Fi or the reverse), then call again."))
     }
 
     private fun iceStateChanged(state: PeerConnection.IceConnectionState, current: Int) {
@@ -304,16 +473,32 @@ class CallSession(private val context: Context, val role: Role, val room: String
         when (state) {
             PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> {
                 cancelAttemptTimer()
+                cancel(restartDeadline); restartDeadline = null
+                cancel(disconnectTimer); disconnectTimer = null
+                restarting = false
                 connectedOnce = true
                 if (connectedAt == null) connectedAt = System.currentTimeMillis()
                 isUnstable = false
                 phase = Phase.Connected
+                videoAvailable = videoTransceiver != null
+                remoteVideoTrack = videoTransceiver?.receiver?.track() as? VideoTrack
                 startLevels()
+                startStats()
                 onChange?.invoke()
             }
-            PeerConnection.IceConnectionState.DISCONNECTED -> if (connectedOnce) isUnstable = true
+            PeerConnection.IceConnectionState.DISCONNECTED -> if (connectedOnce) {
+                isUnstable = true
+                // تغيّر الشبكة غالبًا: إن لم يعد المسار خلال 4 ثوانٍ نعيد بناءه
+                cancel(disconnectTimer)
+                disconnectTimer = Runnable { if (!ended && isUnstable) requestRestart() }.also { main.postDelayed(it, 4000) }
+            }
             PeerConnection.IceConnectionState.FAILED -> when {
-                connectedOnce -> finish(tr("انقطعت المكالمة، والسبب غالبًا تغيّر في الشبكة.", "The call was disconnected, most likely because the network changed."), notify = true)
+                connectedOnce -> {
+                    if (peerVersion < 2) return drop()
+                    isUnstable = true
+                    requestRestart()
+                    if (restartDeadline == null) restartDeadline = Runnable { drop() }.also { main.postDelayed(it, 20_000) }
+                }
                 role == Role.GUEST -> socket.send(jsonOf("type" to "failed", "round" to attempt))
                 else -> attemptFailed(attempt)
             }
@@ -321,9 +506,231 @@ class CallSession(private val context: Context, val role: Role, val room: String
         }
     }
 
+    /** انقطعت المكالمة بعد نجاحها ولم يعد المسار */
+    private fun drop() {
+        if (ended) return
+        socket.send(jsonOf("type" to "report", "event" to "dropped"))
+        finish(tr("انقطعت المكالمة، والسبب غالبًا تغيّر في الشبكة.", "The call was disconnected, most likely because the network changed."), notify = true)
+    }
+
+    private fun cancel(timer: Runnable?) {
+        timer?.let { main.removeCallbacks(it) }
+    }
+
     private fun cancelAttemptTimer() {
-        attemptTimer?.let { main.removeCallbacks(it) }
+        cancel(attemptTimer)
         attemptTimer = null
+    }
+
+    // إعادة بناء المسار (ICE restart) بين النسخ الجديدة
+
+    /** المتصل (host) هو من يعيد بناء المسار. المدعو يطلبه منه. إن كان التنسيق منقطعًا يُنفَّذ عند العودة إلى الغرفة. */
+    private fun requestRestart() {
+        if (!connectedOnce || ended || peerVersion < 2) return
+        if (!socket.isOpen) { pendingRestart = true; return }
+        if (role == Role.HOST) restartIce() else socket.send(jsonOf("type" to "restart"))
+    }
+
+    private fun restartIce() {
+        val connection = pc ?: return
+        if (ended || restarting) return
+        if (!socket.isOpen) { pendingRestart = true; return }
+        restarting = true
+        main.postDelayed({ restarting = false }, 8000) // يسمح بمحاولة تالية إن لم يصل الرد
+        val current = generation
+        refreshServersIfNeeded()
+        withServers {
+            if (current != generation || ended) return@withServers
+            connection.setConfiguration(rtcConfiguration())
+            descriptionSent = false
+            localCandidates.clear()
+            val round = attempt
+            val constraints = MediaConstraints().apply { mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true")) }
+            connection.createOffer(sdpObserver(onCreate = { offer ->
+                if (offer != null) {
+                    connection.setLocalDescription(
+                        sdpObserver(onSet = { error -> main.post { localDescriptionApplied(current, offer, "offer", round, error, restart = true) } }),
+                        offer,
+                    )
+                }
+            }), constraints)
+        }
+    }
+
+    private fun answerRestart(sdp: String) {
+        val connection = pc ?: return
+        val current = generation
+        // مرشحات المسار الجديد تنتظر حتى يُضبط الوصف الجديد
+        descriptionSent = false
+        remoteDescriptionSet = false
+        localCandidates.clear()
+        refreshServersIfNeeded()
+        withServers {
+            if (current != generation || ended) return@withServers
+            connection.setConfiguration(rtcConfiguration())
+            val round = attempt
+            connection.setRemoteDescription(sdpObserver(onSet = { error ->
+                main.post {
+                    if (current != generation || ended) return@post
+                    remoteDescriptionApplied(current, error)
+                    if (error == null) createAnswer(connection, current, round, restart = true)
+                }
+            }), SessionDescription(SessionDescription.Type.OFFER, sdp))
+        }
+    }
+
+    // الفيديو (كاميرا اختيارية أثناء المكالمة، مباشرة بين الجوالين)
+
+    private val relayVideoText
+        get() = tr("الفيديو غير متاح الآن لأن الاتصال يمر عبر خادم ترحيل. المكالمة الصوتية مستمرة.", "Video is not available right now because the call is going through a relay server. The voice call continues.")
+
+    fun toggleCamera() {
+        if (isCameraOn) stopCamera(notify = true) else startCamera()
+    }
+
+    private fun startCamera() {
+        if (!videoAvailable || isCameraOn || ended || phase != Phase.Connected) return
+        if (isRelayed && !Config.video.relay) { videoNotice = relayVideoText; return }
+        AppModel.requestCamera { granted ->
+            if (granted) beginCapture()
+            else videoNotice = tr("الكاميرا غير مفعّلة لتطبيق موجة. فعّلها من الإعدادات ← التطبيقات ← موجة ← الأذونات.", "The camera is not enabled for Mawja. Enable it in Settings > Apps > Mawja > Permissions.")
+        }
+    }
+
+    /** يبدأ الالتقاط بدقة لا تتجاوز حد الخادم. WebRTC يخفض الدقة والمعدل تلقائيًا حسب سرعة الشبكة. */
+    private fun beginCapture() {
+        val transceiver = videoTransceiver ?: return
+        if (ended || phase != Phase.Connected || isCameraOn) return
+        val factory = factory(context)
+        val egl = eglBase ?: return
+        val started = runCatching {
+            val enumerator = Camera2Enumerator(context)
+            val name = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) } ?: enumerator.deviceNames.firstOrNull() ?: return@runCatching false
+            val source = videoSource ?: factory.createVideoSource(false).also { videoSource = it }
+            val helper = textureHelper ?: SurfaceTextureHelper.create("MawjaCamera", egl.eglBaseContext).also { textureHelper = it }
+            val camera = enumerator.createCapturer(name, null) ?: return@runCatching false
+            camera.initialize(helper, context.applicationContext, source.capturerObserver)
+            val height = Config.video.maxHeight
+            camera.startCapture(height * 16 / 9, height, Config.video.maxFps)
+            capturer = camera
+            if (localVideoTrack == null) localVideoTrack = factory.createVideoTrack("video0", source)
+            true
+        }.getOrDefault(false)
+        if (!started) {
+            videoNotice = tr("تعذّر تشغيل الكاميرا.", "The camera could not be started.")
+            return
+        }
+        transceiver.sender.setTrack(localVideoTrack, false)
+        applyVideoLimits()
+        weakSamples = 0
+        videoNotice = ""
+        isCameraOn = true
+        socket.send(jsonOf("type" to "video", "on" to true))
+        // الفيديو يُشاهَد والجوال بعيد عن الأذن: مكبّر الصوت إن كان الصوت يخرج من سماعة الأذن
+        if (!isSpeakerOn && CallAudio.onEarpiece()) toggleSpeaker()
+        onChange?.invoke()
+    }
+
+    fun switchCamera() {
+        if (isCameraOn) runCatching { capturer?.switchCamera(null) }
+    }
+
+    private fun stopCamera(notify: Boolean) {
+        if (!isCameraOn) return
+        isCameraOn = false
+        videoTransceiver?.sender?.setTrack(null, false)
+        releaseCapturer()
+        if (notify) socket.send(jsonOf("type" to "video", "on" to false))
+        onChange?.invoke()
+    }
+
+    private fun releaseCapturer() {
+        val camera = capturer ?: return
+        capturer = null
+        runCatching { camera.stopCapture() }
+        runCatching { camera.dispose() }
+    }
+
+    /** التطبيق ذهب إلى الخلفية: الكاميرا تتوقف، والصوت يستمر */
+    fun appMovedToBackground() {
+        if (!isCameraOn) return
+        stopCamera(notify = true)
+        videoNotice = tr("توقفت الكاميرا لأن التطبيق في الخلفية.", "The camera stopped because the app is in the background.")
+    }
+
+    /** سقف الفيديو من إعدادات الخادم، والصوت أولًا: أولوية أعلى لحزم الصوت، والفيديو يتنازل عن دقته ومعدله عند ضيق الشبكة */
+    private fun applyVideoLimits() {
+        runCatching {
+            videoTransceiver?.sender?.let { sender ->
+                val parameters = sender.parameters
+                parameters.degradationPreference = RtpParameters.DegradationPreference.BALANCED
+                val height = Config.video.maxHeight
+                val bitrate = if (height >= 1080) 2_500_000 else if (height >= 720) 1_500_000 else if (height >= 480) 800_000 else 500_000
+                parameters.encodings.forEach { encoding ->
+                    encoding.maxBitrateBps = bitrate
+                    encoding.maxFramerate = Config.video.maxFps
+                }
+                sender.parameters = parameters
+            }
+            pc?.senders?.firstOrNull { it.track()?.kind() == MediaStreamTrack.AUDIO_TRACK_KIND }?.let { sender ->
+                val parameters = sender.parameters
+                parameters.encodings.forEach { encoding ->
+                    encoding.networkPriority = 3 // Priority.HIGH
+                    encoding.bitratePriority = 4.0
+                }
+                sender.parameters = parameters
+            }
+        }
+    }
+
+    /** يُستدعى مع كل قراءة للمسار (كل ثانيتين): يوقف الفيديو إن تحوّل المسار إلى ترحيل غير مسموح للفيديو، أو ضاقت الشبكة عن الصوت والفيديو معًا */
+    private fun enforceVideoPolicy(available: Double?) {
+        if (!isCameraOn) { weakSamples = 0; return }
+        if (isRelayed && !Config.video.relay) {
+            stopCamera(notify = true)
+            videoNotice = relayVideoText
+            return
+        }
+        if (available == null) return
+        weakSamples = if (available < 120_000) weakSamples + 1 else 0
+        if (weakSamples >= 4) {
+            stopCamera(notify = true)
+            videoNotice = tr("أُوقف الفيديو مؤقتًا لضعف الشبكة حفاظًا على الصوت. يمكنك تشغيله عند تحسّنها.", "Video was paused because the network is weak, to protect the audio. You can turn it on again when it improves.")
+        }
+    }
+
+    // المسار المختار فعلًا (بدون عناوين): للواجهة، ولتقرير مجمّع يُرسل للخادم
+
+    /** يقرأ زوج المرشحات المختار فعلًا كل ثانيتين. توفّر الترحيل لا يعني استخدامه: الحكم لنوع المرشّح عند أحد الطرفين. */
+    private fun startStats() {
+        if (statsTimer != null) return
+        statsTimer = object : Runnable {
+            override fun run() {
+                val connection = pc ?: return
+                connection.getStats { report ->
+                    val stats = report.statsMap
+                    val pairID = stats.values.filter { it.type == "transport" }.firstNotNullOfOrNull { it.members["selectedCandidatePairId"] as? String }
+                    val pair = pairID?.let { stats[it] } ?: return@getStats
+                    val local = (pair.members["localCandidateId"] as? String)?.let { stats[it]?.members?.get("candidateType") as? String } ?: return@getStats
+                    val remote = (pair.members["remoteCandidateId"] as? String)?.let { stats[it]?.members?.get("candidateType") as? String } ?: return@getStats
+                    val available = (pair.members["availableOutgoingBitrate"] as? Number)?.toDouble()
+                    main.post {
+                        if (pc !== connection || ended) return@post
+                        val relayed = local == "relay" || remote == "relay"
+                        // المكالمة تُبلَّغ مرة واحدة عند تأسيسها، ثم عند تغيّر المسار فقط. الخادم لا يعدّها مرتين.
+                        if (!pathReported) {
+                            pathReported = true
+                            socket.send(jsonOf("type" to "report", "event" to "connected", "path" to if (relayed) "relay" else "direct"))
+                        } else if (relayed != isRelayed) {
+                            socket.send(jsonOf("type" to "report", "event" to "path", "path" to if (relayed) "relay" else "direct"))
+                        }
+                        if (relayed != isRelayed) isRelayed = relayed
+                        enforceVideoPolicy(available)
+                    }
+                }
+                main.postDelayed(this, 2000)
+            }
+        }.also { main.post(it) }
     }
 
     /** مستوى صوت الميكروفون وصوت الطرف الآخر من إحصاءات WebRTC، كل 0.12 ثانية. أرقام فقط، ولا يُسجَّل أي صوت. */
@@ -349,10 +756,20 @@ class CallSession(private val context: Context, val role: Role, val room: String
     }
 
     private fun closePeer() {
-        levelTimer?.let { main.removeCallbacks(it) }
-        levelTimer = null
+        cancel(levelTimer); levelTimer = null
+        cancel(statsTimer); statsTimer = null
+        cancel(restartDeadline); restartDeadline = null
+        cancel(disconnectTimer); disconnectTimer = null
         cancelAttemptTimer()
         generation++ // استدعاءات الاتصال المغلق تُتجاهل
+        if (isCameraOn) {
+            isCameraOn = false
+            releaseCapturer()
+        }
+        isRemoteVideoOn = false
+        videoAvailable = false
+        remoteVideoTrack = null
+        videoTransceiver = null
         pc?.dispose()
         pc = null
     }
@@ -363,6 +780,16 @@ class CallSession(private val context: Context, val role: Role, val room: String
         endedAt = System.currentTimeMillis()
         if (notify) socket.send(jsonOf("type" to "end"))
         closePeer()
+        cancel(expiryTimer); expiryTimer = null
+        serverWaiters.clear()
+        servers = null // بيانات الترحيل المؤقتة لا تبقى بعد المكالمة
+        val track = localVideoTrack
+        localVideoTrack = null
+        runCatching { track?.dispose() }
+        runCatching { videoSource?.dispose() }
+        videoSource = null
+        runCatching { textureHelper?.dispose() }
+        textureHelper = null
         audioTrack?.dispose()
         audioTrack = null
         audioSource?.dispose()
@@ -374,6 +801,17 @@ class CallSession(private val context: Context, val role: Role, val room: String
 
     companion object {
         private var sharedFactory: PeerConnectionFactory? = null
+        private var videoFactory = false
+
+        /** سياق الرسم المشترك لمرمّزات الفيديو وعرضه. يُنشأ فقط إن كان الفيديو مفعّلًا من الخادم عند أول مكالمة. */
+        var eglBase: EglBase? = null
+            private set
+
+        /** هل حُمّلت مرمّزات الفيديو مع المصنع؟ تفعيل الفيديو من الخادم بعد أول مكالمة يسري عند الفتح التالي للتطبيق. */
+        private fun videoCapable(context: Context): Boolean {
+            factory(context)
+            return videoFactory
+        }
 
         /** مصنع واحد للتطبيق كله، يُنشأ عند أول مكالمة */
         private fun factory(context: Context): PeerConnectionFactory {
@@ -384,7 +822,17 @@ class CallSession(private val context: Context, val role: Role, val room: String
                 .setUseHardwareAcousticEchoCanceler(true)
                 .setUseHardwareNoiseSuppressor(true)
                 .createAudioDeviceModule()
-            return PeerConnectionFactory.builder().setAudioDeviceModule(audio).createPeerConnectionFactory().also {
+            val builder = PeerConnectionFactory.builder().setAudioDeviceModule(audio)
+            // مرمّزات الفيديو بتسريع العتاد (MediaCodec) مع بديل برمجي. لا تُحمَّل والفيديو متوقف، فلا يتغير شيء في المكالمات الصوتية.
+            if (Config.video.enabled) {
+                runCatching { EglBase.create() }.getOrNull()?.let { egl ->
+                    eglBase = egl
+                    builder.setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
+                        .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
+                    videoFactory = true
+                }
+            }
+            return builder.createPeerConnectionFactory().also {
                 audio.release() // المصنع يحتفظ بمرجعه
                 sharedFactory = it
             }

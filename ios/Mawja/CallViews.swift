@@ -1,4 +1,5 @@
 import SwiftUI
+import WebRTC
 
 // الدعوة الواردة تعرضها شاشة مكالمات النظام (CallKit)، حتى على شاشة القفل.
 
@@ -10,9 +11,31 @@ struct CallView: View {
     var body: some View {
         ZStack {
             AppBackground()
+            // فيديو الطرف الآخر يملأ الشاشة حين يشغّل كاميرته، وصورتك في زاوية صغيرة
+            if showsRemoteVideo, let track = call.remoteVideoTrack {
+                VideoView(track: track).ignoresSafeArea()
+                LinearGradient(colors: [.black.opacity(0.55), .clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+            }
+            if call.isCameraOn, !isEnded, let track = call.localVideoTrack {
+                VideoView(track: track, mirrored: true)
+                    .frame(width: 104, height: 150)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Brand.text.opacity(0.25), lineWidth: 1))
+                    .overlay(alignment: .bottomTrailing) {
+                        Button { call.switchCamera() } label: {
+                            Image(systemName: "arrow.triangle.2.circlepath.camera.fill").font(.system(size: 15))
+                                .foregroundStyle(.white).padding(8).background(.black.opacity(0.45), in: Circle())
+                        }
+                        .accessibilityLabel(tr("تبديل الكاميرا", "Switch camera"))
+                        .padding(6)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(.top, 58).padding(.horizontal, 16)
+                    .environment(\.layoutDirection, .leftToRight)
+            }
             VStack(spacing: 0) {
                 Text(call.peerName)
-                    .font(.tajawal(size: 42, weight: .bold))
+                    .font(.tajawal(size: showsRemoteVideo ? 26 : 42, weight: .bold))
                     .foregroundStyle(Brand.text)
                     .multilineTextAlignment(.center)
                     .padding(.top, 64)
@@ -21,7 +44,8 @@ struct CallView: View {
                 if call.phase == .connected {
                     HStack(spacing: 6) {
                         Circle().fill(Brand.glow).frame(width: 6, height: 6)
-                        Text(tr("اتصال مباشر بين الجوالين", "Direct phone-to-phone connection")).font(.tajawal(.caption)).foregroundStyle(Brand.glow)
+                        Text(call.isRelayed ? tr("اتصال مشفّر عبر خادم ترحيل", "Encrypted connection through a relay server")
+                             : tr("اتصال مباشر بين الجوالين", "Direct phone-to-phone connection")).font(.tajawal(.caption)).foregroundStyle(Brand.glow)
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
@@ -29,8 +53,18 @@ struct CallView: View {
                     .padding(.top, 12)
                 }
                 // الموجة تتحرك مع صوت الطرفين أثناء المكالمة، وتسكن عند الانتهاء
+                if !call.videoNotice.isEmpty, !isEnded {
+                    Text(call.videoNotice)
+                        .font(.tajawal(.footnote)).foregroundStyle(Brand.text.opacity(0.85))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .glass(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .padding(.top, 10).padding(.horizontal, 24)
+                }
                 Group {
-                    if isEnded {
+                    if showsRemoteVideo {
+                        Color.clear
+                    } else if isEnded {
                         WaveRibbon(mirrored: Lang.current == .en, animated: false).opacity(0.35)
                     } else {
                         VoiceWave(meter: call.meter, mirrored: Lang.current == .en)
@@ -45,7 +79,7 @@ struct CallView: View {
                         .padding(.horizontal, 24)
                         .padding(.bottom, 54)
                 } else {
-                    HStack(spacing: 46) {
+                    HStack(spacing: call.videoAvailable ? 30 : 46) {
                         CallButton(title: call.isMuted ? tr("إلغاء الكتم", "Unmute") : tr("كتم", "Mute"),
                                    systemImage: call.isMuted ? "mic.slash.fill" : "mic.fill",
                                    background: call.isMuted ? Brand.text : Brand.text.opacity(0.10),
@@ -53,6 +87,13 @@ struct CallView: View {
                         CallButton(title: tr("مكبّر الصوت", "Speaker"), systemImage: "speaker.wave.2.fill",
                                    background: call.isSpeakerOn ? Brand.text : Brand.text.opacity(0.10),
                                    foreground: call.isSpeakerOn ? Brand.ink : Brand.text) { call.toggleSpeaker() }
+                        // زر الكاميرا يظهر فقط حين يدعم الطرفان الفيديو والخادم يسمح به. كاميرتك لا تعمل إلا بضغطتك.
+                        if call.videoAvailable {
+                            CallButton(title: call.isCameraOn ? tr("إيقاف الكاميرا", "Camera off") : tr("الكاميرا", "Camera"),
+                                       systemImage: call.isCameraOn ? "video.fill" : "video.slash.fill",
+                                       background: call.isCameraOn ? Brand.text : Brand.text.opacity(0.10),
+                                       foreground: call.isCameraOn ? Brand.ink : Brand.text) { call.toggleCamera() }
+                        }
                     }
                     .padding(.bottom, 26)
                     CallButton(title: tr("إنهاء", "End"), systemImage: "phone.down.fill", background: Brand.decline, foreground: .white, size: 72) { model.hangUp() }
@@ -68,6 +109,8 @@ struct CallView: View {
         if case .ended = call.phase { return true }
         return false
     }
+
+    private var showsRemoteVideo: Bool { call.isRemoteVideoOn && !isEnded && call.remoteVideoTrack != nil }
 
     @ViewBuilder
     private var status: some View {
@@ -127,6 +170,36 @@ struct VoiceWave: View {
             }
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// عرض مسار فيديو من WebRTC (Metal، بتسريع العتاد). لا يُسجَّل شيء: الإطارات تُعرض فقط.
+struct VideoView: UIViewRepresentable {
+    let track: RTCVideoTrack
+    var mirrored = false
+
+    final class Coordinator { var track: RTCVideoTrack? }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> RTCMTLVideoView {
+        let view = RTCMTLVideoView()
+        view.videoContentMode = .scaleAspectFill
+        view.clipsToBounds = true
+        if mirrored { view.transform = CGAffineTransform(scaleX: -1, y: 1) }
+        track.add(view)
+        context.coordinator.track = track
+        return view
+    }
+
+    func updateUIView(_ view: RTCMTLVideoView, context: Context) {
+        guard context.coordinator.track !== track else { return }
+        context.coordinator.track?.remove(view)
+        track.add(view)
+        context.coordinator.track = track
+    }
+
+    static func dismantleUIView(_ view: RTCMTLVideoView, coordinator: Coordinator) {
+        coordinator.track?.remove(view)
     }
 }
 

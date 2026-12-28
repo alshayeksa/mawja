@@ -5,10 +5,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.LayoutDirection
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 
-/** إعدادات ثابتة. قرار المشروع الحالي: STUN فقط، بلا TURN أو SFU، فالصوت لا يمر بأي خادم. */
+/** إعدادات ثابتة. المسار المباشر هو الأصل (STUN)، والترحيل احتياط ببيانات مؤقتة من الخادم لكل مكالمة. لا SFU. */
 object Config {
     const val HOST = "mawja.alshaye.ai"
     /** احتياط فقط: القائمة الفعلية يرسلها الخادم في /update (انظر iceServers) */
@@ -19,9 +28,13 @@ object Config {
     const val MAX_NAME_LENGTH = 40
     const val DEVELOPER_SITE = "https://alshaye.ai"
     const val UPDATE_URL = "https://$HOST/update"
+    const val TURN_URL = "https://$HOST/turn"
 
     fun userChannelURL(id: String) = "wss://$HOST/user/$id"
-    fun roomURL(room: String, role: String) = "wss://$HOST/room/$room?role=$role"
+
+    /** v=2: النسخة ترسل تقرير المسار وتعود إلى الغرفة برمزها إن انقطع التنسيق. النظام ونوع الشبكة للإحصاءات المجمّعة. */
+    fun roomURL(room: String, role: String, net: String, token: String? = null) =
+        "wss://$HOST/room/$room?role=$role&v=2&platform=android&net=$net" + (token?.let { "&token=$it" } ?: "")
 
     /** صفحتا الخصوصية والدعم على الموقع بلغة الواجهة */
     val privacyURL get() = "https://$HOST/${if (L10n.current == Lang.AR) "" else "en/"}privacy/"
@@ -74,19 +87,95 @@ object Config {
             return list?.takeIf { it.isNotEmpty() } ?: listOf(IceServer(stunServers))
         }
 
-    /** يحفظ القائمة من رد /update. الرد الخالي أو غير الصالح يُتجاهل وتبقى القائمة السابقة. */
+    /**
+     * يحفظ قائمة STUN من رد /update. الرد الخالي أو غير الصالح يُتجاهل وتبقى القائمة السابقة.
+     * لا يُحفظ هنا عنوان ترحيل ولا بيانات دخول: تلك تأتي لكل مكالمة من /turn وتبقى في الذاكرة.
+     */
     fun saveIceServers(array: JSONArray?) {
-        if (array == null || parseIceServers(array).isEmpty()) return
-        LocalStore.prefs.edit().putString(ICE_SERVERS_KEY, array.toString()).apply()
+        val list = parseIceServers(array ?: return, allowRelay = false)
+        if (list.isEmpty()) return
+        val clean = JSONArray()
+        list.forEach { clean.put(JSONObject().put("urls", JSONArray(it.urls))) }
+        LocalStore.prefs.edit().putString(ICE_SERVERS_KEY, clean.toString()).apply()
     }
 
-    private fun parseIceServers(array: JSONArray): List<IceServer> = (0 until array.length()).mapNotNull { i ->
+    fun parseIceServers(array: JSONArray, allowRelay: Boolean = false): List<IceServer> = (0 until array.length()).mapNotNull { i ->
         val item = array.optJSONObject(i) ?: return@mapNotNull null
         val raw = item.optJSONArray("urls")?.let { a -> (0 until a.length()).map { a.optString(it) } }
             ?: listOf(item.optString("urls"))
-        val urls = raw.filter { it.startsWith("stun:") || it.startsWith("turn:") || it.startsWith("turns:") }
+        val urls = raw.filter { it.startsWith("stun:") || (allowRelay && (it.startsWith("turn:") || it.startsWith("turns:"))) }
         if (urls.isEmpty()) return@mapNotNull null
+        if (!allowRelay) return@mapNotNull IceServer(urls)
         IceServer(urls, item.optString("username").ifEmpty { null }, item.optString("credential").ifEmpty { null })
+    }
+
+    // الفيديو
+
+    /** إعدادات الفيديو كما يحددها الخادم (في /update وفي رد /turn). أعلام عامة تُحفظ ليُعرف وجود الفيديو قبل المكالمة. */
+    data class VideoSettings(val enabled: Boolean = false, val maxHeight: Int = 720, val maxFps: Int = 24, val relay: Boolean = false)
+
+    val video: VideoSettings
+        get() {
+            val prefs = LocalStore.prefs
+            return VideoSettings(prefs.getBoolean("video.enabled", false), prefs.getInt("video.maxHeight", 720),
+                prefs.getInt("video.maxFps", 24), prefs.getBoolean("video.relay", false))
+        }
+
+    fun saveVideo(info: JSONObject?) {
+        if (info == null) return
+        LocalStore.prefs.edit()
+            .putBoolean("video.enabled", info.optBoolean("enabled", false))
+            .putBoolean("video.relay", info.optBoolean("relay", false))
+            .putInt("video.maxHeight", info.optInt("maxHeight", 720).takeIf { it in 240..1080 } ?: 720)
+            .putInt("video.maxFps", info.optInt("maxFps", 24).takeIf { it in 10..30 } ?: 24)
+            .apply()
+    }
+}
+
+/**
+ * خوادم ICE لمكالمة واحدة من POST /turn. بيانات الترحيل المؤقتة تبقى في الذاكرة حتى تنتهي المكالمة، ولا تُحفظ أبدًا.
+ */
+class CallServers(val servers: List<Config.IceServer>, val hasRelay: Boolean, val expiresAt: Long?) {
+    /** صلاحية بيانات الترحيل تنتهي خلال هذه المدة (أو لا ترحيل أصلًا) */
+    fun needsRefresh(withinMs: Long) = !hasRelay || expiresAt == null || expiresAt - System.currentTimeMillis() < withinMs
+
+    companion object {
+        private val client by lazy { JsonSocket.client.newBuilder().callTimeout(6, TimeUnit.SECONDS).build() }
+        private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+        /** يطلبها بهوية الجهاز. أي عطل يعيد null، فتُستعمل قائمة STUN وتستمر محاولة المسار المباشر. النتيجة على الخيط الرئيسي. */
+        fun fetch(identity: Identity, room: String, completion: (CallServers?) -> Unit) {
+            val body = jsonOf("id" to identity.id, "key" to identity.key, "room" to room).toString().toRequestBody("application/json".toMediaType())
+            val request = Request.Builder().url(Config.TURN_URL).post(body).header("Cache-Control", "no-store").build()
+            client.newCall(request).enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) { main.post { completion(null) } }
+                override fun onResponse(call: Call, response: Response) {
+                    val result = response.use {
+                        if (it.code != 200) return@use null
+                        val info = runCatching { JSONObject(it.body.string()) }.getOrNull() ?: return@use null
+                        Config.saveVideo(info.optJSONObject("video"))
+                        val list = Config.parseIceServers(info.optJSONArray("iceServers") ?: JSONArray(), allowRelay = true)
+                        if (list.isEmpty()) return@use null
+                        val relay = info.optBoolean("turn", false) && list.any { server -> server.credential != null }
+                        CallServers(list, relay, if (relay) System.currentTimeMillis() + info.optLong("ttl", 7200) * 1000 else null)
+                    }
+                    main.post { completion(result) }
+                }
+            })
+        }
+    }
+}
+
+/** نوع الشبكة الحالي (Wi‑Fi أو بيانات الجوال) للإحصاءات المجمّعة. لا يقرأ أي عنوان. */
+object NetworkKind {
+    fun current(context: android.content.Context): String {
+        val manager = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return "other"
+        val capabilities = runCatching { manager.getNetworkCapabilities(manager.activeNetwork) }.getOrNull() ?: return "other"
+        return when {
+            capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "cell"
+            else -> "other"
+        }
     }
 }
 

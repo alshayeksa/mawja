@@ -24,6 +24,11 @@ class MainActivity : ComponentActivity() {
         microphoneCallback = callback
         microphoneLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
+    private var cameraCallback: ((Boolean) -> Unit)? = null
+    private val cameraLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        cameraCallback?.invoke(granted)
+        cameraCallback = null
+    }
     private val firstRunLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
     private var answerOnResume = false
 
@@ -31,6 +36,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         AppModel.microphoneRequester = requester
+        AppModel.cameraRequester = { callback ->
+            cameraCallback = callback
+            cameraLauncher.launch(Manifest.permission.CAMERA)
+        }
         showOverLockScreen(AppModel.incoming != null || AppModel.call != null)
         if (savedInstanceState == null) handle(intent)
         requestPermissionsOnFirstRun()

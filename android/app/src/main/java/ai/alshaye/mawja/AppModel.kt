@@ -189,6 +189,7 @@ object AppModel {
 
     fun deactivate() {
         isActive = false
+        call?.appMovedToBackground() // الكاميرا لا تعمل والتطبيق في الخلفية؛ الصوت يستمر
         presenceLoop?.let { main.removeCallbacks(it) }
         presenceLoop = null
         // رنين بدأ والتطبيق ظاهر ثم خرج المستخدم: يكمل بإشعار المكالمة الواردة
@@ -478,7 +479,7 @@ object AppModel {
     // سير المكالمة
 
     private fun startCall(role: CallSession.Role, room: String, peerID: String, peerName: String) {
-        val session = CallSession(app, role, room, peerName)
+        val session = CallSession(app, role, room, peerName, identity)
         call = session
         currentPeer = Peer(peerID, peerName, System.currentTimeMillis())
         session.onChange = { callChanged(session) }
@@ -778,6 +779,7 @@ object AppModel {
                 val info = response.use { runCatching { JSONObject(it.body.string()) }.getOrNull() } ?: return
                 if (!info.has("serviceOn") && !info.has("minBuild")) return
                 Config.saveIceServers(info.optJSONArray("iceServers"))
+                Config.saveVideo(info.optJSONObject("video"))
                 val minBuild = info.optInt("minBuildAndroid", 0)
                 val link = info.string("urlAndroid")?.takeIf { it.isNotEmpty() } ?: Config.UPDATE_URL
                 val serviceOn = info.optBoolean("serviceOn", true)
@@ -822,6 +824,15 @@ object AppModel {
 
     private val micDeniedText
         get() = tr("يحتاج موجة إلى الميكروفون لإجراء المكالمات. فعّله من الإعدادات ← التطبيقات ← موجة ← الأذونات.", "Mawja needs the microphone to make calls. Enable it in Settings > Apps > Mawja > Permissions.")
+
+    /** إذن الكاميرا يُطلب عند أول ضغطة على زر الكاميرا في مكالمة، لا قبلها */
+    var cameraRequester: (((Boolean) -> Unit) -> Unit)? = null
+
+    fun requestCamera(completion: (Boolean) -> Unit) {
+        if (app.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) return completion(true)
+        val requester = cameraRequester
+        if (requester != null) requester(completion) else completion(false)
+    }
 
     private fun requestMicrophone(completion: (Boolean) -> Unit) {
         if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {

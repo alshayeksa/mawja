@@ -29,7 +29,20 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VideocamOff
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.viewinterop.AndroidView
+import org.webrtc.RendererCommon
+import org.webrtc.SurfaceViewRenderer
+import org.webrtc.VideoTrack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -90,11 +103,31 @@ fun CallScreen(call: CallSession) {
     // زر الرجوع لا يغلق المكالمة؛ الإنهاء بزره
     BackHandler {}
 
+    val remoteTrack = call.remoteVideoTrack
+    val localTrack = call.localVideoTrack
+    val showsRemote = call.isRemoteVideoOn && !ended && remoteTrack != null
     Box(Modifier.fillMaxSize().blockTouches()) {
         AppBackground()
+        // فيديو الطرف الآخر يملأ الشاشة حين يشغّل كاميرته، وصورتك في زاوية صغيرة
+        if (showsRemote && remoteTrack != null) {
+            VideoView(remoteTrack, Modifier.fillMaxSize(), mirrored = false, overlay = false)
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent, Color.Black.copy(alpha = 0.65f)))))
+        }
+        if (call.isCameraOn && !ended && localTrack != null) {
+            Box(Modifier.fillMaxSize().systemBarsPadding().padding(top = 16.dp, start = 16.dp, end = 16.dp), contentAlignment = if (LocalLayoutDirection.current == LayoutDirection.Rtl) Alignment.TopStart else Alignment.TopEnd) {
+                Box(Modifier.size(104.dp, 150.dp).clip(RoundedCornerShape(16.dp)).border(1.dp, Brand.text.copy(alpha = 0.25f), RoundedCornerShape(16.dp))) {
+                    VideoView(localTrack, Modifier.fillMaxSize(), mirrored = true, overlay = true)
+                    Box(
+                        Modifier.align(Alignment.BottomEnd).padding(6.dp).size(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+                            .clickable(role = Role.Button, onClickLabel = tr("تبديل الكاميرا", "Switch camera")) { call.switchCamera() },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Icons.Filled.Cameraswitch, tr("تبديل الكاميرا", "Switch camera"), tint = Color.White, modifier = Modifier.size(18.dp)) }
+                }
+            }
+        }
         Column(Modifier.fillMaxSize().systemBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                call.peerName, style = tajawal(42, FontWeight.Bold), textAlign = TextAlign.Center,
+                call.peerName, style = tajawal(if (showsRemote) 26 else 42, FontWeight.Bold), textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 64.dp).padding(horizontal = 24.dp),
             )
             CallStatus(call, Modifier.padding(top = 2.dp).padding(horizontal = 24.dp))
@@ -105,12 +138,24 @@ fun CallScreen(call: CallSession) {
                 ) {
                     Box(Modifier.size(6.dp).background(Brand.glow, CircleShape))
                     Spacer(Modifier.width(6.dp))
-                    Text(tr("اتصال مباشر بين الجوالين", "Direct phone-to-phone connection"), style = tajawal(12, color = Brand.glow))
+                    Text(
+                        if (call.isRelayed) tr("اتصال مشفّر عبر خادم ترحيل", "Encrypted connection through a relay server")
+                        else tr("اتصال مباشر بين الجوالين", "Direct phone-to-phone connection"),
+                        style = tajawal(12, color = Brand.glow),
+                    )
                 }
+            }
+            if (call.videoNotice.isNotEmpty() && !ended) {
+                Text(
+                    call.videoNotice, style = tajawal(13, color = Brand.text.copy(alpha = 0.85f)), textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 10.dp).padding(horizontal = 24.dp).glass(RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
+                )
             }
             // الموجة تتحرك أثناء الاتصال والمكالمة، وتسكن عند الانتهاء
             // أثناء المكالمة موجتان تتحركان مع صوت الطرفين: موجتي بلون السمة وموجة الطرف الآخر بالأزرق
-            if (phase == CallSession.Phase.Connected) {
+            if (showsRemote) {
+                Spacer(Modifier.height(172.dp))
+            } else if (phase == CallSession.Phase.Connected) {
                 VoiceWave(call.meter, Modifier.fillMaxWidth().padding(top = 22.dp).height(150.dp), mirrored = L10n.current == Lang.EN)
             } else {
                 WaveRibbon(
@@ -122,7 +167,7 @@ fun CallScreen(call: CallSession) {
             if (ended) {
                 PrimaryButton(tr("إغلاق", "Close"), Modifier.padding(horizontal = 24.dp).padding(bottom = 54.dp)) { AppModel.hangUp() }
             } else {
-                Row(Modifier.padding(bottom = 26.dp), horizontalArrangement = Arrangement.spacedBy(46.dp)) {
+                Row(Modifier.padding(bottom = 26.dp), horizontalArrangement = Arrangement.spacedBy(if (call.videoAvailable) 30.dp else 46.dp)) {
                     CallButton(
                         if (call.isMuted) tr("إلغاء الكتم", "Unmute") else tr("كتم", "Mute"),
                         if (call.isMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
@@ -134,6 +179,15 @@ fun CallScreen(call: CallSession) {
                         background = if (call.isSpeakerOn) Brand.text else Brand.text.copy(alpha = 0.10f),
                         foreground = if (call.isSpeakerOn) Brand.ink else Brand.text,
                     ) { call.toggleSpeaker() }
+                    // زر الكاميرا يظهر فقط حين يدعم الطرفان الفيديو والخادم يسمح به. كاميرتك لا تعمل إلا بضغطتك.
+                    if (call.videoAvailable) {
+                        CallButton(
+                            if (call.isCameraOn) tr("إيقاف الكاميرا", "Camera off") else tr("الكاميرا", "Camera"),
+                            if (call.isCameraOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
+                            background = if (call.isCameraOn) Brand.text else Brand.text.copy(alpha = 0.10f),
+                            foreground = if (call.isCameraOn) Brand.ink else Brand.text,
+                        ) { call.toggleCamera() }
+                    }
                 }
                 CallButton(tr("إنهاء", "End"), Icons.Filled.CallEnd, background = Brand.decline, foreground = Color.White, size = 72.dp, modifier = Modifier.padding(bottom = 44.dp)) {
                     AppModel.hangUp()
@@ -194,6 +248,32 @@ fun IncomingCallScreen(invite: IncomingInvite) {
             }
         }
     }
+}
+
+/** عرض مسار فيديو من WebRTC (بتسريع العتاد). لا يُسجَّل شيء: الإطارات تُعرض فقط. */
+@Composable
+private fun VideoView(track: VideoTrack, modifier: Modifier, mirrored: Boolean, overlay: Boolean) {
+    val egl = CallSession.eglBase ?: return
+    val holder = remember { arrayOfNulls<SurfaceViewRenderer>(1) }
+    AndroidView(
+        modifier = modifier,
+        factory = { context ->
+            SurfaceViewRenderer(context).apply {
+                init(egl.eglBaseContext, null)
+                setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
+                setMirror(mirrored)
+                setEnableHardwareScaler(true)
+                setZOrderMediaOverlay(overlay)
+                holder[0] = this
+            }
+        },
+    )
+    DisposableEffect(track) {
+        val renderer = holder[0]
+        if (renderer != null) runCatching { track.addSink(renderer) }
+        onDispose { if (renderer != null) runCatching { track.removeSink(renderer) } }
+    }
+    DisposableEffect(Unit) { onDispose { runCatching { holder[0]?.release() }; holder[0] = null } }
 }
 
 /** زر دائري في شاشة المكالمة مع عنوان تحته */

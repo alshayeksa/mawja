@@ -43,6 +43,17 @@ object CallAudio {
         setSpeaker(false)
     }
 
+    /** هل يخرج الصوت الآن من سماعة الأذن (لا من سماعة رأس أو بلوتوث)؟ */
+    fun onEarpiece(): Boolean {
+        val manager = audio ?: return false
+        if (Build.VERSION.SDK_INT >= 31) {
+            val type = manager.communicationDevice?.type ?: return true
+            return type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+        }
+        @Suppress("DEPRECATION")
+        return !manager.isSpeakerphoneOn && !manager.isBluetoothScoOn && !manager.isWiredHeadsetOn
+    }
+
     fun setSpeaker(on: Boolean) {
         val manager = audio ?: return
         if (Build.VERSION.SDK_INT >= 31) {

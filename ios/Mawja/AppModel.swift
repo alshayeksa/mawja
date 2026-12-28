@@ -137,6 +137,7 @@ final class AppModel: ObservableObject {
             self.incomingPush(payload, completion: completion)
         }
         push.start()
+        NetworkKind.warmUp()
         // المحادثات ترسل عبر قناة المستخدم نفسها. تغيّرها يحدّث الواجهات التي تراقب AppModel (شارة غير المقروء).
         chat.myID = { [weak self] in self?.identity.id ?? "" }
         chat.transmit = { [weak self] message in
@@ -174,6 +175,7 @@ final class AppModel: ObservableObject {
     }
 
     func deactivate() {
+        call?.appMovedToBackground() // الكاميرا لا تعمل والتطبيق في الخلفية؛ الصوت يستمر
         UNUserNotificationCenter.current().setBadgeCount(chat.totalUnread)
         isActive = false
         presenceLoop?.cancel()
@@ -503,7 +505,7 @@ final class AppModel: ObservableObject {
     // MARK: سير المكالمة
 
     private func startCall(role: CallSession.Role, room: String, peerID: String, peerName: String) {
-        let session = CallSession(role: role, room: room, peerName: peerName)
+        let session = CallSession(role: role, room: room, peerName: peerName, identity: identity)
         call = session
         currentPeer = (peerID, peerName, Date())
         endReported = false
@@ -834,6 +836,7 @@ final class AppModel: ObservableObject {
             guard let data, let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let minBuild = info["minBuild"] as? Int else { return }
             Config.saveIceServers(info["iceServers"])
+            Config.saveVideo(info["video"])
             let current = Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0
             let link = URL(string: info["url"] as? String ?? "") ?? Config.updateURL
             let serviceOn = info["serviceOn"] as? Bool ?? true
