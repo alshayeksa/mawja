@@ -486,7 +486,9 @@ async function refreshTurnUsage(env) {
   const result = await (await settingsStub(env).fetch("https://settings/turn-usage", { method: "POST", body: JSON.stringify(patch) })).json();
   for (const level of result.alerts || []) {
     const used = (result.usage.bytes / GB).toFixed(1);
-    await sendAlert(env, level === "blocked"
+    await sendAlert(env, level === "unknown"
+      ? `موجة: ${LEVEL_TEXT.unknown} — تعذّرت قراءة استهلاك الترحيل أكثر من 6 ساعات، وأُوقف إصدار بيانات ترحيل جديدة حتى تعود القراءة. المكالمات المباشرة مستمرة.`
+      : level === "blocked"
       ? `موجة: ${LEVEL_TEXT.blocked} — استهلاك الترحيل بلغ ${used} GB هذا الشهر، وأُوقف إصدار بيانات ترحيل جديدة. المكالمات المباشرة مستمرة.`
       : `موجة: ${LEVEL_TEXT[level]} — استهلاك الترحيل بلغ ${used} GB هذا الشهر.`);
   }
@@ -1307,7 +1309,14 @@ export class Settings extends DurableObject {
     const path = new URL(request.url).pathname;
     const storage = this.ctx.storage;
     if (path === "/set") {
-      await storage.put("forceUpdate", normalizeSettings(await request.json()));
+      const before = normalizeSettings((await storage.get("forceUpdate")) || {});
+      const next = normalizeSettings(await request.json());
+      await storage.put("forceUpdate", next);
+      // تغيّرت الحدود: يُعاد تسليح التنبيهات، فبلوغ الحد الجديد ينبّه من جديد
+      if (["turnWarnGB", "turnCriticalGB", "turnLimitGB"].some((k) => before[k] !== next[k])) {
+        const turn = await storage.get("turn");
+        if (turn?.alerted) await storage.put("turn", { ...turn, alerted: { month: turn.alerted.month, ...(turn.alerted.unknown ? { unknown: true } : {}) } });
+      }
       return new Response(null, { status: 204 });
     }
     // حالة استهلاك الترحيل: { month, bytes, ingress, daily, okAt, error, alerted: { warn, critical, blocked }, hour, day }
@@ -1320,10 +1329,15 @@ export class Settings extends DurableObject {
       const level = turnLevel(settings, usage);
       const alerts = [];
       const alerted = usage.alerted?.month === usage.month ? usage.alerted : { month: usage.month };
+      let top = null;
       for (const step of ["warn", "critical", "blocked"]) {
         const reached = level === step || (step === "warn" && (level === "critical" || level === "blocked")) || (step === "critical" && level === "blocked");
-        if (reached && !alerted[step]) { alerted[step] = true; alerts.push(step); }
+        if (reached && !alerted[step]) { alerted[step] = true; top = step; }
       }
+      if (top) alerts.push(top); // قفزة تتجاوز أكثر من مستوى: تنبيه واحد بأعلاها
+      // تعذّر القياس والترحيل مفعّل: الإصدار متوقف، فيُنبَّه مرة حتى تعود القراءة
+      if (level === "unknown" && settings.turnEnabled) { if (!alerted.unknown) { alerted.unknown = true; alerts.push("unknown"); } }
+      else if (level !== "unknown") delete alerted.unknown;
       usage.alerted = alerted;
       await storage.put("turn", usage);
       return Response.json({ usage, level, alerts });

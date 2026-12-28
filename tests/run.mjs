@@ -1079,6 +1079,10 @@ async function turnTests({ createServer, token, save }) {
       assert(raised.ok && (await ask()).turn === true, "raising the limit resumes issuing");
       await save(token(), { section: "turn-limits", turnWarnGB: "500", turnCriticalGB: "700", turnLimitGB: "800", turnAudio: "1" });
       assert((await ask()).reason === "quota", "limit restored");
+      await refresh();
+      assert(cf.alerts.length === 4 && cf.alerts[3].includes("أُوقف إصدار"), "changing the limits re-arms the alerts, one alert for the highest level: " + JSON.stringify(cf.alerts));
+      await refresh();
+      assert(cf.alerts.length === 4, "re-armed alert fires once");
       cf.graphqlFail = true;
       html = await refresh();
       cf.graphqlFail = false;
