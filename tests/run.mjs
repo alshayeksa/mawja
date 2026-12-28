@@ -3,6 +3,12 @@
 //  2) مكالمات WebRTC حقيقية بين متصفحين (Chrome أو Edge) بميكروفون وهمي على نفس الجهاز
 // ملاحظة: كل هذا على جهاز واحد، فلا يثبت عبور NAT بين شبكتين مختلفتين.
 import { spawn, execSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// تخزين جديد لكل تشغيل: حالة تشغيل سابق (مثل «نُبِّه عن الحصة هذا الشهر») لا تؤثر في النتيجة
+const STATE_DIR = mkdtempSync(join(tmpdir(), "mawja-test-"));
 
 const PORT = Number(process.env.TEST_PORT) || 8799;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -26,7 +32,7 @@ const roomId = () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toS
 // ---------- wrangler dev ----------
 function startDev(extraArgs = []) {
   return new Promise((resolve, reject) => {
-    const proc = spawn("npx", ["wrangler", "dev", "--ip", "127.0.0.1", "--port", String(PORT), ...extraArgs], {
+    const proc = spawn("npx", ["wrangler", "dev", "--ip", "127.0.0.1", "--port", String(PORT), "--persist-to", JSON.stringify(STATE_DIR), ...extraArgs], {
       shell: true, env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
     });
     let out = "";

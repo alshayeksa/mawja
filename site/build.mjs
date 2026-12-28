@@ -24,7 +24,7 @@ const PLAY_URL = {
 };
 // شارة PeerPush في تذييل الرئيسية: الصورة نسخة محلية لأن الموقع لا يحمّل شيئًا من أطراف ثالثة
 const PEERPUSH_URL = "https://peerpush.com/p/mawja-direct-calls-ewnk";
-const UPDATED = { ar: "26 نوفمبر 2026", en: "November 26, 2026" };
+const UPDATED = { ar: "28 ديسمبر 2026", en: "December 28, 2026" };
 
 const paths = {
   ar: { home: "/", privacy: "/privacy/", support: "/support/", terms: "/terms/" },
@@ -117,7 +117,7 @@ const privacy = {
       ["ما لا نجمعه", [
         "لا حساب ولا تسجيل: لا نطلب رقم جوال ولا بريدًا ولا كلمة سر.",
         "لا نقرأ جهات الاتصال في جوالك ولا موقعك ولا صورك.",
-        "لا نسجّل المكالمات ولا نحتفظ بمحتواها. الصوت لا يمر بخادمنا.",
+        "لا نسجّل الصوت ولا الفيديو ولا نخزّنهما. المكالمة تنتقل مباشرة بين الجهازين متى أمكن، وإن تعذّر ذلك قد تمر مشفّرة عبر خادم ترحيل لا يملك مفاتيحها (التفاصيل أدناه).",
         "لا إعلانات، ولا تتبّع إعلاني، ولا أدوات تحليل من أطراف أخرى، ولا نبيع أي بيانات. نحتفظ بإحصاءات استخدام مجمّعة نشرحها أدناه.",
       ]],
       ["ما يبقى في جوالك فقط", [
@@ -129,6 +129,7 @@ const privacy = {
         "مفتاح سري ينشئه التطبيق ويحفظه في سلسلة المفاتيح (Keychain) في الآيفون، ومشفّرًا بمفتاح في Android Keystore في أندرويد. يرسله التطبيق إلى الخادم عبر اتصال مشفّر عند كل اتصال ليثبت أن المعرّف لك. الخادم يحتفظ ببصمة مشفّرة (hash) للمفتاح فقط، لا بالمفتاح نفسه.",
         "اسم العرض الذي تكتبه محفوظ في جوالك. عند الدعوة أو الاتصال أو الإضافة يُرسل مع معرّفك إلى الطرف الآخر عبر خادمنا، وهو أيضًا جزء من رابط الدعوة الذي تشاركه. الخادم يمرّره ولا يخزّنه.",
         "رسائل إعداد المكالمة بين الجهازين تمر عبر الخادم ولا تُخزَّن.",
+        "قبل كل مكالمة يطلب التطبيق من الخادم عناوين خوادم الاتصال، ويثبت هويته بمعرّفه ومفتاحه. إن كان الترحيل متاحًا يعيد الخادم بيانات دخول مؤقتة لخادم الترحيل، تبقى في ذاكرة التطبيق حتى تنتهي المكالمة ولا تُحفظ في الجوال. ولهذا يحتفظ الخادم ساعات قليلة برقم غرفة المكالمة مع معرّف كل من طرفيها، وباسم المستخدم المؤقت لخادم الترحيل حتى تنتهي المكالمة ليلغيه.",
         "رمز إشعارات المكالمات لجهازك، ليصلك الاتصال والتطبيق مغلق. عند ورود اتصال نرسل إشعارًا يحمل معرّف المتصل واسمه ورقم غرفة المكالمة، عبر خدمة Apple للإشعارات في الآيفون، وعبر Firebase Cloud Messaging من Google في أندرويد. نحتفظ بآخر رمز فقط، ويُستبدل أو يُحذف عند تغيّره.",
         "يسأل التطبيق الخادم عند فتحه عن حالة الخدمة وأحدث إصدار مطلوب.",
         "«متاح للحديث» اختياري. إذا فعّلته يحفظ الخادم مع معرّفك وقت انتهاء الحالة فقط (نصف ساعة)، ثم يتجاهله. ويراك متاحًا من أضافك إلى جهات اتصاله، إلا من حظرته.",
@@ -145,9 +146,14 @@ const privacy = {
         "حتى لا يُعدّ جهازك مرتين في اليوم نحتفظ ببصمة مشفّرة لمعرّفك بمفتاح يتغير كل يوم، وتُحذف مع بداية اليوم التالي.",
         "ما يبقى بعد ذلك أعداد مجمّعة لكل دولة فقط، بلا معرّفات ولا عناوين.",
         "نعدّ كذلك يوميًا لكل دولة عدد الرسائل النصية التي انتظرت في الخادم، بلا محتوى ولا معرّفات.",
+        "ونعدّ نتيجة المكالمات: هل تأسس الاتصال، وهل كان مباشرًا أم عبر خادم الترحيل، وهل انقطع، وكم استغرق تأسيسه. يرسل التطبيق نوع المسار (مباشر أو ترحيل) إلى غرفة المكالمة، وتُحفظ النتيجة أعدادًا يومية حسب دولة المتصل ونظام جواله (آيفون أو أندرويد) ونوع شبكته (Wi‑Fi أو بيانات الجوال). لا تُحفظ نتيجة مكالمة بعينها، ولا معرّفات ولا عناوين.",
+        "ونقرأ من Cloudflare الحجم الإجمالي للبيانات التي مرّت بخادم الترحيل لكل الخدمة، لمراقبة التكلفة. هو رقم واحد للخدمة كلها، لا لكل مستخدم.",
       ]],
-      ["المكالمات والاتصال المباشر", [
-        "الصوت ينتقل مباشرة بين الجهازين ومشفّرًا بينهما (DTLS-SRTP)، ولا يمر بخادمنا.",
+      ["المكالمات: اتصال مباشر، وترحيل عند الحاجة", [
+        "الصوت، والفيديو إن شغّلت الكاميرا، مشفّران بين الجهازين (DTLS-SRTP). التطبيق يحاول المسار المباشر بين الجهازين أولًا ويفضّله، والوسائط لا تمر بخادم التنسيق.",
+        "إذا تعذّر المسار المباشر بسبب شبكة أحد الطرفين، قد تمر المكالمة عبر خادم ترحيل (TURN) تشغّله Cloudflare. خادم الترحيل ينقل الحزم المشفّرة كما هي ولا يملك مفاتيحها. لتشغيله تعالج Cloudflare عنوان IP لجهازك وأرقام المنافذ وتوقيت الجلسة وحجم البيانات المنقولة، وفق سياستها. شاشة المكالمة تبيّن إن كان الاتصال مباشرًا أو عبر خادم ترحيل.",
+        "لا نسجّل الصوت ولا الفيديو ولا نخزّنهما في أي مكان.",
+        "الفيديو اختياري في الإصدارات التي تدعمه: تبدأ المكالمة صوتية، ولا تعمل كاميرتك إلا إذا شغّلتها أنت بزرها. تتوقف عند إيقافها، أو خروج التطبيق إلى الخلفية، أو انتهاء المكالمة. تشغيل الطرف الآخر كاميرته لا يشغّل كاميرتك.",
         "لإنشاء اتصال مباشر يتبادل الجهازان عناوين الشبكة (IP) عبر خادمنا دون تخزينها، ولذلك يعرف جهاز الطرف الآخر عنوان IP الخاص بك أثناء المكالمة. هذه طبيعة أي اتصال مباشر بين جهازين.",
         "لمعرفة عنوانك العام يتصل التطبيق بخوادم STUN تشغّلها Cloudflare و Google. ترى هذه الخوادم عنوان IP فقط، ولا يمر بها الصوت.",
       ]],
@@ -156,16 +162,17 @@ const privacy = {
         "الشبكة المحلية (الآيفون): للاتصال المباشر بطرف على نفس شبكة Wi‑Fi.",
         "الإشعارات (أندرويد): لعرض المكالمة الواردة والمكالمة الفائتة، وشاشة المكالمة الواردة فوق القفل.",
         "الخدمة الظاهرة أثناء المكالمة (أندرويد): تُبقي الرنين والصوت يعملان إذا خرجت من التطبيق، وتظهر بإشعار فيه زر الإنهاء. تتوقف بانتهاء المكالمة.",
-        "الكاميرا (الآيفون): التطبيق لا يستخدمها. قد يظهر إذنها في معلومات التطبيق لأن مكتبة الاتصال تدعمها تقنيًا.",
+        "الكاميرا: تُستخدم فقط حين تشغّلها أنت أثناء مكالمة، ويُطلب إذنها عند أول مرة. في الإصدارات التي لا تدعم الفيديو لا تُستخدم إطلاقًا.",
       ]],
       ["الأطراف الأخرى", [
-        "خادمنا يعمل على شبكة Cloudflare، التي تعالج بيانات الاتصال التقنية (مثل عنوان IP) لتوصيل الطلبات وحماية الخدمة، وفق سياسة Cloudflare. لم نفعّل تسجيل الطلبات في خدمتنا.",
+        "خادمنا يعمل على شبكة Cloudflare، التي تعالج بيانات الاتصال التقنية (مثل عنوان IP) لتوصيل الطلبات وحماية الخدمة، وفق سياسة Cloudflare. لم نفعّل تسجيل الطلبات في خدمتنا. وتشغّل Cloudflare كذلك خوادم STUN وخادم الترحيل المذكورة أعلاه.",
         "خدمة Apple للإشعارات (الآيفون) وFirebase Cloud Messaging من Google (أندرويد) توصلان إشعار المكالمة إلى جهازك وفق سياستيهما. لا نستخدم من Firebase غير الإشعارات: لا تحليلات ولا تقارير أعطال.",
         "متاجر التطبيقات (Apple و Google) تعالج بيانات التنزيل والتحديث وفق سياساتها.",
         "رابط الدعوة الذي تشاركه يحتوي معرّفك واسم العرض. من يحصل عليه يستطيع الاتصال بك.",
       ]],
       ["الاحتفاظ والحذف", [
         "المعرّف وبصمة المفتاح ورمز الإشعارات وقائمة الحظر تبقى في الخادم إلى أن تحذفها.",
+        "أرقام غرف المكالمات المحفوظة مع معرّفك تُحذف خلال ساعات، وبيانات الترحيل المؤقتة تُلغى بعد انتهاء المكالمة أو تنتهي صلاحيتها خلال ساعتين.",
         "من داخل التطبيق: «الإعدادات» ثم «حذف بياناتي» (في الإصدارات الأقدم: «عن التطبيق»). يحذف هذا من الخادم معرّفك وبصمة المفتاح ورمز الإشعارات وقائمة الحظر، ويحذف من جوالك المعرّف والمفتاح واسم العرض وجهات الاتصال وسجل المكالمات والمحادثات ومفتاح التشفير، ثم يبدأ التطبيق بمعرّف جديد. الرسائل التي تنتظرك في الخادم تُحذف معه. التطبيق يثبت ملكيتك للمعرّف بالمفتاح المحفوظ في جوالك.",
         "حذف التطبيق من الجوال يحذف جهات الاتصال وسجل المكالمات واسم العرض. في الآيفون، المعرّف والمفتاح محفوظان في سلسلة المفاتيح، وقد يُبقيهما النظام بعد حذف التطبيق فيُستخدمان من جديد عند إعادة التثبيت. في أندرويد يُحذفان مع التطبيق، ولا يُنسخان احتياطيًا. لحذفهما من الخادم أيضًا استخدم «حذف بياناتي» قبل حذف التطبيق.",
         "الأعداد المجمّعة السابقة تبقى بعد حذف بياناتك، لأنها لا ترتبط بك.",
@@ -188,7 +195,7 @@ const privacy = {
       ["What we do not collect", [
         "No account and no sign-up: we do not ask for a phone number, an email address, or a password.",
         "We do not read your phone's contacts, your location, or your photos.",
-        "We do not record calls or keep their content. Audio does not pass through our server.",
+        "We do not record or store audio or video. A call travels directly between the two devices whenever possible. When that is not possible, it may pass, encrypted, through a relay server that does not hold its keys (details below).",
         "No ads, no advertising tracking, no third-party analytics tools, and we do not sell any data. We keep aggregated usage statistics, described below.",
       ]],
       ["What stays on your phone only", [
@@ -200,6 +207,7 @@ const privacy = {
         "A secret key that the app creates and stores in the Keychain on iPhone, and encrypted with an Android Keystore key on Android. The app sends it to the server over an encrypted connection each time it connects, to prove the identifier is yours. The server keeps only a hash of the key, not the key itself.",
         "The display name you type is stored on your phone. When you invite, call, or add someone, it is sent with your identifier to the other person through our server, and it is also part of the invite link you share. The server relays it and does not store it.",
         "Call setup messages between the two devices pass through the server and are not stored.",
+        "Before each call the app asks the server for the addresses of connection servers, proving its identity with its identifier and key. If relaying is available, the server returns temporary credentials for the relay server. They stay in the app's memory until the call ends and are not saved on the phone. For this purpose the server keeps, for a few hours, the call room number with the identifier of each of its two participants, and the temporary relay username until the call ends so it can revoke it.",
         "Your device's call notification token, so calls can reach you when the app is closed. When someone calls you, we send a notification containing the caller's identifier, name, and call room number, through Apple's push service on iPhone and through Google's Firebase Cloud Messaging on Android. We keep only the latest token, and it is replaced or deleted when it changes.",
         "When the app opens, it asks the server for the service status and the minimum required version.",
         "“Available to talk” is optional. If you turn it on, the server stores only the time the status ends (half an hour) alongside your identifier, then ignores it. People who have you in their contacts can see that you are available, except anyone you blocked.",
@@ -216,9 +224,14 @@ const privacy = {
         "So that your device is not counted twice in a day, we keep a hash of your identifier made with a key that changes every day. It is deleted at the start of the next day.",
         "What remains afterwards is aggregated counts per country only, with no identifiers and no addresses.",
         "We also count, per day and country, how many text messages waited on the server, with no content and no identifiers.",
+        "We count call outcomes too: whether the connection was established, whether it was direct or through the relay server, whether it dropped, and how long setup took. The app sends the path type (direct or relay) to the call room, and the outcome is kept as daily counts by the caller's country, phone system (iPhone or Android), and network type (Wi‑Fi or mobile data). No individual call record is kept, and no identifiers or addresses.",
+        "We read from Cloudflare the total amount of data that passed through the relay server for the whole service, to monitor cost. It is a single figure for the service, not per user.",
       ]],
-      ["Calls and direct connection", [
-        "Audio travels directly between the two devices, encrypted between them (DTLS-SRTP). It does not pass through our server.",
+      ["Calls: direct connection, relay when needed", [
+        "Audio, and video if you turn on the camera, are encrypted between the two devices (DTLS-SRTP). The app tries the direct path between the two devices first and prefers it. Media does not pass through the signalling server.",
+        "If a direct path is not possible because of either person's network, the call may pass through a relay (TURN) server operated by Cloudflare. The relay server forwards the encrypted packets as they are and does not hold their keys. To run it, Cloudflare processes your device's IP address, port numbers, session timing, and the amount of data relayed, under its own policy. The call screen shows whether the connection is direct or through a relay server.",
+        "We do not record or store audio or video anywhere.",
+        "Video is optional in the versions that support it: a call starts as audio, and your camera works only if you turn it on with its button. It stops when you turn it off, when the app goes to the background, or when the call ends. The other person turning on their camera does not turn on yours.",
         "To set up a direct connection, the two devices exchange network (IP) addresses through our server, which does not store them. As a result, the other person's device learns your IP address during a call. This is inherent to any direct device-to-device connection.",
         "To discover your public address, the app contacts STUN servers operated by Cloudflare and Google. These servers see your IP address only. No audio passes through them.",
       ]],
@@ -227,16 +240,17 @@ const privacy = {
         "Local network (iPhone): to connect directly to someone on the same Wi‑Fi network.",
         "Notifications (Android): to show incoming and missed calls, and the incoming call screen over the lock screen.",
         "Foreground service during a call (Android): keeps ringing and audio working if you leave the app, shown as a notification with an End button. It stops when the call ends.",
-        "Camera (iPhone): the app does not use it. The permission may be listed in the app's information because the calling library technically supports it.",
+        "Camera: used only when you turn it on during a call. Permission is requested the first time. Versions without video do not use it at all.",
       ]],
       ["Other parties", [
-        "Our server runs on Cloudflare's network, which processes technical connection data (such as IP addresses) to deliver requests and protect the service, under Cloudflare's own policy. We have not enabled request logging on our service.",
+        "Our server runs on Cloudflare's network, which processes technical connection data (such as IP addresses) to deliver requests and protect the service, under Cloudflare's own policy. We have not enabled request logging on our service. Cloudflare also operates the STUN servers and the relay server described above.",
         "Apple's push notification service (iPhone) and Google's Firebase Cloud Messaging (Android) deliver the call notification to your device under their own policies. We use Firebase for notifications only: no analytics and no crash reporting.",
         "App stores (Apple and Google) process download and update data under their own policies.",
         "The invite link you share contains your identifier and display name. Anyone who has it can call you.",
       ]],
       ["Retention and deletion", [
         "The identifier, key hash, notification token, and block list remain on the server until you delete them.",
+        "Call room numbers kept with your identifier are deleted within hours. Temporary relay credentials are revoked after the call ends, or expire within two hours.",
         "Inside the app: “Settings”, then “Delete my data” (in older versions: “About”). This deletes your identifier, key hash, notification token, and block list from the server, and deletes the identifier, key, display name, contacts, call history, chats, and encryption key from your phone. The app then starts with a new identifier. Messages waiting for you on the server are deleted with it. The app proves you own the identifier with the key stored on your phone.",
         "Deleting the app from your phone deletes your contacts, call history, and display name. On iPhone, the identifier and key are stored in the Keychain, and the system may keep them after the app is deleted, so they can be used again if you reinstall. On Android they are deleted with the app and are not backed up. To delete them from the server as well, use “Delete my data” before deleting the app.",
         "Past aggregated counts remain after you delete your data, because they are not linked to you.",
@@ -263,7 +277,7 @@ const terms = {
     sections: [
       ["الخدمة", [
         "موجة تطبيق مكالمات صوتية ومحادثات نصية مباشرة بين أشخاص أضاف بعضهم بعضًا برابط دعوة.",
-        "المكالمات تنتقل مباشرة بين الجهازين، والرسائل مشفّرة بين الجوالين. لا نستطيع الاستماع إلى مكالماتك ولا قراءة رسائلك. التفاصيل في سياسة الخصوصية.",
+        "المكالمات تنتقل مباشرة بين الجهازين متى أمكن، وإلا مشفّرة عبر خادم ترحيل، والرسائل مشفّرة بين الجوالين. لا نستطيع الاستماع إلى مكالماتك ولا قراءة رسائلك. التفاصيل في سياسة الخصوصية.",
         "موجة ليس بديلًا عن الاتصال بخدمات الطوارئ، ولا يتصل بأرقام الهاتف.",
       ]],
       ["العمر", [
@@ -305,7 +319,7 @@ const terms = {
     sections: [
       ["The service", [
         "Mawja is an app for direct voice calls and text chats between people who added each other with an invite link.",
-        "Calls travel directly between the two devices, and messages are encrypted between the two phones. We cannot listen to your calls or read your messages. See the privacy policy for details.",
+        "Calls travel directly between the two devices whenever possible, otherwise encrypted through a relay server, and messages are encrypted between the two phones. We cannot listen to your calls or read your messages. See the privacy policy for details.",
         "Mawja is not a replacement for calling emergency services, and it does not call phone numbers.",
       ]],
       ["Age", [
@@ -351,7 +365,7 @@ const support = {
     faq: [
       ["كيف أضيف صديقًا؟", "اضغط زر (+) ثم «دعوة صديق»، واكتب اسمك، وأرسل رابط الدعوة. عندما يضغط صديقك الرابط ويختار «إضافة» يظهر كل منكما في جهات اتصال الآخر. يمكنك أيضًا لصق رابط صديقك من (+) ثم «إضافة برابط»."],
       ["لماذا لا يصل اتصالي؟", "الاتصال يصل إلى الطرف الآخر حتى لو كان تطبيقه مغلقًا، بشرط أن يكون جواله متصلًا بالإنترنت وأن يكون قد فتح التطبيق مرة واحدة على الأقل بعد تثبيته. إذا ظهر أنه غير متاح، اطلب منه فتح التطبيق ثم أعد الاتصال."],
-      ["لماذا لا تكتمل المكالمة أحيانًا وتظهر «تعذّر الاتصال المباشر»؟", "موجة يوصل الصوت مباشرة بين الجهازين دون خادم وسيط. بعض الشبكات، خصوصًا بعض شبكات بيانات الجوال والشبكات المقيّدة، تمنع هذا النوع من الاتصال، فيرن الجوال ثم لا تكتمل المكالمة. يكفي أن يبدّل أحد الطرفين شبكته: من بيانات الجوال إلى Wi‑Fi أو العكس، ثم يُعاد الاتصال. وأغلق أي VPN."],
+      ["لماذا لا تكتمل المكالمة أحيانًا وتظهر «تعذّر الاتصال المباشر»؟", "موجة يوصل المكالمة مباشرة بين الجهازين متى أمكن. بعض الشبكات، خصوصًا بعض شبكات بيانات الجوال والشبكات المقيّدة، تمنع هذا النوع من الاتصال. عندها قد تمر المكالمة مشفّرة عبر خادم ترحيل إن كان متاحًا، وإن لم يتوفر يرن الجوال ثم لا تكتمل المكالمة. يكفي أن يبدّل أحد الطرفين شبكته: من بيانات الجوال إلى Wi‑Fi أو العكس، ثم يُعاد الاتصال. وأغلق أي VPN."],
       ["لا أسمع الطرف الآخر أو لا يسمعني", "تأكد من السماح للميكروفون: في الآيفون الإعدادات ← موجة ← الميكروفون، وفي أندرويد الإعدادات ← التطبيقات ← موجة ← الأذونات. تأكد أن الصوت مرفوع، وجرّب زر «مكبّر الصوت» أثناء المكالمة. إذا ظهر طلب إذن «الشبكة المحلية» فاختر «سماح»."],
       ["لا أسمع الرنين", "في الآيفون تظهر المكالمة الواردة بشاشة مكالمات النظام وترنّ مثل أي مكالمة. في أندرويد تظهر بإشعار مكالمة واردة فيه «قبول» و«رفض»، فتأكد من السماح لموجة بالإشعارات. إذا كان الجوال على الصامت أو في وضع تركيز أو عدم الإزعاج فقد لا تسمع الرنين."],
       ["كيف أغيّر اللغة؟", "من الشاشة الرئيسية اضغط زر 🌐 في الأعلى. يتبدل التطبيق بين العربية والإنجليزية فورًا ويحفظ اختيارك."],
@@ -369,7 +383,7 @@ const support = {
     faq: [
       ["How do I add a friend?", "Tap the (+) button, then “Invite a friend”, type your name, and send your invite link. When your friend taps the link and chooses “Add”, you both appear in each other's contacts. You can also paste a friend's link from (+), then “Add by link”."],
       ["Why doesn't my call go through?", "A call reaches the other person even when their app is closed, as long as their phone is online and they have opened the app at least once after installing it. If you see that they are not available, ask them to open the app and call again."],
-      ["Why do some calls not connect and show “A direct connection could not be made”?", "Mawja sends audio directly between the two devices with no relay server. Some networks, especially certain mobile data and restricted networks, block this kind of connection, so the phone rings but the call does not connect. It is enough for one of you to switch networks: mobile data to Wi‑Fi or the reverse, then call again. Also turn off any VPN."],
+      ["Why do some calls not connect and show “A direct connection could not be made”?", "Mawja sends the call directly between the two devices whenever possible. Some networks, especially certain mobile data and restricted networks, block this kind of connection. The call may then pass, encrypted, through a relay server if one is available. If none is, the phone rings but the call does not connect. It is enough for one of you to switch networks: mobile data to Wi‑Fi or the reverse, then call again. Also turn off any VPN."],
       ["I can't hear the other person, or they can't hear me", "Make sure microphone access is allowed: on iPhone, Settings > Mawja > Microphone; on Android, Settings > Apps > Mawja > Permissions. Check that the volume is up, and try the “Speaker” button during the call. If you are asked for “Local Network” access, choose “Allow”."],
       ["I can't hear the ringtone", "On iPhone, an incoming call appears on the system call screen and rings like any other call. On Android, it appears as an incoming call notification with Accept and Decline, so make sure Mawja is allowed to show notifications. If the phone is on silent, in a Focus mode, or in Do Not Disturb, you may not hear it ring."],
       ["How do I change the language?", "On the home screen, tap the 🌐 button at the top. The app switches between Arabic and English immediately and remembers your choice."],
