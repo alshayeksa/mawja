@@ -68,5 +68,17 @@ tag = "v5"
 new_sqlite_classes = ["Stats"]
 # مفتاح قراءة التقارير: npx wrangler secret put REPORT_KEY (محليًا في .dev.vars)
 
+# الترحيل (Cloudflare Realtime TURN). متوقف حتى يُفعَّل من صفحة /forceupdate، ولا يعمل بلا هذه القيم:
+#   npx wrangler secret put TURN_KEY_ID            معرّف مفتاح الترحيل (Realtime ← TURN Server)
+#   npx wrangler secret put TURN_KEY_API_TOKEN     سرّ المفتاح، يظهر مرة واحدة عند إنشائه
+#   npx wrangler secret put CF_ACCOUNT_ID          معرّف حساب Cloudflare
+#   npx wrangler secret put CF_ANALYTICS_TOKEN     رمز API بصلاحية Account Analytics: Read فقط، لقراءة الاستهلاك
+#   npx wrangler secret put ALERT_WEBHOOK          (اختياري) عنوان يستقبل تنبيهات الاستهلاك بصيغة {"text":"…"}
+# اختياري في [vars]: TURN_TTL (ثوانٍ، الافتراضي 7200)، TURN_MAX_PER_HOUR (300)، TURN_MAX_PER_DAY (3000)، TURN_FREE_GB (1000)، TURN_PRICE_PER_GB (0.05)
+
+# قراءة استهلاك الترحيل كل 15 دقيقة (المهام المجدولة مجانية). بلا رمز التحليلات لا تفعل شيئًا.
+[triggers]
+crons = ["*/15 * * * *"]
+
 [observability]
 enabled = false

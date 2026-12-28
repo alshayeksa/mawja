@@ -1,11 +1,11 @@
 // بديل server.js (Express + Socket.IO) في المستودع الأصلي aozk/voice-chat-demo.
 // خادم التنسيق فقط: يمرّر رسائل WebRTC النصية (الدعوة، القبول، offer/answer/ice-candidate، الإنهاء) بين جهازين في غرفة خاصة.
-// لا يمر عبره أي صوت، ولا يوجد TURN أو SFU في هذا المشروع.
+// لا يمر عبره أي صوت ولا فيديو. المسار المباشر هو الأصل، وعند تعذّره يصدر الخادم بيانات ترحيل مؤقتة (Cloudflare TURN) إن فُعّل من صفحة التحكم. لا SFU.
 import { DurableObject } from "cloudflare:workers";
 
 // معرّف الغرفة: 22 حرفًا base64url = 128 بت عشوائية من crypto.getRandomValues
 const ROOM_PATH = /^\/room\/([A-Za-z0-9_-]{22})$/;
-const RELAYED = new Set(["accept", "mic-denied", "offer", "answer", "ice-candidate", "failed", "no-path", "end", "stats"]);
+const RELAYED = new Set(["accept", "mic-denied", "offer", "answer", "ice-candidate", "failed", "no-path", "end", "stats", "restart", "video"]);
 const MAX_MESSAGE = 64 * 1024;
 const PROTOCOL = 1;
 
@@ -173,6 +173,64 @@ function countriesCard(codes = []) {
   </section>`;
 }
 
+// بطاقة الترحيل: تشغيل وإيقاف فوري، وحدود الاستهلاك، وحالة القياس
+function turnCard(state, usage, env) {
+  const level = turnLevel(state, usage);
+  const used = usage.month === utcMonth() ? usage.bytes || 0 : 0;
+  const ready = turnConfigured(env), measured = usageConfigured(env);
+  const status = !state.turnEnabled ? pill(false, "", "متوقف")
+    : level === "ok" ? pill(true, "يعمل", "") : pill(true, LEVEL_TEXT[level], "", level === "warn" ? "warn" : "bad");
+  const issues = [
+    !ready ? "مفتاح الترحيل غير مضبوط (TURN_KEY_ID و TURN_KEY_API_TOKEN): لن تصدر بيانات ترحيل حتى مع التفعيل." : "",
+    !measured ? "رمز قراءة الاستهلاك غير مضبوط (CF_ACCOUNT_ID و CF_ANALYTICS_TOKEN): بلا قياس لا يصدر الخادم بيانات ترحيل." : "",
+    state.turnEnabled && level === "unknown" && measured ? "تعذّر قياس الاستهلاك منذ أكثر من 6 ساعات، فأُوقف الإصدار احتياطًا." + (usage.error ? " الخطأ: " + escapeHtml(usage.error) : "") : "",
+    state.turnEnabled && level === "blocked" ? "بلغ الاستهلاك حد الإيقاف: لا تصدر بيانات ترحيل جديدة حتى الشهر القادم (UTC) أو رفع الحد." : "",
+  ].filter(Boolean);
+  const number = (name, label, value) => `<label class="field" for="${name}">${label}<input id="${name}" name="${name}" type="number" inputmode="numeric" min="1" max="100000" value="${value}" required></label>`;
+  return `<section class="card" id="turn">
+    <div class="card-head"><h2>الترحيل TURN</h2>${status}</div>
+    <div class="big"><span>استهلاك هذا الشهر</span><b dir="ltr">${gb(used)} GB</b></div>
+    <p class="state${state.turnEnabled ? " on" : ""}">${state.turnEnabled
+      ? "الترحيل <b>مفعّل</b>: يُستعمل فقط حين يتعذّر المسار المباشر. بياناته مؤقتة تصدر لكل مكالمة."
+      : "الترحيل <b>متوقف</b>: كل المكالمات بالمسار المباشر فقط، كما كانت."}</p>
+    ${issues.map((t) => `<p class="help warn-text">${t}</p>`).join("")}
+    <form method="post" action="/forceupdate">
+      <input type="hidden" name="section" value="turn-switch"><input type="hidden" name="turnEnabled" value="${state.turnEnabled ? "0" : "1"}">
+      <button class="btn${state.turnEnabled ? " danger" : ""}" type="submit">${state.turnEnabled ? "إيقاف الترحيل الآن" : "تشغيل الترحيل"}</button>
+    </form>
+    <form method="post" action="/forceupdate" class="form">
+      <input type="hidden" name="section" value="turn-limits">
+      ${number("turnWarnGB", "تنبيه عند (GB)", state.turnWarnGB)}
+      ${number("turnCriticalGB", "تحذير عند (GB)", state.turnCriticalGB)}
+      ${number("turnLimitGB", "إيقاف الإصدار عند (GB)", state.turnLimitGB)}
+      <label class="check"><input type="checkbox" name="turnAudio" value="1"${state.turnAudio ? " checked" : ""}> السماح بترحيل المكالمات الصوتية</label>
+      <label class="check"><input type="checkbox" name="turnVideo" value="1"${state.turnVideo ? " checked" : ""}> السماح بترحيل الفيديو (استهلاكه أعلى بكثير)</label>
+      <button class="btn ghost-btn" type="submit">حفظ حدود الترحيل</button>
+    </form>
+    <form method="post" action="/forceupdate"><input type="hidden" name="section" value="turn-refresh"><button class="btn ghost-btn" type="submit">تحديث قراءة الاستهلاك الآن</button></form>
+    <p class="note">الإيقاف يمنع إصدار بيانات جديدة فورًا، لكنه لا يقطع مكالمة مرحَّلة قائمة: بياناتها تبقى صالحة حتى تنتهي المكالمة (تُلغى عندها) أو تنتهي صلاحيتها (ساعتان). وقراءة الاستهلاك تتأخر دقائق. لذلك حد الإيقاف ليس سقفًا ماليًا مضمونًا، فاجعله أقل من الحصة المجانية بهامش.</p>
+  </section>`;
+}
+
+// بطاقة الفيديو
+function videoCard(state) {
+  const option = (value, label, current) => `<option value="${value}"${Number(current) === value ? " selected" : ""}>${label}</option>`;
+  return `<section class="card" id="video">
+    <div class="card-head"><h2>المكالمات المرئية</h2>${pill(state.videoEnabled, "مفعّلة", "متوقفة")}</div>
+    <p class="state${state.videoEnabled ? " on" : ""}">${state.videoEnabled
+      ? "زر الكاميرا <b>ظاهر</b> في المكالمات بين النسخ التي تدعمه. الفيديو مباشر بين الجوالين."
+      : "الفيديو <b>متوقف</b>: المكالمات صوتية فقط، وزر الكاميرا مخفي."}</p>
+    <form method="post" action="/forceupdate" class="form">
+      <input type="hidden" name="section" value="video">
+      <label class="check"><input type="checkbox" name="videoEnabled" value="1"${state.videoEnabled ? " checked" : ""}> تفعيل المكالمات المرئية</label>
+      <label class="field" for="videoMaxHeight">أقصى دقة<select id="videoMaxHeight" name="videoMaxHeight">${VIDEO_HEIGHTS.map((h) => option(h, h + "p", state.videoMaxHeight)).join("")}</select></label>
+      <label class="field" for="videoMaxFps">أقصى عدد إطارات في الثانية<input id="videoMaxFps" name="videoMaxFps" type="number" inputmode="numeric" min="10" max="30" value="${state.videoMaxFps}" required></label>
+      <button class="btn ghost-btn" type="submit">حفظ إعدادات الفيديو</button>
+    </form>
+    <p class="note">يسري عند فتح التطبيق التالي. إذا كانت المكالمة عبر الترحيل فلا يُرسل الفيديو إلا إذا سُمح بترحيله من بطاقة الترحيل.</p>
+  </section>`;
+}
+
 const REASON_LABEL = { spam: "إزعاج", abuse: "محتوى مسيء", fraud: "احتيال", other: "سبب آخر" };
 // البلاغات: آخر 30 بلاغًا، مع زر إيقاف الحساب المبلَّغ عنه
 function abuseSection(reports) {
@@ -201,7 +259,7 @@ function abuseSection(reports) {
   </section>`;
 }
 
-function forceUpdatePage(state, message, ok, accessUser, stats, reports = [], urls = {}) {
+function forceUpdatePage(state, message, ok, accessUser, stats, reports = [], urls = {}, extra = {}) {
   return adminShell(`
   <header class="head">
     <div class="brand">${LOGO}<div><h1>لوحة تحكم موجة</h1><p>دخلت عبر Cloudflare Access باسم <b dir="ltr">${escapeHtml(accessUser)}</b></p></div></div>
@@ -221,6 +279,12 @@ function forceUpdatePage(state, message, ok, accessUser, stats, reports = [], ur
       offButton: "إيقاف تخزين الرسائل", onButton: "تشغيل تخزين الرسائل", help: "الرسائل مشفّرة بين الجوالين ولا يقرؤها الخادم في الحالتين." })}
   </div>
   ${countriesCard(state.blockedCountries)}
+
+  <h3 class="group">الترحيل والفيديو · متوقفان حتى تفعّلهما</h3>
+  <div class="grid two">
+    ${turnCard(state, extra.usage || {}, extra.env || {})}
+    ${videoCard(state)}
+  </div>
 
   <h3 class="group">التحديث الإلزامي · كل نظام مستقل</h3>
   <div class="grid two">
@@ -293,22 +357,172 @@ let settingsCache = { at: 0, value: null };
 // من الخادم وحده بلا رفع للتطبيقات. الافتراضي STUN فقط (قرار المشروع: لا ترحيل).
 // ICE_SERVERS (اختياري) مصفوفة JSON بصيغة WebRTC: [{"urls":["turn:…"],"username":"…","credential":"…"}]
 const DEFAULT_ICE_SERVERS = [{ urls: ["stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"] }];
-const ICE_URL = /^(stun|turns?):[^\s]+$/;
+// /update عنوان عام بلا مصادقة، فلا يخرج منه إلا STUN: لا عناوين ترحيل ولا بيانات دخول، حتى لو وُضعت في ICE_SERVERS.
+const STUN_URL = /^stun:[^\s]+$/;
 function iceServers(env) {
   if (!env.ICE_SERVERS) return DEFAULT_ICE_SERVERS;
   try {
     const list = (JSON.parse(env.ICE_SERVERS) || []).map((s) => {
-      const urls = (Array.isArray(s?.urls) ? s.urls : [s?.urls]).filter((u) => typeof u === "string" && ICE_URL.test(u));
-      if (!urls.length) return null;
-      const server = { urls };
-      if (typeof s.username === "string") server.username = s.username;
-      if (typeof s.credential === "string") server.credential = s.credential;
-      return server;
+      const urls = (Array.isArray(s?.urls) ? s.urls : [s?.urls]).filter((u) => typeof u === "string" && STUN_URL.test(u));
+      return urls.length ? { urls } : null;
     }).filter(Boolean);
     return list.length ? list : DEFAULT_ICE_SERVERS;
   } catch {
     return DEFAULT_ICE_SERVERS;
   }
+}
+
+// ---------- الترحيل (Cloudflare Realtime TURN) والفيديو ----------
+// المسار المباشر هو الأصل. الترحيل احتياط عند تعذّره، وبياناته مؤقتة تُصدر لكل مكالمة من POST /turn
+// بعد التحقق من هوية المستخدم ومن أن الغرفة غرفته. المفتاح الدائم سرّ في الخادم (TURN_KEY_ID و TURN_KEY_API_TOKEN).
+// كل شيء هنا متوقف افتراضيًا، ويُفعَّل من صفحة التحكم بعد الاختبار وموافقة صاحب المشروع.
+const GB = 1e9; // فوترة Cloudflare بالجيجابايت العشري
+const TURN_TTL_DEFAULT = 7200;          // صلاحية بيانات الترحيل بالثواني (ساعتان). التطبيق يجددها قبل انتهائها في المكالمات الأطول
+const TURN_STALE_MS = 6 * 3600000;      // إن لم يُعرف الاستهلاك منذ 6 ساعات يتوقف الإصدار (الأمان قبل الاتصال)
+const TURN_ROOM_MS = 6 * 3600000;       // الغرفة تصلح لطلب بيانات الترحيل 6 ساعات من الدعوة
+const TURN_PER_ROOM = 6;                // أقصى عدد إصدارات لمستخدم في غرفة واحدة (محاولتان + تجديدات)
+const TURN_PER_HOUR = 20, TURN_PER_DAY = 80;                 // لكل مستخدم
+const TURN_GLOBAL_HOUR = 300, TURN_GLOBAL_DAY = 3000;        // لكل الخدمة، ويمكن تغييرهما بمتغيرَي TURN_MAX_PER_HOUR و TURN_MAX_PER_DAY
+const TURN_URL = /^turns?:turn\.cloudflare\.com:(3478\?transport=(udp|tcp)|5349\?transport=tcp|443\?transport=tcp)$/;
+const VIDEO_HEIGHTS = [360, 480, 720, 1080];
+
+const SETTING_DEFAULTS = { turnEnabled: false, turnAudio: true, turnVideo: false, turnLimitGB: 800, turnWarnGB: 500, turnCriticalGB: 700,
+  videoEnabled: false, videoMaxHeight: 720, videoMaxFps: 24 };
+const clampInt = (value, min, max, fallback) => { const n = Math.round(Number(value)); return Number.isFinite(n) && n >= min && n <= max ? n : fallback; };
+function normalizeSettings(saved = {}) {
+  const d = SETTING_DEFAULTS;
+  const limit = clampInt(saved.turnLimitGB, 1, 100000, d.turnLimitGB);
+  const critical = Math.min(limit, clampInt(saved.turnCriticalGB, 1, 100000, Math.min(limit, d.turnCriticalGB)));
+  const warn = Math.min(critical, clampInt(saved.turnWarnGB, 1, 100000, Math.min(critical, d.turnWarnGB)));
+  return { enabled: Boolean(saved.enabled), build: Number(saved.build) || 0,
+    androidEnabled: Boolean(saved.androidEnabled), androidBuild: Number(saved.androidBuild) || 0, serviceOn: saved.serviceOn !== false,
+    enforce: Boolean(saved.enforce), androidEnforce: Boolean(saved.androidEnforce), chatStore: saved.chatStore !== false,
+    blockedCountries: parseCountries(saved.blockedCountries).codes,
+    turnEnabled: saved.turnEnabled === true, turnAudio: saved.turnAudio !== false, turnVideo: saved.turnVideo === true,
+    turnLimitGB: limit, turnWarnGB: warn, turnCriticalGB: critical,
+    videoEnabled: saved.videoEnabled === true,
+    videoMaxHeight: VIDEO_HEIGHTS.includes(Number(saved.videoMaxHeight)) ? Number(saved.videoMaxHeight) : d.videoMaxHeight,
+    videoMaxFps: clampInt(saved.videoMaxFps, 10, 30, d.videoMaxFps) };
+}
+// ما يحتاجه التطبيق عن الفيديو. أعلام عامة لا سرّ فيها، تُرسل في /update وفي رد /turn.
+const videoInfo = (s) => ({ enabled: s.videoEnabled, maxHeight: s.videoMaxHeight, maxFps: s.videoMaxFps, relay: s.turnEnabled && s.turnVideo });
+
+const utcMonth = (time = Date.now()) => new Date(time).toISOString().slice(0, 7);
+// مستوى الاستهلاك الشهري: ok ثم warn ثم critical ثم blocked. unknown إن لم يُقرأ الاستهلاك حديثًا.
+function turnLevel(settings, usage, now = Date.now()) {
+  if (!usage?.okAt || now - usage.okAt > TURN_STALE_MS) return "unknown";
+  const used = (usage.month === utcMonth(now) ? usage.bytes : 0) / GB;
+  if (used >= settings.turnLimitGB) return "blocked";
+  if (used >= settings.turnCriticalGB) return "critical";
+  return used >= settings.turnWarnGB ? "warn" : "ok";
+}
+const turnConfigured = (env) => Boolean(env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN);
+const usageConfigured = (env) => Boolean(env.CF_ACCOUNT_ID && env.CF_ANALYTICS_TOKEN);
+const settingsStub = (env) => env.SETTINGS.get(env.SETTINGS.idFromName("global"));
+const turnApi = (env) => `${env.TURN_API_URL || "https://rtc.live.cloudflare.com"}/v1/turn/keys/${env.TURN_KEY_ID}/credentials`;
+const turnHeaders = (env) => ({ Authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, "Content-Type": "application/json" });
+
+// يطلب من Cloudflare بيانات ترحيل مؤقتة. يعيد خادم ICE واحدًا (UDP و TCP و TLS) أو null عند أي عطل.
+async function issueTurn(env) {
+  const ttl = clampInt(env.TURN_TTL, 300, 172800, TURN_TTL_DEFAULT);
+  try {
+    const response = await fetch(`${turnApi(env)}/generate-ice-servers`, { method: "POST", headers: turnHeaders(env),
+      body: JSON.stringify({ ttl }), signal: AbortSignal.timeout(5000) });
+    if (!response.ok) return null;
+    const entry = ((await response.json()).iceServers || []).find((s) => typeof s?.username === "string" && typeof s?.credential === "string");
+    const urls = [].concat(entry?.urls || []).filter((u) => typeof u === "string" && TURN_URL.test(u));
+    return urls.length ? { ttl, server: { urls, username: entry.username, credential: entry.credential } } : null;
+  } catch { return null; }
+}
+// إلغاء بيانات صدرت لمكالمة انتهت، حتى لا تُستعمل بقية صلاحيتها. الفشل يُتجاهل: الصلاحية تنتهي وحدها.
+async function revokeTurn(env, username) {
+  if (!turnConfigured(env)) return;
+  try {
+    await fetch(`${turnApi(env)}/${encodeURIComponent(username)}/revoke`, { method: "POST", headers: turnHeaders(env), signal: AbortSignal.timeout(5000) });
+  } catch {}
+}
+
+// استهلاك الترحيل لهذا الشهر على مستوى الحساب كله (كل المفاتيح) من واجهة التحليلات الرسمية، مجمّعًا بالساعة.
+// يُستدعى من المهمة المجدولة كل 15 دقيقة ومن زر «تحديث الآن»، لا عند كل مكالمة.
+async function fetchTurnUsage(env, now = Date.now()) {
+  const month = utcMonth(now);
+  const query = `query ($account: string!, $from: Date!, $to: Date!) { viewer { accounts(filter: { accountTag: $account }) {
+    callsTurnUsageAdaptiveGroups(limit: 10000, filter: { date_geq: $from, date_leq: $to }) { dimensions { datetimeHour } sum { egressBytes ingressBytes } } } } }`;
+  const response = await fetch(env.CF_GRAPHQL_URL || "https://api.cloudflare.com/client/v4/graphql", { method: "POST",
+    headers: { Authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ query, variables: { account: env.CF_ACCOUNT_ID, from: month + "-01", to: new Date(now).toISOString().slice(0, 10) } }),
+    signal: AbortSignal.timeout(15000) });
+  const data = await response.json();
+  const groups = data?.data?.viewer?.accounts?.[0]?.callsTurnUsageAdaptiveGroups;
+  if (!response.ok || !Array.isArray(groups)) throw new Error((data?.errors?.[0]?.message || "HTTP " + response.status).slice(0, 200));
+  const daily = {};
+  let bytes = 0, ingress = 0;
+  for (const group of groups) {
+    const day = String(group?.dimensions?.datetimeHour || "").slice(0, 10);
+    const egress = Number(group?.sum?.egressBytes) || 0;
+    if (!day.startsWith(month)) continue;
+    daily[day] = (daily[day] || 0) + egress;
+    bytes += egress;
+    ingress += Number(group?.sum?.ingressBytes) || 0;
+  }
+  return { month, bytes, ingress, daily };
+}
+
+const LEVEL_TEXT = { warn: "تنبيه", critical: "تحذير", blocked: "إيقاف", unknown: "تعذّر القياس" };
+// التنبيه يظهر دائمًا في صفحة التحكم. وإن ضُبط ALERT_WEBHOOK (سرّ) يُرسل له نص التنبيه مرة واحدة لكل مستوى في الشهر.
+async function sendAlert(env, text) {
+  if (!env.ALERT_WEBHOOK) return;
+  try {
+    await fetch(env.ALERT_WEBHOOK, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, content: text }), signal: AbortSignal.timeout(8000) });
+  } catch {}
+}
+
+async function refreshTurnUsage(env) {
+  if (!usageConfigured(env)) return { skipped: true };
+  let patch;
+  try { patch = { ...(await fetchTurnUsage(env)), okAt: Date.now(), error: "" }; }
+  catch (e) { patch = { error: String(e?.message || e).slice(0, 200) }; }
+  const result = await (await settingsStub(env).fetch("https://settings/turn-usage", { method: "POST", body: JSON.stringify(patch) })).json();
+  for (const level of result.alerts || []) {
+    const used = (result.usage.bytes / GB).toFixed(1);
+    await sendAlert(env, level === "blocked"
+      ? `موجة: ${LEVEL_TEXT.blocked} — استهلاك الترحيل بلغ ${used} GB هذا الشهر، وأُوقف إصدار بيانات ترحيل جديدة. المكالمات المباشرة مستمرة.`
+      : `موجة: ${LEVEL_TEXT[level]} — استهلاك الترحيل بلغ ${used} GB هذا الشهر.`);
+  }
+  return result;
+}
+
+// POST /turn: خوادم ICE لمكالمة واحدة. لا يُعطّل المكالمة أبدًا: عند أي منع أو عطل يعيد STUN فقط مع السبب.
+async function turnResponse(request, env) {
+  const json = (body, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+  let body;
+  try {
+    const raw = await request.text();
+    if (raw.length > 2000) return json({ error: "too-large" }, 413);
+    body = JSON.parse(raw);
+  } catch { return json({ error: "bad-json" }, 400); }
+  const { id, key, room } = body || {};
+  if (typeof id !== "string" || !ID_RE.test(id) || typeof key !== "string" || key.length < 32 || key.length > 200
+    || typeof room !== "string" || !ID_RE.test(room)) return json({ error: "bad-request" }, 400);
+  const settings = await readSettings(env);
+  if (!serviceOnFor(settings, request, env)) return paused();
+  const wanted = settings.turnEnabled && settings.turnAudio && turnConfigured(env);
+  // الهوية أولًا، حتى والترحيل متوقف: من لا يملك المفتاح لا يعرف شيئًا عن حالة الخدمة
+  const auth = await (await env.USER.get(env.USER.idFromName(id)).fetch("https://user/turn-auth", { method: "POST",
+    body: JSON.stringify({ key, room, issue: wanted }) })).json();
+  if (!auth.ok && auth.status !== 429 && auth.status !== 409) return json({ error: auth.reason }, auth.status);
+  const direct = (reason) => json({ turn: false, reason, iceServers: iceServers(env), video: videoInfo(settings) });
+  if (!wanted) return direct("off");
+  if (!auth.ok) return direct(auth.reason); // تجاوز حد الطلبات أو غرفة ليست له: مسار مباشر فقط
+  const gate = await (await settingsStub(env).fetch("https://settings/turn-gate", { method: "POST",
+    body: JSON.stringify({ hour: clampInt(env.TURN_MAX_PER_HOUR, 1, 1e6, TURN_GLOBAL_HOUR), day: clampInt(env.TURN_MAX_PER_DAY, 1, 1e7, TURN_GLOBAL_DAY) }) })).json();
+  if (!gate.ok) return direct(gate.reason);
+  const issued = await issueTurn(env);
+  if (!issued) return direct("upstream");
+  // اسم المستخدم المؤقت يُحفظ مع الغرفة حتى تنتهي المكالمة ليُلغى عندها. كلمة السر لا تُحفظ في أي مكان.
+  await env.ROOM.get(env.ROOM.idFromName(room)).fetch("https://room/turn-issued", { method: "POST", body: JSON.stringify({ username: issued.server.username }) }).catch(() => {});
+  return json({ turn: true, ttl: issued.ttl, iceServers: [...iceServers(env), issued.server], video: videoInfo(settings) });
 }
 async function readSettings(env) {
   if (settingsCache.value && Date.now() - settingsCache.at < SETTINGS_TTL) return settingsCache.value;
@@ -336,6 +550,7 @@ const serviceOnFor = (settings, request, env) =>
 // أعداد يومية حسب الدولة لكل المستخدمين. لا نقرأ عنوان IP: نأخذ رمز الدولة الذي توفّره Cloudflare للطلب.
 // رمز الدولة يبقى مع الاتصال المفتوح أو غرفة المكالمة فقط، ولا يُخزَّن مع المعرّف.
 const STAT_METRICS = ["active", "new", "attempts", "accepted", "stored"];
+const CONN_OUTCOMES = ["direct", "relay", "failed", "aborted"];
 
 function countryOf(request, env) {
   const test = env.STATS_TEST_HEADER ? request.headers.get(env.STATS_TEST_HEADER) : null; // للاختبارات المحلية فقط
@@ -412,6 +627,57 @@ function dailyBars(days) {
   <div class="bars-axis"><span>${days[0].day}</span><span class="keys" dir="rtl"><i class="k1"></i>محاولات <i class="k2"></i>مقبولة</span><span>${days[days.length - 1].day}</span></div>`;
 }
 
+const gb = (bytes) => (Number(bytes || 0) / GB).toLocaleString("en-US", { maximumFractionDigits: bytes >= 10 * GB ? 0 : 2 });
+const FREE_GB_DEFAULT = 1000, PRICE_GB_DEFAULT = 0.05; // من وثائق Cloudflare Realtime TURN؛ يُتحقق منهما قبل التفعيل، ويمكن تعديلهما بمتغيرَي TURN_FREE_GB و TURN_PRICE_PER_GB
+const turnPricing = (env) => ({ free: Number(env.TURN_FREE_GB) || FREE_GB_DEFAULT, price: Number(env.TURN_PRICE_PER_GB) || PRICE_GB_DEFAULT });
+const turnState = (env) => settingsStub(env).fetch("https://settings/turn-state").then((r) => r.json()).catch(() => ({}));
+
+// قسم «تحليلات الاتصال»: نتيجة المكالمات بعد قبولها، والمسار الفعلي من getStats في التطبيق، واستهلاك الترحيل
+function connectionSection(report, settings, usage, env, selected) {
+  const c = report.conn?.total || { direct: 0, relay: 0, failed: 0, aborted: 0, dropped: 0, ms: 0 };
+  const established = c.direct + c.relay, tracked = established + c.failed + c.aborted, decided = established + c.failed;
+  const kpi = (label, value, note = "") => `<div class="kpi"><span>${label}</span><b>${value}</b>${note ? `<em>${note}</em>` : ""}</div>`;
+  const row = (name, r) => { const ok = r.direct + r.relay; return `<tr><th>${escapeHtml(name)}</th><td>${ok + r.failed + r.aborted}</td><td>${ok}</td><td>${r.direct}</td><td>${r.relay}</td><td>${r.failed}</td><td>${r.dropped}</td><td>${pct(ok, ok + r.failed)}</td><td>${pct(r.relay, ok)}</td><td>${ok ? (r.ms / ok / 1000).toFixed(1) + " ث" : "—"}</td></tr>`; };
+  const head = (first) => `<tr><th>${first}</th><th>مقبولة</th><th>نجحت</th><th>مباشرة</th><th>ترحيل</th><th>فشلت</th><th>انقطعت</th><th>النجاح</th><th>الترحيل</th><th>زمن التأسيس</th></tr>`;
+  const table = (id, first, map, label) => { const keys = Object.keys(map).sort((a, b) => (map[b].direct + map[b].relay + map[b].failed) - (map[a].direct + map[a].relay + map[a].failed));
+    return `<div class="scroll"><table id="${id}">${head(first)}${keys.length ? keys.map((k) => row(label(k), map[k])).join("") : `<tr><td colspan="10" class="empty">لا توجد بيانات بعد.</td></tr>`}</table></div>`; };
+  const PLATFORM = { ios: "آيفون", android: "أندرويد", web: "متصفح" }, NET = { wifi: "Wi‑Fi", cell: "بيانات الجوال", other: "أخرى" };
+  const { free, price } = turnPricing(env);
+  const month = utcMonth();
+  const used = usage.month === month ? usage.bytes || 0 : 0;
+  const today = new Date().toISOString().slice(0, 10);
+  const level = turnLevel(settings, usage);
+  const days = Object.entries(usage.month === month ? usage.daily || {} : {}).sort().reverse();
+  const measured = usage.okAt ? `آخر قراءة ${new Date(usage.okAt + 3 * 3600000).toISOString().slice(0, 16).replace("T", " ")} بتوقيت الرياض` : "لم يُقرأ الاستهلاك بعد";
+  return `<h2 class="section" id="connection">تحليلات الاتصال · Connection Analytics</h2>
+  <section class="kpis" id="conn-kpis">
+    ${kpi("محاولات الاتصال", fmt(report.days.reduce((t, d) => t + d.attempts, 0)), "كل النسخ")}
+    ${kpi("مكالمات مقبولة", fmt(report.days.reduce((t, d) => t + d.accepted, 0)), `منها ${fmt(tracked)} من النسخ الجديدة`)}
+    ${kpi("تأسس فيها الاتصال", fmt(established), "نسبة النجاح بعد القبول " + pct(established, decided))}
+    ${kpi("مباشرة P2P", fmt(c.direct), pct(c.direct, established))}
+    ${kpi("عبر الترحيل TURN", fmt(c.relay), "نسبة استخدام الترحيل " + pct(c.relay, established))}
+    ${kpi("فشل تأسيسها", fmt(c.failed), c.aborted ? `و${fmt(c.aborted)} أُنهيت قبل الاتصال` : "")}
+    ${kpi("انقطعت بعد نجاحها", fmt(c.dropped), pct(c.dropped, established))}
+    ${kpi("متوسط زمن التأسيس", established ? (c.ms / established / 1000).toFixed(1) + " ث" : "—", "من القبول إلى الاتصال")}
+  </section>
+  <section class="kpis" id="turn-kpis">
+    ${kpi("استهلاك الترحيل اليوم", gb(usage.month === month ? usage.daily?.[today] : 0) + " GB", "بتوقيت UTC")}
+    ${kpi("استهلاك الترحيل هذا الشهر", gb(used) + " GB", measured)}
+    ${kpi("المتبقي من الحصة المجانية", gb(Math.max(0, free * GB - used)) + " GB", `من ${fmt(free)} GB · حد الإيقاف ${fmt(settings.turnLimitGB)} GB`)}
+    ${kpi("التكلفة الشهرية التقديرية", "$" + (Math.max(0, used / GB - free) * price).toFixed(2), `${price} لكل GB بعد الحصة`)}
+    ${kpi("حالة الترحيل", !settings.turnEnabled ? "متوقف" : level === "ok" ? "يعمل" : LEVEL_TEXT[level], usage.error ? "خطأ القراءة: " + escapeHtml(usage.error) : "")}
+  </section>
+  <section class="grid">
+    <div class="card"><div class="card-head"><h2>حسب النظام · ${escapeHtml(selected)}</h2></div>${table("conn-platform", "النظام", report.conn?.platform || {}, (k) => PLATFORM[k] || k)}</div>
+    <div class="card"><div class="card-head"><h2>حسب نوع الشبكة · ${escapeHtml(selected)}</h2></div>${table("conn-net", "الشبكة", report.conn?.net || {}, (k) => NET[k] || k)}</div>
+  </section>
+  <section class="card"><div class="card-head"><h2>نتائج الاتصال حسب الدولة</h2><a class="ghost" href="/forceupdate?export=conn">⬇ تصدير CSV</a></div>
+    ${table("conn-country", "الدولة", report.conn?.country || {}, (k) => countryName(k, "ar"))}</section>
+  ${days.length ? `<section class="card"><div class="card-head"><h2>استهلاك الترحيل اليومي · ${month}</h2></div>
+    <div class="scroll"><table id="turn-daily"><tr><th>اليوم (UTC)</th><th>الخارج من Cloudflare (GB)</th></tr>${days.map(([d, b]) => `<tr><th>${d}</th><td>${gb(b)}</td></tr>`).join("")}</table></div></section>` : ""}
+  <p class="note">نتائج الاتصال من النسخ التي ترسل تقرير المسار فقط (آيفون 1.4 وأندرويد 1.3 فأحدث)، وتُنسب إلى دولة المتصل ونظامه وشبكته. المسار يُقرأ من الزوج المختار فعلًا في WebRTC (getStats)، فتوفّر الترحيل لا يعني استخدامه. كل مكالمة تُحسب مرة واحدة مهما أُعيدت المحاولة. «فشلت» تشمل من لم يجد مسارًا ومن انقطع قبل الاتصال. الاستهلاك من تحليلات Cloudflare لكل مفاتيح الترحيل في الحساب، ويتأخر دقائق، والتكلفة تقدير لا فاتورة. لا تُحفظ معرّفات ولا عناوين IP ولا بيانات ترحيل.</p>`;
+}
+
 async function statsPage(env, url) {
   const range = RANGES.some(([v]) => v === url.searchParams.get("range")) ? url.searchParams.get("range") : "7";
   const metric = STAT_METRICS.includes(url.searchParams.get("metric")) ? url.searchParams.get("metric") : "attempts";
@@ -428,6 +694,7 @@ async function statsPage(env, url) {
     const params = { view: "stats", range, metric, country, q, sort, ...changes };
     return "/forceupdate?" + Object.entries(params).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
   };
+  const [settings, usage] = await Promise.all([readSettings(env), turnState(env)]);
   const total = report.days.reduce((t, d) => { for (const m of STAT_METRICS) t[m] += d[m]; return t; }, { active: 0, new: 0, attempts: 0, accepted: 0, stored: 0 });
   const peak = report.days.reduce((best, d) => (d.active > best.active ? d : best), report.days[0]);
   const average = report.days.length ? Math.round((total.active / report.days.length) * 10) / 10 : 0;
@@ -490,12 +757,15 @@ async function statsPage(env, url) {
       ${[...report.days].reverse().map((d) => `<tr data-day="${d.day}"><th>${d.day}</th><td>${d.active}</td><td>${d.new}</td><td>${d.attempts}</td><td>${d.accepted}</td><td>${pct(d.accepted, d.attempts)}</td></tr>`).join("")}
     </table></div>
   </section>
+  ${connectionSection(report, settings, usage, env, selected)}
   <p class="note">الدولة من رمز توفّره Cloudflare مع الاتصال، وهي تقريبية (VPN والتجوال يغيّرانها). المحاولة والقبول يُنسبان إلى دولة المتصل، والمكالمة المقبولة لا تعني بالضرورة نجاح الصوت. لا تُحفظ معرّفات ولا عناوين IP.</p>`);
 }
 
 // صفحة التحكم بنفس مظهر لوحة الإحصاءات، مع أنماط النماذج
 const adminShell = (body, title) => dashboardShell(body, title, ADMIN_CSS);
 const ADMIN_CSS = `
+  .field select { display: block; width: 100%; margin-top: 6px; padding: 10px 12px; border-radius: 12px; border: 1px solid #2b3a35; background: #06100d; color: #e8f3ee; font: inherit; font-size: 1.05rem; }
+  .card form + form { margin-top: 12px; }
   main { max-width: 64rem; }
   .brand { display: flex; align-items: center; gap: 14px; } .brand .logo { width: 52px; height: 52px; flex: none; }
   .group { margin: 26px 0 10px; font-size: .85rem; font-weight: 600; color: #9db0a9; }
@@ -551,7 +821,7 @@ function dashboardShell(body, title = "إحصاءات موجة", extraCss = "") 
   body { margin: 0; background: #06100d; color: #e8f3ee; font: 15px/1.6 -apple-system, system-ui, "Segoe UI", sans-serif; }
   main { max-width: 72rem; margin: 0 auto; padding: 22px 16px 40px; }
   a { color: #4FF0B0; text-decoration: none; }
-  h1 { margin: 0; font-size: 1.7rem; } h2 { margin: 0; font-size: 1.05rem; }
+  h1 { margin: 0; font-size: 1.7rem; } h2 { margin: 0; font-size: 1.05rem; } h2.section { margin: 30px 0 4px; font-size: 1.25rem; }
   .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
   .head p { margin: 2px 0 0; color: #9db0a9; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -760,54 +1030,84 @@ export default {
       const stats = STATS_BUTTON;
       const urls = { ios: env.UPDATE_URL || "", android: env.UPDATE_URL_ANDROID || "" };
       const reports = await env.REPORTS.get(env.REPORTS.idFromName("abuse")).fetch("https://reports/list").then((r) => r.json()).catch(() => []);
+      const extra = { usage: await turnState(env), env };
       if (request.method === "GET" && url.searchParams.get("view") === "stats") return adminHtml(await statsPage(env, url));
       if (request.method === "GET" && url.searchParams.get("export") === "csv") {
         const csv = await (await statsStub(env).fetch("https://stats/export")).text();
         return new Response(csv, { headers: { "Content-Type": "text/csv; charset=utf-8", "Cache-Control": "no-store",
           "Content-Disposition": `attachment; filename="mawja-stats-${riyadhDay()}.csv"` } });
       }
-      if (request.method === "GET") return adminHtml(forceUpdatePage(current, "", true, accessUser, stats, reports, urls));
+      if (request.method === "GET" && url.searchParams.get("export") === "conn") {
+        const csv = await (await statsStub(env).fetch("https://stats/export-conn")).text();
+        return new Response(csv, { headers: { "Content-Type": "text/csv; charset=utf-8", "Cache-Control": "no-store",
+          "Content-Disposition": `attachment; filename="mawja-connections-${riyadhDay()}.csv"` } });
+      }
+      if (request.method === "GET") return adminHtml(forceUpdatePage(current, "", true, accessUser, stats, reports, urls, extra));
       // الحفظ يجب أن يأتي من الصفحة نفسها (حماية من نموذج في موقع آخر يستغل دخولك)
       if (request.headers.get("Origin") !== url.origin) {
-        return adminHtml(forceUpdatePage(current, "رُفض الحفظ: الطلب لم يأتِ من هذه الصفحة. حدّث الصفحة وحاول مرة ثانية.", false, accessUser, stats, reports, urls), 403);
+        return adminHtml(forceUpdatePage(current, "رُفض الحفظ: الطلب لم يأتِ من هذه الصفحة. حدّث الصفحة وحاول مرة ثانية.", false, accessUser, stats, reports, urls, extra), 403);
       }
       const form = await request.formData();
       if (form.get("section") === "ban") {
         const target = String(form.get("id") || "").trim();
-        if (!ID_RE.test(target)) return adminHtml(forceUpdatePage(current, "المعرّف غير صالح.", false, accessUser, stats, reports, urls), 400);
+        if (!ID_RE.test(target)) return adminHtml(forceUpdatePage(current, "المعرّف غير صالح.", false, accessUser, stats, reports, urls, extra), 400);
         const banned = form.get("banned") === "1";
         await env.USER.get(env.USER.idFromName(target)).fetch("https://user/ban", { method: "POST", body: JSON.stringify({ banned }) });
-        return adminHtml(forceUpdatePage(current, banned ? "أُوقف الحساب، ولن يتصل بالخدمة." : "أُعيد الحساب.", true, accessUser, stats, reports, urls));
+        return adminHtml(forceUpdatePage(current, banned ? "أُوقف الحساب، ولن يتصل بالخدمة." : "أُعيد الحساب.", true, accessUser, stats, reports, urls, extra));
       }
       if (form.get("section") === "chat-store") {
         const next = { ...current, chatStore: form.get("chatStore") === "1" };
         await writeSettings(env, next);
-        return adminHtml(forceUpdatePage(next, next.chatStore ? "تخزين الرسائل المنتظرة يعمل الآن." : "أُوقف تخزين الرسائل. تنتظر في جوال المرسل حتى يتصل الطرفان.", true, accessUser, stats, reports, urls));
+        return adminHtml(forceUpdatePage(next, next.chatStore ? "تخزين الرسائل المنتظرة يعمل الآن." : "أُوقف تخزين الرسائل. تنتظر في جوال المرسل حتى يتصل الطرفان.", true, accessUser, stats, reports, urls, extra));
       }
       if (form.get("section") === "countries") {
         const { codes, invalid } = parseCountries(form.get("countries"));
         if (invalid.length) {
-          return adminHtml(forceUpdatePage(current, `رموز غير صالحة: ${invalid.join("، ")}. اكتب رمز كل دولة من حرفين إنجليزيين، مثل IR.`, false, accessUser, stats, reports, urls), 400);
+          return adminHtml(forceUpdatePage(current, `رموز غير صالحة: ${invalid.join("، ")}. اكتب رمز كل دولة من حرفين إنجليزيين، مثل IR.`, false, accessUser, stats, reports, urls, extra), 400);
         }
         const next = { ...current, blockedCountries: codes };
         await writeSettings(env, next);
-        return adminHtml(forceUpdatePage(next, codes.length ? `حُفظ. الخدمة ممنوعة الآن في: ${codes.map((c) => countryName(c)).join("، ")}.` : "أُلغي منع الدول. الخدمة متاحة في كل الدول.", true, accessUser, stats, reports, urls));
+        return adminHtml(forceUpdatePage(next, codes.length ? `حُفظ. الخدمة ممنوعة الآن في: ${codes.map((c) => countryName(c)).join("، ")}.` : "أُلغي منع الدول. الخدمة متاحة في كل الدول.", true, accessUser, stats, reports, urls, extra));
+      }
+      // الترحيل: زر تشغيل وإيقاف فوري
+      if (form.get("section") === "turn-switch") {
+        const next = { ...current, turnEnabled: form.get("turnEnabled") === "1" };
+        await writeSettings(env, next);
+        if (next.turnEnabled) extra.usage = (await refreshTurnUsage(env).catch(() => null))?.usage || extra.usage;
+        return adminHtml(forceUpdatePage(next, next.turnEnabled ? "فُعّل الترحيل. يُستعمل فقط حين يتعذّر المسار المباشر." : "أُوقف الترحيل. لن تصدر بيانات ترحيل جديدة، والمكالمات المباشرة مستمرة.", true, accessUser, stats, reports, urls, extra));
+      }
+      if (form.get("section") === "turn-limits") {
+        const next = normalizeSettings({ ...current, turnWarnGB: form.get("turnWarnGB"), turnCriticalGB: form.get("turnCriticalGB"), turnLimitGB: form.get("turnLimitGB"),
+          turnAudio: form.get("turnAudio") === "1", turnVideo: form.get("turnVideo") === "1" });
+        await writeSettings(env, next);
+        return adminHtml(forceUpdatePage(next, `حُفظت حدود الترحيل: تنبيه ${next.turnWarnGB}، تحذير ${next.turnCriticalGB}، إيقاف ${next.turnLimitGB} GB.`, true, accessUser, stats, reports, urls, extra));
+      }
+      if (form.get("section") === "turn-refresh") {
+        const result = await refreshTurnUsage(env).catch(() => null);
+        if (result?.usage) extra.usage = result.usage;
+        const failed = !result || result.skipped || result.usage?.error;
+        return adminHtml(forceUpdatePage(current, result?.skipped ? "رمز قراءة الاستهلاك غير مضبوط في الخادم." : failed ? "تعذّرت قراءة الاستهلاك من Cloudflare." : "حُدّثت قراءة الاستهلاك.", !failed, accessUser, stats, reports, urls, extra));
+      }
+      if (form.get("section") === "video") {
+        const next = normalizeSettings({ ...current, videoEnabled: form.get("videoEnabled") === "1", videoMaxHeight: form.get("videoMaxHeight"), videoMaxFps: form.get("videoMaxFps") });
+        await writeSettings(env, next);
+        return adminHtml(forceUpdatePage(next, next.videoEnabled ? `فُعّلت المكالمات المرئية (حتى ${next.videoMaxHeight}p و${next.videoMaxFps} إطارًا).` : "أُوقفت المكالمات المرئية.", true, accessUser, stats, reports, urls, extra));
       }
       if (form.get("section") === "service") {
         const next = { ...current, serviceOn: form.get("serviceOn") === "1" };
         await writeSettings(env, next);
-        return adminHtml(forceUpdatePage(next, next.serviceOn ? "الخدمة تعمل الآن." : "أُوقفت الخدمة. المستخدمون يرون شاشة التوقف.", true, accessUser, stats, reports, urls));
+        return adminHtml(forceUpdatePage(next, next.serviceOn ? "الخدمة تعمل الآن." : "أُوقفت الخدمة. المستخدمون يرون شاشة التوقف.", true, accessUser, stats, reports, urls, extra));
       }
       const build = Number(form.get("build"));
       if (!Number.isInteger(build) || build < 1 || build > 100000) {
-        return adminHtml(forceUpdatePage(current, "رقم الإصدار غير صالح.", false, accessUser, stats, reports, urls), 400);
+        return adminHtml(forceUpdatePage(current, "رقم الإصدار غير صالح.", false, accessUser, stats, reports, urls, extra), 400);
       }
       const on = form.get("enabled") === "1";
       const enforce = form.get("enforce") === "1";
       const next = form.get("section") === "update-android" ? { ...current, androidEnabled: on, androidBuild: build, androidEnforce: enforce }
         : { ...current, enabled: on, build, enforce };
       await writeSettings(env, next);
-      return adminHtml(forceUpdatePage(next, "تم الحفظ، والتغيير يسري الآن.", true, accessUser, stats, reports, urls));
+      return adminHtml(forceUpdatePage(next, "تم الحفظ، والتغيير يسري الآن.", true, accessUser, stats, reports, urls, extra));
     }
 
     // التحديث الإلزامي: التطبيق يسأل عن أقل رقم بناء مسموح. من يفتح العنوان في المتصفح يرى صفحة التحديث.
@@ -816,12 +1116,19 @@ export default {
       // minBuild و url للآيفون (النسخ المنشورة تقرؤهما)، ولأندرويد حقلان مستقلان
       const info = { minBuild: state.enabled ? state.build : 0, url: env.UPDATE_URL || "",
         minBuildAndroid: state.androidEnabled ? state.androidBuild : 0, urlAndroid: env.UPDATE_URL_ANDROID || "", serviceOn: serviceOnFor(state, request, env),
-        iceServers: iceServers(env) };
+        iceServers: iceServers(env), video: videoInfo(state) };
       if ((request.headers.get("Accept") || "").includes("application/json")) {
         return Response.json(info, { headers: { "Cache-Control": "no-store" } });
       }
       const android = /Android/i.test(request.headers.get("User-Agent") || "");
       return html(updatePage((android && info.urlAndroid) || info.url));
+    }
+
+    // خوادم ICE لمكالمة واحدة، ومعها بيانات الترحيل المؤقتة إن كان مفعّلًا ومسموحًا. بمصادقة الهوية (id + key).
+    if (url.pathname === "/turn") {
+      if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+      if (!originAllowed(request, url)) return new Response("Forbidden", { status: 403 });
+      return turnResponse(request, env);
     }
 
     // الرابط الشخصي: يفتح التطبيق على بطاقة الإضافة. الاسم اختياري ويُعرض بعد تنظيفه.
@@ -865,6 +1172,11 @@ export default {
     if (!serviceOnFor(await readSettings(env), request, env)) return paused();
     return env.ROOM.get(env.ROOM.idFromName(match[1])).fetch(withCountry(request, countryOf(request, env)));
   },
+
+  // مهمة مجدولة (wrangler.toml: كل 15 دقيقة): تقرأ استهلاك الترحيل وتطبّق حدوده. بلا رمز التحليلات لا تفعل شيئًا.
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(refreshTurnUsage(env).catch(() => {}));
+  },
 };
 
 // عدّادات يومية مجمّعة حسب الدولة. لا تخزّن معرّفات ولا عناوين.
@@ -876,6 +1188,8 @@ export class Stats extends DurableObject {
     sql.exec("CREATE TABLE IF NOT EXISTS counts (day TEXT, country TEXT, metric TEXT, n INTEGER NOT NULL, PRIMARY KEY (day, country, metric))");
     sql.exec("CREATE TABLE IF NOT EXISTS seen (day TEXT, h TEXT, PRIMARY KEY (day, h))");
     sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)");
+    // نتائج الاتصال: عدد المكالمات لكل (يوم، دولة المتصل، نظامه، نوع شبكته، النتيجة). لا شيء عن مكالمة بعينها.
+    sql.exec("CREATE TABLE IF NOT EXISTS conn (day TEXT, country TEXT, platform TEXT, net TEXT, outcome TEXT, n INTEGER NOT NULL, ms INTEGER NOT NULL, dropped INTEGER NOT NULL, PRIMARY KEY (day, country, platform, net, outcome))");
   }
 
   async daySecret(day) {
@@ -912,8 +1226,26 @@ export class Stats extends DurableObject {
       return new Response(null, { status: 204 });
     }
 
+    // نتيجة مكالمة واحدة من غرفتها بعد انتهائها (مرة لكل غرفة)
+    if (url.pathname === "/conn") {
+      const e = await request.json();
+      if (!CONN_OUTCOMES.includes(e.outcome)) return new Response(null, { status: 400 });
+      const today = riyadhDay();
+      sql.exec("INSERT INTO conn (day, country, platform, net, outcome, n, ms, dropped) VALUES (?, ?, ?, ?, ?, 1, ?, ?) ON CONFLICT (day, country, platform, net, outcome) DO UPDATE SET n = n + 1, ms = ms + excluded.ms, dropped = dropped + excluded.dropped",
+        /^\d{4}-\d{2}-\d{2}$/.test(e.day || "") ? e.day : today, /^[A-Z]{2}$/.test(e.country || "") ? e.country : "ZZ",
+        PLATFORMS.includes(e.platform) ? e.platform : "web", NETS.includes(e.net) ? e.net : "other", e.outcome,
+        Math.max(0, Math.min(120000, Math.round(Number(e.ms) || 0))), e.dropped ? 1 : 0);
+      return new Response(null, { status: 204 });
+    }
+
     const empty = () => ({ active: 0, new: 0, attempts: 0, accepted: 0, stored: 0 });
     const today = riyadhDay();
+
+    if (url.pathname === "/export-conn") {
+      const lines = ["day,country,platform,network,outcome,calls,setup_ms_total,dropped"];
+      for (const r of sql.exec("SELECT * FROM conn ORDER BY day, country, platform, net, outcome")) lines.push([r.day, r.country, r.platform, r.net, r.outcome, r.n, r.ms, r.dropped].join(","));
+      return new Response(lines.join("\n") + "\n");
+    }
 
     // تصدير كل الأيام وكل الدول
     if (url.pathname === "/export") {
@@ -954,7 +1286,15 @@ export class Stats extends DurableObject {
         dayList.push(entry);
       }
       const countries = Object.values(totals).sort((x, y) => y.active - x.active);
-      return Response.json({ from, to: today, days: dayList, countries, filterAvailable: !filter || Boolean(totals[filter]) });
+      // نتائج الاتصال للمدة نفسها (وللدولة المختارة): الإجمالي، ثم حسب النظام ونوع الشبكة والدولة
+      const blank = () => ({ direct: 0, relay: 0, failed: 0, aborted: 0, dropped: 0, ms: 0 });
+      const conn = { total: blank(), platform: {}, net: {}, country: {} };
+      for (const row of sql.exec("SELECT * FROM conn WHERE day >= ? AND day <= ?", from, today)) {
+        const targets = [(conn.country[row.country] ||= blank())];
+        if (!filter || filter === row.country) targets.push(conn.total, (conn.platform[row.platform] ||= blank()), (conn.net[row.net] ||= blank()));
+        for (const t of targets) { t[row.outcome] += row.n; t.dropped += row.dropped; t.ms += row.ms; }
+      }
+      return Response.json({ from, to: today, days: dayList, countries, conn, filterAvailable: !filter || Boolean(totals[filter]) });
     }
 
     return new Response(null, { status: 404 });
@@ -964,19 +1304,49 @@ export class Stats extends DurableObject {
 // إعدادات عامة يغيّرها صاحب التطبيق من صفحة /forceupdate
 export class Settings extends DurableObject {
   async fetch(request) {
-    if (new URL(request.url).pathname === "/set") {
-      const { enabled, build, androidEnabled, androidBuild, serviceOn, enforce, androidEnforce, chatStore, blockedCountries } = await request.json();
-      await this.ctx.storage.put("forceUpdate", { enabled: Boolean(enabled), build: Number(build) || 0,
-        androidEnabled: Boolean(androidEnabled), androidBuild: Number(androidBuild) || 0, serviceOn: serviceOn !== false,
-        enforce: Boolean(enforce), androidEnforce: Boolean(androidEnforce), chatStore: chatStore !== false,
-        blockedCountries: parseCountries(blockedCountries).codes });
+    const path = new URL(request.url).pathname;
+    const storage = this.ctx.storage;
+    if (path === "/set") {
+      await storage.put("forceUpdate", normalizeSettings(await request.json()));
       return new Response(null, { status: 204 });
     }
-    const saved = (await this.ctx.storage.get("forceUpdate")) || {};
-    return Response.json({ enabled: Boolean(saved.enabled), build: Number(saved.build) || 0,
-      androidEnabled: Boolean(saved.androidEnabled), androidBuild: Number(saved.androidBuild) || 0, serviceOn: saved.serviceOn !== false,
-      enforce: Boolean(saved.enforce), androidEnforce: Boolean(saved.androidEnforce), chatStore: saved.chatStore !== false,
-      blockedCountries: parseCountries(saved.blockedCountries).codes });
+    // حالة استهلاك الترحيل: { month, bytes, ingress, daily, okAt, error, alerted: { warn, critical, blocked }, hour, day }
+    if (path === "/turn-state") return Response.json((await storage.get("turn")) || {});
+    // نتيجة قراءة الاستهلاك من المهمة المجدولة. يعيد المستويات التي بلغها الاستهلاك لأول مرة هذا الشهر ليُنبَّه عنها.
+    if (path === "/turn-usage") {
+      const patch = await request.json();
+      const usage = { ...((await storage.get("turn")) || {}), ...patch, checkedAt: Date.now() };
+      const settings = normalizeSettings((await storage.get("forceUpdate")) || {});
+      const level = turnLevel(settings, usage);
+      const alerts = [];
+      const alerted = usage.alerted?.month === usage.month ? usage.alerted : { month: usage.month };
+      for (const step of ["warn", "critical", "blocked"]) {
+        const reached = level === step || (step === "warn" && (level === "critical" || level === "blocked")) || (step === "critical" && level === "blocked");
+        if (reached && !alerted[step]) { alerted[step] = true; alerts.push(step); }
+      }
+      usage.alerted = alerted;
+      await storage.put("turn", usage);
+      return Response.json({ usage, level, alerts });
+    }
+    // بوابة الإصدار: تُسأل قبل كل طلب بيانات ترحيل. ترفض عند بلوغ الحد الشهري أو تعذّر القياس أو تجاوز حد الإصدار العام.
+    if (path === "/turn-gate") {
+      const max = await request.json();
+      const settings = normalizeSettings((await storage.get("forceUpdate")) || {});
+      const usage = (await storage.get("turn")) || {};
+      if (!settings.turnEnabled || !settings.turnAudio) return Response.json({ ok: false, reason: "off" });
+      const level = turnLevel(settings, usage);
+      if (level === "blocked") return Response.json({ ok: false, reason: "quota" });
+      if (level === "unknown") return Response.json({ ok: false, reason: "usage-unknown" });
+      const now = Date.now();
+      const hourKey = Math.floor(now / 3600000), dayKey = Math.floor(now / 86400000);
+      const hour = usage.hour?.k === hourKey ? usage.hour : { k: hourKey, n: 0 };
+      const day = usage.day?.k === dayKey ? usage.day : { k: dayKey, n: 0 };
+      if (hour.n >= max.hour || day.n >= max.day) return Response.json({ ok: false, reason: "busy" });
+      hour.n++; day.n++;
+      await storage.put("turn", { ...usage, hour, day });
+      return Response.json({ ok: true });
+    }
+    return Response.json(normalizeSettings((await storage.get("forceUpdate")) || {}));
   }
 }
 
@@ -1059,6 +1429,7 @@ export class User extends DurableObject {
       // ولا نعتمد على اتصال قد يكون معلّقًا في تطبيق نائم.
       let pushResult;
       if (message.type === "invite") {
+        if (claimed) await this.noteTurnRoom(message.room);
         const push = await this.ctx.storage.get("push");
         if (push) {
           const result = pushResult = await sendPush(this.env, push, { from: message.from, name: message.name, room: message.room });
@@ -1070,6 +1441,28 @@ export class User extends DurableObject {
       if (message.type === "cancelled") await this.ctx.storage.put("lastCancelled", { room: message.room, from: message.from, at: Date.now() });
       for (const ws of sockets) { try { ws.send(body); } catch {} }
       return Response.json({ claimed, delivered: sockets.length > 0, push: pushResult });
+    }
+    // تحقق داخلي لطلب بيانات الترحيل (POST /turn): المفتاح مفتاح صاحب المعرّف، والحساب غير موقوف.
+    // وعند الإصدار: الغرفة من دعوة حديثة أرسلها أو استقبلها هذا المستخدم، وضمن حدوده. العدّادات محفوظة لا في الذاكرة.
+    if (url.pathname === "/turn-auth") {
+      const { key, room, issue } = await request.json();
+      const stored = await this.ctx.storage.get("keyHash");
+      if (stored === undefined || stored !== await sha256(String(key))) return Response.json({ ok: false, status: 401, reason: "unauthorized" });
+      if (await this.ctx.storage.get("banned")) return Response.json({ ok: false, status: 403, reason: "banned" });
+      if (!issue) return Response.json({ ok: true });
+      const now = Date.now();
+      const state = (await this.ctx.storage.get("turnRooms")) || { rooms: [], log: [] };
+      const rooms = state.rooms.filter((r) => now - r.at < TURN_ROOM_MS);
+      const log = state.log.filter((t) => now - t < 86400000);
+      const entry = rooms.find((r) => r.room === room);
+      if (!entry) return Response.json({ ok: false, status: 409, reason: "no-room" });
+      if (entry.n >= TURN_PER_ROOM || log.length >= TURN_PER_DAY || log.filter((t) => now - t < 3600000).length >= TURN_PER_HOUR) {
+        return Response.json({ ok: false, status: 429, reason: "rate-limited" });
+      }
+      entry.n++;
+      log.push(now);
+      await this.ctx.storage.put("turnRooms", { rooms, log });
+      return Response.json({ ok: true });
     }
     // سؤال داخلي من كائن مستخدم آخر: هل صاحب هذا المعرّف «متاح للحديث»؟ من حظره صاحب المعرّف يُجاب بلا.
     if (url.pathname === "/available") {
@@ -1144,6 +1537,19 @@ export class User extends DurableObject {
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ id, authed: false, country: request.headers.get("X-Mawja-Country") || "ZZ" });
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // غرفة مكالمة هذا المستخدم طرف فيها: تُحفظ ساعات قليلة ليُسمح له وحده بطلب بيانات الترحيل لها.
+  // لا تُحفظ والترحيل متوقف، فلا يتغير شيء في الخادم قبل التفعيل.
+  async noteTurnRoom(room) {
+    try {
+      if (!(await readSettings(this.env)).turnEnabled) return;
+      const now = Date.now();
+      const state = (await this.ctx.storage.get("turnRooms")) || { rooms: [], log: [] };
+      const rooms = state.rooms.filter((r) => now - r.at < TURN_ROOM_MS && r.room !== room).slice(-19);
+      rooms.push({ room, at: now, n: 0 });
+      await this.ctx.storage.put("turnRooms", { rooms, log: state.log.filter((t) => now - t < 86400000) });
+    } catch {}
   }
 
   deliver(to, message) {
@@ -1342,6 +1748,7 @@ export class User extends DurableObject {
       const res = await this.deliver(to, { type: "invite", from: att.id, name, room });
       // push: نتيجة محاولة الإشعار إن فشلت ("gone" أو "failed")، للتشخيص
       if (res.delivered) {
+        await this.noteTurnRoom(room);
         bumpStat(this.env, this.ctx, { metric: "attempts", country: att.country }); // كل مكالمة جديدة قبلها الخادم
         return reply({ type: "invite-sent", to, room, via: res.via || "socket", push: res.push });
       }
@@ -1375,15 +1782,27 @@ export class Reports extends DurableObject {
   }
 }
 
+// غرفة المكالمة: جهازان، وتمرير رسائل التنسيق بينهما.
+// للنسخ الجديدة (v=2 في عنوان الغرفة) تضيف: عودة طرف انقطع تنسيقه أثناء مكالمة قائمة (برمز يُسلَّم له عند الدخول)،
+// ونتيجة المكالمة للإحصاءات المجمّعة (مرة واحدة لكل غرفة مهما تكررت المحاولات)، وإلغاء بيانات الترحيل عند انتهائها.
+// النسخ الأقدم لا يتغير معها شيء.
+const ROOM_GRACE_MS = 20000;  // مهلة عودة طرف انقطع تنسيقه والمكالمة قائمة، قبل إبلاغ الآخر بمغادرته
+const ROOM_FINAL_MS = 90000;  // بعد فراغ الغرفة: تُحسب النتيجة وتُلغى بيانات الترحيل
+const PLATFORMS = ["ios", "android", "web"];
+const NETS = ["wifi", "cell", "other"];
+
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     // نبضات الإبقاء على الاتصال يرد عليها Cloudflare دون إيقاظ الكائن
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+    // المهلتان تُقصَّران في الاختبارات المحلية فقط
+    this.graceMs = clampInt(env.ROOM_GRACE_MS, 200, 600000, ROOM_GRACE_MS);
+    this.finalMs = clampInt(env.ROOM_FINAL_MS, 200, 600000, ROOM_FINAL_MS);
   }
 
   peers() {
-    return this.ctx.getWebSockets().filter((ws) => ws.readyState === WebSocket.OPEN);
+    return this.ctx.getWebSockets().filter((ws) => ws.readyState === WebSocket.OPEN && !ws.deserializeAttachment()?.replaced);
   }
 
   roleOf(ws) {
@@ -1399,23 +1818,72 @@ export class Room extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  // يوقظ الكائن بعد مدة، ولا يؤخّر إيقاظًا أقرب
+  async wake(ms) {
+    const at = Date.now() + ms;
+    const current = await this.ctx.storage.getAlarm();
+    if (current === null || current > at) await this.ctx.storage.setAlarm(at);
+  }
+
   async fetch(request) {
-    const role = new URL(request.url).searchParams.get("role");
+    const url = new URL(request.url);
+    const storage = this.ctx.storage;
+    // داخلي من POST /turn: اسم مستخدم مؤقت صدر لهذه الغرفة، يُلغى عند انتهائها
+    if (url.pathname === "/turn-issued") {
+      const { username } = await request.json();
+      const list = (await storage.get("turn")) || [];
+      if (typeof username === "string" && username.length <= 200 && list.length < 16) {
+        list.push(username);
+        await storage.put("turn", list);
+      }
+      await this.wake(this.finalMs);
+      return new Response(null, { status: 204 });
+    }
+
+    const role = url.searchParams.get("role");
+    const version = url.searchParams.get("v") === "2" ? 2 : 1;
+    const token = url.searchParams.get("token") || "";
     const peers = this.peers();
     const roles = peers.map((ws) => this.roleOf(ws));
 
-    if (peers.length >= 2) return this.reject("full");
-    if (role === "host" && peers.length > 0) return this.reject("in-use");
-    if (role === "guest") {
-      if (!roles.includes("host")) return this.reject("no-host");
-      if (roles.includes("guest")) return this.reject("full");
+    // عودة طرف بالرمز الذي استلمه: يستبدل اتصاله القديم إن بقي معلّقًا، أو يملأ مكانه خلال المهلة
+    let resumed = null;
+    if (version === 2 && ID_RE.test(token)) {
+      const same = peers.find((ws) => this.roleOf(ws) === role);
+      if (same) {
+        const old = same.deserializeAttachment();
+        if (old?.token === token) {
+          resumed = old;
+          same.serializeAttachment({ ...old, replaced: true });
+          try { same.close(4002, "replaced"); } catch {}
+        }
+      } else {
+        const left = (await storage.get("left")) || {};
+        if (left[role]?.att?.token === token) {
+          resumed = left[role].att;
+          delete left[role];
+          if (Object.keys(left).length) await storage.put("left", left); else await storage.delete("left");
+        }
+      }
+    }
+    if (!resumed) {
+      if (peers.length >= 2) return this.reject("full");
+      if (role === "host" && peers.length > 0) return this.reject("in-use");
+      if (role === "guest") {
+        if (!roles.includes("host")) return this.reject("no-host");
+        if (roles.includes("guest")) return this.reject("full");
+      }
     }
 
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server); // Hibernation API: لا رسوم مدة أثناء الخمول
-    server.serializeAttachment({ role, country: request.headers.get("X-Mawja-Country") || "ZZ", day: riyadhDay() });
-    server.send(JSON.stringify({ type: "joined", role, protocol: PROTOCOL }));
-    if (role === "guest") this.broadcast(server, { type: "peer-joined" });
+    const platform = url.searchParams.get("platform"), net = url.searchParams.get("net");
+    const att = resumed || { role, country: request.headers.get("X-Mawja-Country") || "ZZ", day: riyadhDay(),
+      ...(version === 2 ? { v: 2, token: randomId(), platform: PLATFORMS.includes(platform) ? platform : "web", net: NETS.includes(net) ? net : "other" } : {}) };
+    server.serializeAttachment(att);
+    server.send(JSON.stringify({ type: "joined", role, protocol: PROTOCOL, ...(att.token ? { token: att.token } : {}), ...(resumed ? { resumed: true } : {}) }));
+    if (resumed) this.broadcast(server, { type: "peer-back" });
+    else if (role === "guest") this.broadcast(server, { type: "peer-joined" });
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -1428,10 +1896,12 @@ export class Room extends DurableObject {
     }
   }
 
-  webSocketMessage(sender, raw) {
+  async webSocketMessage(sender, raw) {
     if (typeof raw !== "string" || raw.length > MAX_MESSAGE) return sender.close(1008, "Invalid");
     let msg;
     try { msg = JSON.parse(raw); } catch { return sender.close(1008, "Invalid"); }
+    // تقرير من التطبيق عن حال الاتصال (لا يُمرَّر للطرف الآخر): أعداد مجمّعة فقط، بلا عناوين ولا معرّفات
+    if (msg?.type === "report") return this.report(msg);
     if (!RELAYED.has(msg?.type)) return;
     if (msg.type === "accept" && this.roleOf(sender) === "guest") {
       const host = this.peers().find((ws) => this.roleOf(ws) === "host");
@@ -1439,17 +1909,85 @@ export class Room extends DurableObject {
       if (host && info && !info.accepted) {
         host.serializeAttachment({ ...info, accepted: true });
         bumpStat(this.env, this.ctx, { metric: "accepted", country: info.country, day: info.day });
+        // نتيجة المكالمة تُتابَع حين يكون المتصل نسخة جديدة ترسل التقارير
+        if (info.v === 2) await this.ctx.storage.put("call", { day: info.day, country: info.country, platform: info.platform, net: info.net, at: Date.now() });
       }
+    }
+    if (msg.type === "end" || msg.type === "no-path") {
+      const call = await this.ctx.storage.get("call");
+      if (call && !call.ended) await this.ctx.storage.put("call", { ...call, ended: true, nopath: msg.type === "no-path" });
     }
     this.broadcast(sender, raw);
   }
 
-  webSocketClose(ws) {
+  // connected: تأسس الاتصال (مرة واحدة مهما أُعيدت المحاولة أو أُعيد بناء المسار). path: تغيّر المسار. dropped: انقطعت بعد نجاحها.
+  // مدة التأسيس يحسبها الخادم من لحظة القبول. المكالمة تُعدّ «عبر الترحيل» إن استعملته في أي وقت.
+  async report(msg) {
+    const call = await this.ctx.storage.get("call");
+    if (!call) return;
+    const next = { ...call };
+    if (msg.event === "connected" && !call.connected) {
+      next.connected = true;
+      next.ms = Math.max(0, Math.min(120000, Date.now() - call.at));
+    }
+    if ((msg.event === "connected" || msg.event === "path") && msg.path === "relay") next.relay = true;
+    if (msg.event === "dropped" && call.connected) next.dropped = true;
+    if (JSON.stringify(next) !== JSON.stringify(call)) await this.ctx.storage.put("call", next);
+  }
+
+  async webSocketClose(ws) {
+    const att = ws.deserializeAttachment() || {};
     try { ws.close(1000, "Bye"); } catch {}
+    if (att.replaced) return; // استُبدل باتصال أحدث من الطرف نفسه
+    const others = this.peers().filter((peer) => peer !== ws);
+    if (att.v === 2) {
+      const storage = this.ctx.storage;
+      const call = await storage.get("call");
+      const left = (await storage.get("left")) || {};
+      const peerIsNew = others.some((peer) => peer.deserializeAttachment()?.v === 2) || Object.keys(left).length > 0;
+      // المكالمة قائمة والصوت لا يمر بالخادم: انقطاع التنسيق لا ينهيها. ننتظر عودة الطرف قبل إبلاغ الآخر.
+      if (call?.connected && !call.ended && peerIsNew) {
+        left[att.role] = { att, at: Date.now() };
+        await storage.put("left", left);
+        this.broadcast(ws, { type: "peer-away" });
+        return this.wake(this.graceMs);
+      }
+      if (call?.connected && !call.ended) await storage.put("call", { ...call, dropped: true });
+    }
     this.broadcast(ws, { type: "peer-left" });
+    if (!others.length) await this.wake(this.finalMs);
   }
 
   webSocketError(ws) {
-    this.webSocketClose(ws);
+    return this.webSocketClose(ws);
+  }
+
+  async alarm() {
+    const storage = this.ctx.storage;
+    const now = Date.now();
+    const left = (await storage.get("left")) || {};
+    let expired = false;
+    for (const role of Object.keys(left)) {
+      if (now - left[role].at >= this.graceMs - Math.min(1000, this.graceMs / 4)) { delete left[role]; expired = true; }
+    }
+    if (expired) {
+      if (Object.keys(left).length) await storage.put("left", left); else await storage.delete("left");
+      const call = await storage.get("call");
+      if (call && !call.ended) await storage.put("call", { ...call, dropped: true });
+      this.broadcast(null, { type: "peer-left" });
+    }
+    const pending = Object.values(left).map((entry) => entry.at + this.graceMs);
+    if (pending.length) return storage.setAlarm(Math.min(...pending));
+    if (this.peers().length) return; // ما زال أحدهما هنا: الحساب عند فراغ الغرفة
+    // الغرفة فارغة: نتيجة المكالمة للإحصاءات، وإلغاء بيانات الترحيل، ثم لا يبقى للغرفة أثر
+    const call = await storage.get("call");
+    if (call) {
+      const outcome = call.connected ? (call.relay ? "relay" : "direct") : call.nopath ? "failed" : call.ended ? "aborted" : "failed";
+      await statsStub(this.env).fetch("https://stats/conn", { method: "POST", body: JSON.stringify({ day: call.day, country: call.country,
+        platform: call.platform, net: call.net, outcome, ms: call.connected ? call.ms || 0 : 0, dropped: Boolean(call.dropped) }) }).catch(() => {});
+    }
+    const usernames = (await storage.get("turn")) || [];
+    await Promise.all(usernames.map((username) => revokeTurn(this.env, username)));
+    await storage.deleteAll();
   }
 }

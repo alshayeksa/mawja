@@ -472,7 +472,7 @@ async function signalingTests() {
 // نحاكي Access: خادم مفاتيح محلي (JWKS) ورموز JWT موقّعة بمفتاح اختبار
 // المنافذ المساعدة تُغيَّر بـ TEST_AUX_PORT إن كانت مشغولة ببرنامج آخر
 const AUX = Number(process.env.TEST_AUX_PORT) || 8795;
-const ACCESS = { team: "test-team.cloudflareaccess.com", aud: "test-aud-tag", certsPort: AUX + 2, apnsPort: AUX + 1, fcmPort: AUX };
+const ACCESS = { team: "test-team.cloudflareaccess.com", aud: "test-aud-tag", certsPort: AUX + 2, apnsPort: AUX + 1, fcmPort: AUX, cfPort: AUX + 3 };
 async function accessTests() {
   const { generateKeyPairSync, createSign } = await import("node:crypto");
   const { createServer } = await import("node:http");
@@ -925,14 +925,251 @@ async function accessTests() {
       assert(/,QA,\d+,/.test(csv) && csv.includes("," + SMALL + ",") && !csv.includes(",OTHER,") && !csv.includes(qa[0].id), "csv content: " + csv.slice(0, 200));
       for (const c of [...sockets, kw, caller]) c.close();
     });
+    await turnTests({ createServer, token, save });
   } finally {
     certs.close();
   }
 }
 
+// ---------- الترحيل (TURN) وتحليلات الاتصال ----------
+async function turnTests({ createServer, token, save }) {
+  const cf = { issued: [], revoked: [], alerts: [], gb: 10, fail: false, graphqlFail: false, queries: 0 };
+  const server = createServer((req, res) => {
+    let body = ""; req.on("data", (d) => { body += d; });
+    req.on("end", () => {
+      res.setHeader("Content-Type", "application/json");
+      if (req.url === "/v1/turn/keys/test-turn-key/credentials/generate-ice-servers" && req.method === "POST") {
+        if (req.headers.authorization !== "Bearer k1-test-secret" || cf.fail) { res.statusCode = cf.fail ? 500 : 401; return res.end("{}"); }
+        const username = "user-" + cf.issued.length;
+        cf.issued.push({ username, ttl: JSON.parse(body).ttl });
+        res.statusCode = 201;
+        return res.end(JSON.stringify({ iceServers: [
+          { urls: ["stun:stun.cloudflare.com:3478", "stun:stun.cloudflare.com:53"] },
+          { urls: ["turn:turn.cloudflare.com:3478?transport=udp", "turn:turn.cloudflare.com:53?transport=udp", "turn:turn.cloudflare.com:3478?transport=tcp",
+            "turn:turn.cloudflare.com:80?transport=tcp", "turns:turn.cloudflare.com:5349?transport=tcp", "turns:turn.cloudflare.com:443?transport=tcp"],
+            username, credential: "secret-" + username }] }));
+      }
+      const revoke = /^\/v1\/turn\/keys\/test-turn-key\/credentials\/([^/]+)\/revoke$/.exec(req.url);
+      if (revoke && req.method === "POST") { cf.revoked.push(decodeURIComponent(revoke[1])); res.statusCode = 204; return res.end(); }
+      if (req.url === "/graphql") {
+        cf.queries++;
+        if (cf.graphqlFail || req.headers.authorization !== "Bearer test-analytics") { res.statusCode = 403; return res.end(JSON.stringify({ errors: [{ message: "not allowed" }] })); }
+        const q = JSON.parse(body);
+        if (q.variables.account !== "test-account" || !q.query.includes("callsTurnUsageAdaptiveGroups")) { res.statusCode = 400; return res.end("{}"); }
+        const day = new Date().toISOString().slice(0, 10);
+        return res.end(JSON.stringify({ data: { viewer: { accounts: [{ callsTurnUsageAdaptiveGroups: [
+          { dimensions: { datetimeHour: day + "T00:00:00Z" }, sum: { egressBytes: cf.gb * 0.25e9, ingressBytes: 5 } },
+          { dimensions: { datetimeHour: day + "T01:00:00Z" }, sum: { egressBytes: cf.gb * 0.75e9, ingressBytes: 5 } }] }] } } }));
+      }
+      if (req.url === "/alert") { cf.alerts.push(JSON.parse(body).text); return res.end("{}"); }
+      res.statusCode = 404; res.end("{}");
+    });
+  });
+  await new Promise((r) => server.listen(ACCESS.cfPort, "127.0.0.1", r));
+  const key = () => roomId() + roomId();
+  const reg = async (id, k) => {
+    const c = client(id, null, null);
+    await new Promise((r) => c.ws.addEventListener("open", r));
+    c.send({ type: "register", key: k });
+    await c.next("registered");
+    return c;
+  };
+  const turn = (body, init = {}) => fetch(BASE + "/turn", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), ...init });
+  // مكالمة جديدة بين مستخدمَين مسجَّلَين: يعيد الهويتين والغرفة
+  const newCall = async () => {
+    const a = { id: roomId(), key: key() }, b = { id: roomId(), key: key() };
+    a.ws = await reg(a.id, a.key); b.ws = await reg(b.id, b.key);
+    a.ws.send({ type: "invite", to: b.id, name: "أ" });
+    const sent = await a.ws.next("invite-sent");
+    await b.ws.next("invite");
+    return { a, b, room: sent.room, close: () => { a.ws.close(); b.ws.close(); } };
+  };
+  const room2 = (room, role, extra = "") => {
+    const ws = new WebSocket(`${WS_BASE}/room/${room}?role=${role}&v=2&platform=ios&net=cell${extra}`, { headers: { "X-Test-Country": "QT" } });
+    const inbox = [], waiters = [];
+    ws.addEventListener("message", (e) => { const m = JSON.parse(e.data); const i = waiters.findIndex((w) => w.type === m.type); if (i >= 0) waiters.splice(i, 1)[0].resolve(m); else inbox.push(m); });
+    return { ws, send: (m) => ws.send(JSON.stringify(m)), has: (type) => inbox.some((m) => m.type === type), close: () => ws.close(),
+      next: (type, ms = 6000) => { const i = inbox.findIndex((m) => m.type === type); if (i >= 0) return Promise.resolve(inbox.splice(i, 1)[0]);
+        return new Promise((resolve, reject) => { waiters.push({ type, resolve }); setTimeout(() => reject(new Error(`no "${type}" within ${ms}ms; got ${JSON.stringify(inbox)}`)), ms); }); } };
+  };
+  try {
+    await test("الترحيل متوقف افتراضيًا: /turn يشترط الهوية ويعيد STUN فقط، و /update بلا بيانات ترحيل", async () => {
+      assert((await fetch(BASE + "/turn")).status === 405, "GET must be refused");
+      assert((await turn("not json")).status === 400, "bad json");
+      assert((await turn({ id: roomId(), key: key() })).status === 400, "missing room");
+      assert((await turn({ id: roomId(), key: key(), room: roomId() })).status === 401, "unknown identity must be refused");
+      assert((await turn({ id: roomId(), key: key(), room: roomId() }, { headers: { Origin: "https://evil.example" } })).status === 403, "cross-origin");
+      const call = await newCall();
+      assert((await turn({ id: call.a.id, key: key(), room: call.room })).status === 401, "wrong key must be refused");
+      const r = await turn({ id: call.a.id, key: call.a.key, room: call.room });
+      const info = await r.json();
+      assert(r.status === 200 && info.turn === false && info.reason === "off", JSON.stringify(info));
+      assert(info.iceServers.length && info.iceServers.every((s) => !s.credential && !s.username && s.urls.every((u) => u.startsWith("stun:"))), "STUN only: " + JSON.stringify(info.iceServers));
+      assert(info.video.enabled === false && info.video.relay === false, JSON.stringify(info.video));
+      assert(cf.issued.length === 0, "no credential may be requested while TURN is off");
+      const update = await (await fetch(BASE + "/update", { headers: { Accept: "application/json" } })).json();
+      assert(update.video.enabled === false && update.video.maxHeight === 720 && update.video.maxFps === 24, JSON.stringify(update.video));
+      assert(!JSON.stringify(update).includes("credential") && !JSON.stringify(update).includes("turn:"), "/update must never carry relay data");
+      call.close();
+    });
+    // بعد التفعيل قد تبقى الإعدادات القديمة في ذاكرة الخادم ثوانيَ: نكرر مكالمة جديدة حتى يسري
+    const callWithTurn = async () => {
+      let last;
+      for (let i = 0; i < 14; i++) {
+        const call = await newCall();
+        last = await (await turn({ id: call.a.id, key: call.a.key, room: call.room })).json();
+        if (last.turn) return { call, info: last };
+        call.close();
+        await sleep(1000);
+      }
+      throw new Error("TURN never issued: " + JSON.stringify(last));
+    };
+    await test("الترحيل مفعّل: بيانات مؤقتة لطرفَي الغرفة فقط، بحد لكل غرفة، ولا يتعطل شيء إن تعطل Cloudflare", async () => {
+      assert((await save(null, { section: "turn-switch", turnEnabled: "1" })).status === 403, "enable without Access");
+      const on = await save(token(), { section: "turn-switch", turnEnabled: "1" });
+      assert(on.ok && (await on.text()).includes("فُعّل الترحيل"), "enable");
+      const { call, info } = await callWithTurn();
+      const relay = info.iceServers.find((s) => s.credential);
+      assert(info.ttl === 7200 && cf.issued.at(-1).ttl === 7200, "ttl " + info.ttl);
+      assert(relay && relay.username === cf.issued.at(-1).username && relay.credential === "secret-" + relay.username, JSON.stringify(relay));
+      assert(["turn:turn.cloudflare.com:3478?transport=udp", "turn:turn.cloudflare.com:3478?transport=tcp", "turns:turn.cloudflare.com:5349?transport=tcp", "turns:turn.cloudflare.com:443?transport=tcp"].every((u) => relay.urls.includes(u))
+        && relay.urls.length === 4, "UDP, TCP and TLS only: " + relay.urls);
+      assert(info.iceServers.some((s) => !s.credential && s.urls.some((u) => u.startsWith("stun:"))), "STUN stays first choice");
+      const callee = await (await turn({ id: call.b.id, key: call.b.key, room: call.room })).json();
+      assert(callee.turn === true, "callee: " + JSON.stringify(callee));
+      const stranger = { id: roomId(), key: key() };
+      const sws = await reg(stranger.id, stranger.key);
+      const outside = await (await turn({ id: stranger.id, key: stranger.key, room: call.room })).json();
+      assert(outside.turn === false && outside.reason === "no-room" && outside.iceServers.every((s) => !s.credential), "a user outside the room: " + JSON.stringify(outside));
+      const before = cf.issued.length;
+      let limited;
+      for (let i = 0; i < 6; i++) limited = await (await turn({ id: call.a.id, key: call.a.key, room: call.room })).json();
+      assert(limited.turn === false && limited.reason === "rate-limited" && cf.issued.length === before + 5, "per-room limit: " + JSON.stringify(limited) + " issued " + (cf.issued.length - before));
+      cf.fail = true;
+      const other = await newCall();
+      const down = await (await turn({ id: other.a.id, key: other.a.key, room: other.room })).json();
+      cf.fail = false;
+      assert(down.turn === false && down.reason === "upstream" && down.iceServers.length > 0, "Cloudflare down must fall back to STUN: " + JSON.stringify(down));
+      sws.close(); call.close(); other.close();
+    });
+    await test("حماية الحصة: تنبيه ثم تحذير ثم إيقاف الإصدار عند الحد، والمكالمات المباشرة مستمرة، والعودة بعد انخفاض الاستهلاك", async () => {
+      const refresh = async () => (await save(token(), { section: "turn-refresh" })).text();
+      const ask = async () => { const call = await newCall(); const info = await (await turn({ id: call.a.id, key: call.a.key, room: call.room })).json(); call.close(); return info; };
+      cf.alerts.length = 0;
+      cf.gb = 510;
+      let html = await refresh();
+      assert(cf.alerts.length === 1 && cf.alerts[0].includes("510.0 GB") && html.includes("510"), "warning at 500 GB: " + JSON.stringify(cf.alerts));
+      await refresh();
+      assert(cf.alerts.length === 1, "the same level must not alert twice");
+      assert((await ask()).turn === true, "still issuing between 500 and 800");
+      cf.gb = 705; await refresh();
+      assert(cf.alerts.length === 2 && cf.alerts[1].includes("تحذير"), "critical at 700 GB: " + JSON.stringify(cf.alerts));
+      cf.gb = 801; html = await refresh();
+      assert(cf.alerts.length === 3 && cf.alerts[2].includes("أُوقف إصدار"), "stop at 800 GB: " + JSON.stringify(cf.alerts));
+      assert(html.includes("بلغ الاستهلاك حد الإيقاف"), "admin page must show the stop");
+      const blocked = await ask();
+      assert(blocked.turn === false && blocked.reason === "quota" && blocked.iceServers.every((s) => !s.credential), "no credentials past the limit: " + JSON.stringify(blocked));
+      const raised = await save(token(), { section: "turn-limits", turnWarnGB: "850", turnCriticalGB: "900", turnLimitGB: "950", turnAudio: "1" });
+      assert(raised.ok && (await ask()).turn === true, "raising the limit resumes issuing");
+      await save(token(), { section: "turn-limits", turnWarnGB: "500", turnCriticalGB: "700", turnLimitGB: "800", turnAudio: "1" });
+      assert((await ask()).reason === "quota", "limit restored");
+      cf.graphqlFail = true;
+      html = await refresh();
+      cf.graphqlFail = false;
+      assert(html.includes("تعذّرت قراءة الاستهلاك") && (await ask()).reason === "quota", "a failed reading must not reopen issuing");
+      cf.gb = 10; await refresh(); // شهر جديد أو استهلاك منخفض
+      assert((await ask()).turn === true, "issuing resumes when usage is back under the limit");
+      const stats = await (await fetch(BASE + "/forceupdate?view=stats", { headers: { "Cf-Access-Jwt-Assertion": token() } })).text();
+      assert(stats.includes("Connection Analytics") && stats.includes("المتبقي من الحصة المجانية") && stats.includes("990"), "usage in the dashboard");
+    });
+    await test("تحليلات الاتصال: المكالمة تُحسب مرة واحدة بمسارها الفعلي، وعودة طرف انقطع تنسيقه لا تنهيها، والبيانات تُلغى بعد انتهائها", async () => {
+      const { call, info } = await callWithTurn();
+      const username = info.iceServers.find((s) => s.credential).username;
+      const host = room2(call.room, "host");
+      const joined = await host.next("joined");
+      assert(/^[A-Za-z0-9_-]{22}$/.test(joined.token), "v2 join must get a resume token");
+      const guest = room2(call.room, "guest"); await guest.next("joined");
+      guest.send({ type: "accept" }); await host.next("accept");
+      host.send({ type: "offer", round: 1, sdp: "v=0" }); await guest.next("offer");
+      host.send({ type: "report", event: "connected", path: "direct" });
+      guest.send({ type: "report", event: "connected", path: "direct" });
+      host.send({ type: "offer", round: 2, sdp: "v=0" }); // إعادة محاولة: لا تُحسب مكالمة ثانية
+      host.send({ type: "report", event: "connected", path: "direct" });
+      host.send({ type: "report", event: "path", path: "relay" }); // تحوّل المسار إلى الترحيل أثناء المكالمة
+      await sleep(300);
+      assert(!guest.has("report"), "reports must not be relayed to the peer");
+      const thief = room2(call.room, "host", "&token=" + roomId());
+      assert((await thief.next("rejected")).reason === "full", "a wrong token must not take the host's place");
+      host.close(); // انقطع تنسيق المتصل والمكالمة قائمة
+      await guest.next("peer-away");
+      assert(!guest.has("peer-left"), "peer-left must wait for the grace period");
+      const back = room2(call.room, "host", "&token=" + joined.token);
+      assert((await back.next("joined")).resumed === true, "host resumes with its token");
+      await guest.next("peer-back");
+      back.send({ type: "restart" }); await guest.next("restart");
+      back.send({ type: "video", on: true }); assert((await guest.next("video")).on === true, "video state is relayed");
+      back.send({ type: "end" }); await guest.next("end");
+      back.close(); guest.close();
+      // مكالمة ثانية: طرف يغيب ولا يعود ← peer-left بعد المهلة، وتُحسب «انقطعت»
+      const second = await newCall();
+      const h2 = room2(second.room, "host"); await h2.next("joined");
+      const g2 = room2(second.room, "guest"); await g2.next("joined");
+      g2.send({ type: "accept" }); await h2.next("accept");
+      h2.send({ type: "report", event: "connected", path: "direct" });
+      await sleep(200);
+      g2.close();
+      await h2.next("peer-away");
+      await h2.next("peer-left", 6000);
+      h2.close();
+      // ثالثة: لم يوجد مسار
+      const third = await newCall();
+      const h3 = room2(third.room, "host"); await h3.next("joined");
+      const g3 = room2(third.room, "guest"); await g3.next("joined");
+      g3.send({ type: "accept" }); await h3.next("accept");
+      h3.send({ type: "no-path" }); await g3.next("no-path");
+      h3.close(); g3.close();
+      let csv = "";
+      for (let i = 0; i < 20; i++) {
+        await sleep(500);
+        csv = await (await fetch(BASE + "/forceupdate?export=conn", { headers: { "Cf-Access-Jwt-Assertion": token() } })).text();
+        if (/,QT,ios,cell,relay,/.test(csv) && /,QT,ios,cell,direct,/.test(csv) && /,QT,ios,cell,failed,/.test(csv) && cf.revoked.includes(username)) break;
+      }
+      const row = (outcome) => (new RegExp(`,QT,ios,cell,${outcome},(\\d+),(\\d+),(\\d+)`).exec(csv) || []).slice(1).map(Number);
+      assert(row("relay")[0] >= 1 && row("relay")[0] >= 1, "one relayed call, not dropped: " + csv);
+      assert(row("direct")[0] >= 1 && row("direct")[2] >= 1, "the vanished call counts as dropped: " + csv);
+      assert(row("failed")[0] >= 1, "no-path counts as failed: " + csv);
+      assert(cf.revoked.includes(username), "credentials must be revoked after the call: " + JSON.stringify(cf.revoked));
+      assert(!csv.includes(call.a.id) && !csv.includes(call.room) && !csv.includes(username), "no identifiers in the export");
+      const stats = await (await fetch(BASE + "/forceupdate?view=stats&country=QT", { headers: { "Cf-Access-Jwt-Assertion": token() } })).text();
+      assert(stats.includes('id="conn-platform"') && stats.includes("آيفون") && stats.includes("بيانات الجوال"), "breakdown by platform and network");
+      call.close(); second.close(); third.close();
+    });
+    await test("إيقاف الترحيل يدويًا: يتوقف الإصدار فورًا وتبقى المكالمات", async () => {
+      const off = await save(token(), { section: "turn-switch", turnEnabled: "0" });
+      assert(off.ok, "manual stop");
+      let info;
+      for (let i = 0; i < 14; i++) {
+        const call = await newCall();
+        info = await (await turn({ id: call.a.id, key: call.a.key, room: call.room })).json();
+        call.close();
+        if (!info.turn) break;
+        await sleep(1000);
+      }
+      assert(info.turn === false && info.reason === "off", JSON.stringify(info));
+      const video = await save(token(), { section: "video", videoEnabled: "1", videoMaxHeight: "480", videoMaxFps: "20" });
+      const update = await (await fetch(BASE + "/update", { headers: { Accept: "application/json" } })).json();
+      assert(video.ok && update.video.enabled === true && update.video.maxHeight === 480 && update.video.maxFps === 20 && update.video.relay === false, JSON.stringify(update.video));
+      await save(token(), { section: "video", videoMaxHeight: "720", videoMaxFps: "24" });
+    });
+  } finally {
+    await save(token(), { section: "turn-switch", turnEnabled: "0" }).catch(() => {});
+    server.close();
+  }
+}
+
 let dev;
 // حارس: إذا علق أي اختبار نوقف wrangler dev ونخرج بدل ترك عمليات معلّقة
-setTimeout(() => { console.error("TIMEOUT: test run exceeded 240s"); stopDev(dev); process.exit(2); }, 240000).unref();
+setTimeout(() => { console.error("TIMEOUT: test run exceeded 420s"); stopDev(dev); process.exit(2); }, 420000).unref();
 try {
   // قيم Access الحقيقية تُستبدل بقيم اختبار وخادم مفاتيح محلي
   // مفتاح اختبار لتوقيع رمز APNs، وخادم محلي يقوم مقام Apple
@@ -945,7 +1182,11 @@ try {
     "--var", `ACCESS_CERTS_URL:http://127.0.0.1:${ACCESS.certsPort}/certs`,
     "--var", `APNS_KEY:${apnsKey}`, "--var", `APNS_URL:http://127.0.0.1:${ACCESS.apnsPort}`,
     "--var", `FCM_SERVICE_ACCOUNT:${fcmAccount}`, "--var", `FCM_URL:http://127.0.0.1:${ACCESS.fcmPort}`,
-    "--var", "STATS_TEST_HEADER:X-Test-Country"]); // الاختبارات تحدد الدولة بترويسة
+    "--var", "STATS_TEST_HEADER:X-Test-Country",
+    // الترحيل: خادم محلي يقوم مقام Cloudflare (إصدار البيانات وإلغاؤها، وتحليلات الاستهلاك، ومستقبل التنبيهات)
+    "--var", "TURN_KEY_ID:test-turn-key", "--var", "TURN_KEY_API_TOKEN:k1-test-secret", "--var", `TURN_API_URL:http://127.0.0.1:${ACCESS.cfPort}`,
+    "--var", "CF_ACCOUNT_ID:test-account", "--var", "CF_ANALYTICS_TOKEN:test-analytics", "--var", `CF_GRAPHQL_URL:http://127.0.0.1:${ACCESS.cfPort}/graphql`,
+    "--var", `ALERT_WEBHOOK:http://127.0.0.1:${ACCESS.cfPort}/alert`, "--var", "ROOM_GRACE_MS:1500", "--var", "ROOM_FINAL_MS:2500"]); // الاختبارات تحدد الدولة بترويسة
   console.log("wrangler dev ready on", BASE);
   await signalingTests();
   await accessTests();
