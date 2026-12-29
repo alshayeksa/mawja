@@ -262,29 +262,6 @@ fun AvatarView(name: String, id: String, size: Dp = 44.dp, color: Color? = null)
     }
 }
 
-/** علامة المطوّر: كبسولة زجاجية فيها شعار SA والاسم بلغة الواجهة، تفتح alshaye.ai */
-@Composable
-fun DeveloperMark() {
-    val open = rememberUrlOpener()
-    // الشعار يسار والاسم يمين في اللغتين
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Row(
-            Modifier.glass(CircleShape).clickable(onClickLabel = tr("موقع المطوّر", "Developer website")) { open(Config.DEVELOPER_SITE) }
-                .padding(start = 5.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier.size(26.dp).background(Brush.linearGradient(listOf(Brand.deepGreen, Brand.mint)), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) { Text("SA", style = tajawal(10, FontWeight.Bold, Color.White)) }
-            Spacer(Modifier.width(7.dp))
-            Box(Modifier.width(1.dp).height(16.dp).background(Brand.text.copy(alpha = 0.25f)))
-            Spacer(Modifier.width(7.dp))
-            Text(AppText.developer, style = tajawal(13, FontWeight.Medium), maxLines = 1)
-        }
-    }
-}
-
 /** يفتح رابطًا في المتصفح أو المتجر */
 @Composable
 fun rememberUrlOpener(): (String) -> Unit {

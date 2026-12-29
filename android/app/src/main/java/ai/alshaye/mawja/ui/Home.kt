@@ -92,6 +92,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -102,7 +103,7 @@ private enum class Tab { CONTACTS, CHATS, RECENTS }
 internal class RowAction(val label: String, val menuLabel: String, val icon: ImageVector, val tint: Color, val onClick: () -> Unit)
 
 /**
- * الشاشة الرئيسية: علامة المطوّر وأزرار المعلومات واللغة في الأعلى، موجة العلامة،
+ * الشاشة الرئيسية: أزرار المعلومات واللغة في الأعلى، موجة العلامة،
  * بطاقات جهات الاتصال أو المكالمات الأخيرة، وفي الأسفل زر الإضافة وشريط التبويب العائم.
  * النوافذ تُخفى ما دامت شاشة مكالمة أو حجب تغطي التطبيق (sheetsAllowed).
  */
@@ -115,11 +116,12 @@ fun HomeScreen(sheetsAllowed: Boolean) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showContacts by rememberSaveable { mutableStateOf(false) }
     var showAvailableInfo by rememberSaveable { mutableStateOf(false) }
+    var showWhatsNew by remember { mutableStateOf(false) }
     var favoriteMenu by remember { mutableStateOf<Contact?>(null) }
     var openChat by remember { mutableStateOf<ChatPeer?>(null) }
     var deletingChat by remember { mutableStateOf<ChatPeer?>(null) }
     // مكالمة بدأت: تُغلق المحادثة لتظهر شاشة المكالمة
-    val inCall = AppModel.call != null
+    val inCall = AppModel.call != null || AppModel.outgoing != null
     LaunchedEffect(inCall) { if (inCall) openChat = null }
     // ضغطة على إشعار رسالة: تبويب المحادثات ثم محادثة المرسل
     val chatToOpen = AppModel.chatToOpen
@@ -134,6 +136,16 @@ fun HomeScreen(sheetsAllowed: Boolean) {
     var deleting by remember { mutableStateOf<Contact?>(null) }
     var blocking by remember { mutableStateOf<Contact?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
+
+    // «الجديد» مرة واحدة بعد التحديث، حين لا تكون أمام المستخدم نافذة أو مكالمة أو رسالة
+    val whatsNewReady = AppModel.whatsNewPending && !showWhatsNew && sheetsAllowed && AppModel.pendingContact == null && AppModel.notice == null &&
+        chatToOpen == null && openChat == null && !showInvite && !showPaste && !showAbout && !showSettings && !showContacts && !showAvailableInfo
+    LaunchedEffect(whatsNewReady) {
+        if (whatsNewReady) {
+            delay(1200) // تستقر الشاشة ويصل إعداد الفيديو من الخادم
+            showWhatsNew = true
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         AppBackground()
@@ -327,6 +339,7 @@ fun HomeScreen(sheetsAllowed: Boolean) {
         when {
             pending != null -> AddContactSheet(pending)
             openChat != null -> Unit // نوافذ الشاشة الرئيسية لا تظهر فوق المحادثة
+            showWhatsNew -> WhatsNewSheet(onDismiss = { showWhatsNew = false; AppModel.whatsNewShown() })
             showInvite -> InviteSheet(onDismiss = { showInvite = false })
             showPaste -> PasteLinkSheet(onDismiss = { showPaste = false })
             showAbout -> AboutSheet(onDismiss = { showAbout = false })
@@ -347,7 +360,6 @@ fun HomeScreen(sheetsAllowed: Boolean) {
 @Composable
 private fun TopBar(onAbout: () -> Unit, onSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        DeveloperMark()
         Spacer(Modifier.weight(1f))
         Row(Modifier.glass(CircleShape).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(

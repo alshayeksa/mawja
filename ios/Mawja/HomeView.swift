@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// الشاشة الرئيسية: علامة المطوّر وأزرار المعلومات واللغة في الأعلى، موجة العلامة،
+/// الشاشة الرئيسية: أزرار المعلومات واللغة في الأعلى، موجة العلامة،
 /// ثم المفضّلة وزر زجاجي يفتح كل جهات الاتصال (أو المكالمات الأخيرة)، وفي الأسفل زر الإضافة وشريط التبويب العائم.
 struct HomeView: View {
     private enum Tab { case contacts, chats, recents }
@@ -13,6 +13,8 @@ struct HomeView: View {
     @State private var showSettings = false
     @State private var showContacts = false
     @State private var showAvailableInfo = false
+    @State private var showWhatsNew = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var callAfterContacts: Contact? // اختير في نافذة جهات الاتصال، ويُتصل به بعد إغلاقها
     @State private var chatAfterContacts: ChatPeer? // اختيرت مراسلته في نافذة جهات الاتصال، وتُفتح بعد إغلاقها
     @State private var openChat: ChatPeer?
@@ -79,6 +81,13 @@ struct HomeView: View {
         .sheet(isPresented: $showAbout) { AboutView() }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showAvailableInfo) { AvailableInfoView() }
+        // تُعدّ معروضة حين يغلقها المستخدم. إن أغلقتها مكالمة تعود بعدها.
+        .sheet(isPresented: $showWhatsNew, onDismiss: { if !model.isCalling { model.whatsNewShown() } }) { WhatsNewView() }
+        .task(id: whatsNewReady) {
+            guard whatsNewReady else { return }
+            try? await Task.sleep(nanoseconds: 1_200_000_000) // تستقر الشاشة ويصل إعداد الفيديو من الخادم
+            if !Task.isCancelled { showWhatsNew = true }
+        }
         .sheet(isPresented: $showContacts, onDismiss: {
             // شاشة المكالمة تُعرض من هنا، فلا يبدأ الاتصال إلا بعد اكتمال إغلاق النافذة
             if let contact = callAfterContacts {
@@ -126,9 +135,13 @@ struct HomeView: View {
             }
         }
         // مكالمة بدأت (رُدّ عليها من شاشة النظام مثلًا): تُغلق النوافذ لتظهر شاشة المكالمة
-        .onChange(of: model.call != nil) { inCall in
+        .onChange(of: model.isCalling) { inCall in
             if inCall {
                 openChat = nil
+                showInvite = false
+                showPaste = false
+                showAvailableInfo = false
+                showWhatsNew = false
                 showContacts = false
                 showSettings = false
                 showAbout = false
@@ -136,7 +149,7 @@ struct HomeView: View {
         }
         .sheet(item: $model.pendingContact) { pending in AddContactCard(pending: pending) }
         .fullScreenCover(isPresented: callBinding) {
-            if let call = model.call { CallView(call: call) }
+            if let call = model.call { CallView(call: call) } else if let outgoing = model.outgoing { DialingView(name: outgoing.name) }
         }
         .fullScreenCover(isPresented: blockedBinding) {
             if model.requiredUpdate != nil { UpdateRequiredView() } else { ServicePausedView() }
@@ -152,7 +165,6 @@ struct HomeView: View {
 
     private var topBar: some View {
         HStack {
-            DeveloperMark()
             Spacer()
             HStack(spacing: 10) {
                 Button { showAbout = true } label: {
@@ -460,8 +472,16 @@ struct HomeView: View {
         }
     }
 
+    /// لا نافذة ولا مكالمة ولا رسالة ظاهرة، والتطبيق أمام المستخدم
+    private var whatsNewReady: Bool {
+        model.whatsNewPending && !showWhatsNew && scenePhase == .active && !model.isCalling && model.incoming == nil
+            && model.requiredUpdate == nil && !model.servicePaused && model.notice == nil && model.pendingContact == nil
+            && model.chatToOpen == nil && openChat == nil && !showInvite && !showPaste && !showAbout && !showSettings
+            && !showContacts && !showAvailableInfo
+    }
+
     private var callBinding: Binding<Bool> {
-        Binding(get: { model.call != nil }, set: { if !$0 { model.hangUp() } })
+        Binding(get: { model.isCalling }, set: { if !$0 { model.hangUp() } })
     }
 
     /// تحديث إلزامي أو خدمة متوقفة: شاشة تغطي التطبيق ولا تُغلق يدويًا

@@ -30,7 +30,7 @@ data class PendingContact(val id: String, val name: String)
 object AppModel {
     enum class ChannelState { CONNECTING, ONLINE, OFFLINE }
 
-    private data class Outgoing(val to: String, val name: String)
+    data class Outgoing(val to: String, val name: String)
     private data class Peer(val id: String, val name: String, val startedAt: Long)
 
     private lateinit var app: Context
@@ -124,7 +124,18 @@ object AppModel {
     private var statusPolling = false
     private var pushToken: String? = null
 
-    private var outgoing: Outgoing? = null    // دعوة أُرسلت وننتظر invite-sent
+    /** اتصال طلبه المستخدم: مهلة التراجع، ثم الدعوة، ثم المكالمة. شاشة الاتصال تظهر منذ الضغطة. */
+    var outgoing: Outgoing? by mutableStateOf(null)
+        private set
+    private var inviteTimer: Runnable? = null
+    private var inviteSent = false            // انتهت المهلة وأُرسلت الدعوة
+    private const val UNDO_MS = 2000L         // الإنهاء خلالها لا يصل الطرف الآخر منه شيء
+
+    /** نافذة «الجديد» لم تُعرض بعد لهذا التحديث */
+    var whatsNewPending by mutableStateOf(false)
+        private set
+    /** يُزاد مع كل تحديث فيه ما يستحق أن يعرفه المستخدم (ومعه نص WhatsNewSheet) */
+    private const val WHATS_NEW_VERSION = 1
     private var outgoingRoom: String? = null
     private var currentPeer: Peer? = null
     private var ringTimeout: Runnable? = null
@@ -144,6 +155,7 @@ object AppModel {
     fun init(context: Context) {
         app = context.applicationContext
         LocalStore.init(app)
+        prepareWhatsNew() // قبل أن يكتب التطبيق أي إعداد
         Appearance.init(app)
         ringer = Ringer(app)
         contactsState.value = LocalStore.loadContacts()
@@ -164,6 +176,17 @@ object AppModel {
             if (channelState == ChannelState.ONLINE && socket != null) { socket.send(message); true } else { updateChannel(); false }
         }
         PushService.requestToken { setPushToken(it) }
+    }
+
+    /** تظهر مرة واحدة لمن حدّث التطبيق. من ثبّته لأول مرة (لا إعداد محفوظ) لا يحتاجها. */
+    private fun prepareWhatsNew() {
+        if (LocalStore.prefs.getInt("whatsNew", 0) >= WHATS_NEW_VERSION) return
+        if (LocalStore.prefs.all.isNotEmpty()) whatsNewPending = true else whatsNewShown()
+    }
+
+    fun whatsNewShown() {
+        whatsNewPending = false
+        LocalStore.prefs.edit().putInt("whatsNew", WHATS_NEW_VERSION).apply()
     }
 
     fun toggleLanguage() {
@@ -334,7 +357,7 @@ object AppModel {
                 val room = message.string("room") ?: return
                 val to = message.string("to") ?: return
                 val pending = outgoing
-                if (pending == null || pending.to != to || call != null) {
+                if (pending == null || !inviteSent || pending.to != to || call != null) {
                     // أنهى المستخدم الاتصال قبل وصول الرد: نلغي الرنين عند الطرف الآخر
                     send(jsonOf("type" to "cancel", "to" to to, "room" to room))
                     return
@@ -344,15 +367,14 @@ object AppModel {
                 startRingTimeout()
             }
             "invite-failed" -> {
-                if (outgoing == null || call != null) return
-                outgoing = null
+                if (outgoing == null || !inviteSent || call != null) return
+                teardown()
                 notice = when (message.string("reason")) {
                     "offline" -> tr("الطرف الآخر غير متاح حاليًا. يُرجى المحاولة لاحقًا.", "They are not available right now. Please try again later.")
                     "not-found" -> tr("هذا الحساب لم يعد موجودًا. اطلب من صديقك رابط دعوة جديدًا.", "This account no longer exists. Ask your friend for a new invite link.")
                     "rate-limited" -> tr("محاولات اتصال كثيرة خلال وقت قصير. يُرجى الانتظار قليلًا ثم المحاولة.", "Too many call attempts in a short time. Please wait a moment and try again.")
                     else -> tr("تعذّر إجراء المكالمة. يُرجى المحاولة مرة أخرى.", "The call could not be placed. Please try again.")
                 }
-                updateChannel()
             }
             "declined" -> {
                 val room = message.string("room") ?: return
@@ -461,7 +483,16 @@ object AppModel {
                 return@requestMicrophone
             }
             outgoing = Outgoing(contact.id, contact.name)
-            send(jsonOf("type" to "invite", "to" to contact.id, "name" to Config.cleanName(displayName)))
+            // الخدمة تبدأ والتطبيق ظاهر: النظام لا يسمح ببدئها إن خرج المستخدم خلال المهلة
+            CallService.start(app, contact.name)
+            // مهلة للتراجع عن ضغطة بالخطأ: الدعوة لا تخرج من الجوال قبل انتهائها
+            inviteSent = false
+            cancelInviteTimer()
+            inviteTimer = Runnable {
+                inviteTimer = null
+                inviteSent = true
+                send(jsonOf("type" to "invite", "to" to contact.id, "name" to Config.cleanName(displayName)))
+            }.also { main.postDelayed(it, UNDO_MS) }
         }
     }
 
@@ -514,6 +545,11 @@ object AppModel {
         }.also { main.postDelayed(it, RING_MS) }
     }
 
+    private fun cancelInviteTimer() {
+        inviteTimer?.let { main.removeCallbacks(it) }
+        inviteTimer = null
+    }
+
     private fun cancelRingTimeout() {
         ringTimeout?.let { main.removeCallbacks(it) }
         ringTimeout = null
@@ -532,6 +568,8 @@ object AppModel {
 
     private fun teardown() {
         cancelRingTimeout()
+        cancelInviteTimer()
+        inviteSent = false
         releaseCallResources()
         call?.let { session ->
             val pending = outgoing

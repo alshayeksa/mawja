@@ -73,13 +73,15 @@ fun Modifier.blockTouches(): Modifier = pointerInput(Unit) {}
 fun MawjaRoot() {
     MawjaTheme {
         val call = AppModel.call
+        val outgoing = AppModel.outgoing
         val incoming = AppModel.incoming
         val update = AppModel.requiredUpdate
         val paused = AppModel.servicePaused
         Box(Modifier.fillMaxSize()) {
-            HomeScreen(sheetsAllowed = call == null && incoming == null && update == null && !paused)
+            HomeScreen(sheetsAllowed = call == null && outgoing == null && incoming == null && update == null && !paused)
             when {
                 call != null -> CallScreen(call)
+                outgoing != null -> DialingScreen(outgoing.name)
                 incoming != null -> IncomingCallScreen(incoming)
                 // تحديث إلزامي أو خدمة متوقفة: شاشة تغطي التطبيق ولا تُغلق يدويًا
                 update != null -> UpdateRequiredScreen(update)
@@ -92,6 +94,27 @@ fun MawjaRoot() {
                 title = AppText.appName, text = notice,
                 confirm = tr("حسنًا", "OK"), onConfirm = { AppModel.notice = null }, onDismiss = { AppModel.notice = null },
             )
+        }
+    }
+}
+
+/** ما قبل المكالمة: تظهر منذ الضغط على الاتصال، ومنها يتراجع عن ضغطة بالخطأ قبل أن يرن عند الطرف الآخر. */
+@Composable
+private fun DialingScreen(name: String) {
+    BackHandler {}
+    Box(Modifier.fillMaxSize().blockTouches()) {
+        AppBackground()
+        Column(Modifier.fillMaxSize().systemBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                name, style = tajawal(42, FontWeight.Bold), textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 64.dp).padding(horizontal = 24.dp),
+            )
+            Text(tr("جاري الاتصال…", "Calling…"), style = tajawal(20, color = Brand.text.copy(alpha = 0.75f)), modifier = Modifier.padding(top = 2.dp))
+            WaveRibbon(Modifier.fillMaxWidth().padding(top = 22.dp).height(150.dp), mirrored = L10n.current == Lang.EN)
+            Spacer(Modifier.weight(1f))
+            CallButton(tr("إنهاء", "End"), Icons.Filled.CallEnd, background = Brand.decline, foreground = Color.White, size = 72.dp, modifier = Modifier.padding(bottom = 44.dp)) {
+                AppModel.hangUp()
+            }
         }
     }
 }

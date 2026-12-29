@@ -69,6 +69,10 @@ final class AppModel: ObservableObject {
             callKit.setRingtone(ringtone.file)
         }
     }
+    /// نافذة «الجديد» لم تُعرض بعد لهذا التحديث
+    @Published private(set) var whatsNewPending = false
+    /// يُزاد مع كل تحديث فيه ما يستحق أن يعرفه المستخدم (ومعه نص WhatsNewView)
+    private static let whatsNewVersion = 1
     @Published private(set) var incoming: IncomingInvite?
     @Published private(set) var call: CallSession?
     @Published var notice: String?              // رسالة قصيرة للمستخدم (فشل دعوة، رفض...)
@@ -101,7 +105,13 @@ final class AppModel: ObservableObject {
     private var isActive = false
     private var statusPolling = false
 
-    private var outgoing: (to: String, name: String, uuid: UUID)?  // دعوة أُرسلت وننتظر invite-sent
+    /// اتصال طلبه المستخدم: مهلة التراجع، ثم الدعوة، ثم المكالمة. شاشة الاتصال تظهر منذ الضغطة.
+    @Published private(set) var outgoing: (to: String, name: String, uuid: UUID)?
+    private var inviteTimer: Task<Void, Never>?
+    private var inviteSent = false        // انتهت المهلة وأُرسلت الدعوة
+    private static let undoSeconds: UInt64 = 2 // الإنهاء خلالها لا يصل الطرف الآخر منه شيء
+    /// شاشة الاتصال أو المكالمة ظاهرة
+    var isCalling: Bool { call != nil || outgoing != nil }
     private var outgoingRoom: String?
     private var callUUID: UUID?
     private var currentPeer: (id: String, name: String, startedAt: Date)?
@@ -149,6 +159,21 @@ final class AppModel: ObservableObject {
         ChatCrypto.publishOwner(identity.id)
         WidgetBridge.sync(contacts: contacts, language: language)
         scheduleAvailableExpiry()
+        prepareWhatsNew()
+    }
+
+    /// تظهر مرة واحدة لمن حدّث التطبيق. من ثبّته لأول مرة لا يحتاجها.
+    private func prepareWhatsNew() {
+        let defaults = UserDefaults.standard
+        guard defaults.integer(forKey: "whatsNew") < Self.whatsNewVersion else { return }
+        let updated = !contacts.isEmpty || !calls.isEmpty || !displayName.isEmpty
+            || ["whatsNew", "iceServers", "videoSettings"].contains { defaults.object(forKey: $0) != nil }
+        if updated { whatsNewPending = true } else { whatsNewShown() }
+    }
+
+    func whatsNewShown() {
+        whatsNewPending = false
+        UserDefaults.standard.set(Self.whatsNewVersion, forKey: "whatsNew")
     }
 
     func toggleLanguage() {
@@ -342,7 +367,7 @@ final class AppModel: ObservableObject {
             sendNextPresence()
         case "invite-sent":
             guard let room = message["room"] as? String, let to = message["to"] as? String else { return }
-            guard let outgoing, outgoing.to == to else {
+            guard let outgoing, inviteSent, call == nil, outgoing.to == to else {
                 // أنهى المستخدم الاتصال قبل وصول الرد: نلغي الرنين عند الطرف الآخر
                 send(["type": "cancel", "to": to, "room": room])
                 return
@@ -352,16 +377,19 @@ final class AppModel: ObservableObject {
             startCall(role: .host, room: room, peerID: outgoing.to, peerName: outgoing.name)
             startRingTimeout(for: outgoing.uuid)
         case "invite-failed":
-            guard let failed = outgoing else { return }
+            guard let failed = outgoing, inviteSent, call == nil else { return }
             outgoing = nil
+            inviteSent = false
             callKit.reportEnded(failed.uuid, reason: .failed)
             let reasons = [
                 "offline": tr("الطرف الآخر غير متاح حاليًا. يُرجى المحاولة لاحقًا.", "They are not available right now. Please try again later."),
                 "not-found": tr("هذا الحساب لم يعد موجودًا. اطلب من صديقك رابط دعوة جديدًا.", "This account no longer exists. Ask your friend for a new invite link."),
                 "rate-limited": tr("محاولات اتصال كثيرة خلال وقت قصير. يُرجى الانتظار قليلًا ثم المحاولة.", "Too many call attempts in a short time. Please wait a moment and try again."),
             ]
-            notice = reasons[message["reason"] as? String ?? ""] ?? tr("تعذّر إجراء المكالمة. يُرجى المحاولة مرة أخرى.", "The call could not be placed. Please try again.")
+            let text = reasons[message["reason"] as? String ?? ""] ?? tr("تعذّر إجراء المكالمة. يُرجى المحاولة مرة أخرى.", "The call could not be placed. Please try again.")
             updateChannel()
+            // بعد اكتمال إغلاق شاشة الاتصال، وإلا قد لا يعرض النظام الرسالة
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in self?.notice = text }
         case "declined":
             guard let room = message["room"] as? String, room == outgoingRoom, let uuid = callUUID else { return }
             let reason = message["reason"] as? String
@@ -465,7 +493,15 @@ final class AppModel: ObservableObject {
             let uuid = UUID()
             self.outgoing = (contact.id, contact.name, uuid)
             self.callKit.startOutgoing(uuid: uuid, handle: contact.id, name: contact.name)
-            self.send(["type": "invite", "to": contact.id, "name": Config.cleanName(self.displayName)])
+            // مهلة للتراجع عن ضغطة بالخطأ: الدعوة لا تخرج من الجوال قبل انتهائها
+            self.inviteSent = false
+            self.inviteTimer?.cancel()
+            self.inviteTimer = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: Self.undoSeconds * 1_000_000_000)
+                guard let self, !Task.isCancelled, self.outgoing?.uuid == uuid else { return }
+                self.inviteSent = true
+                self.send(["type": "invite", "to": contact.id, "name": Config.cleanName(self.displayName)])
+            }
         }
     }
 
@@ -587,6 +623,8 @@ final class AppModel: ObservableObject {
 
     private func teardown() {
         ringTimeout?.cancel()
+        inviteTimer?.cancel()
+        inviteSent = false
         ringer.stop()
         callObserver = nil
         if let session = call {

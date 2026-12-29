@@ -34,6 +34,10 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.Icon
@@ -233,6 +237,38 @@ fun AvailableInfoSheet(onDismiss: () -> Unit) {
                       tr("لا يُرسل تنبيه لأحد. من يفتح موجة يرى من هو متاح.", "Nobody gets an alert. Whoever opens Mawja sees who is available."))
             Spacer(Modifier.height(22.dp))
             PrimaryButton(tr("شكرًا على التوضيح", "Thanks for the explanation"), onClick = onDismiss)
+        }
+    }
+}
+
+/** «الجديد»: تظهر مرة واحدة بعد التحديث (AppModel.whatsNewPending) */
+@Composable
+fun WhatsNewSheet(onDismiss: () -> Unit) {
+    MawjaSheet(null, onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 24.dp)) {
+            Text(tr("الجديد في موجة", "What’s new in Mawja"), style = tajawal(26, FontWeight.Bold))
+            if (ai.alshaye.mawja.Config.video.enabled) NewsItem(Icons.Filled.Videocam, tr("مكالمات الفيديو", "Video calls"),
+                tr("أثناء المكالمة اضغط «الكاميرا» ليراك الطرف الآخر. تبدأ كل مكالمة صوتية، ولا تعمل كاميرتك إلا بضغطتك. يلزم أن يكون تطبيقه محدّثًا أيضًا.", "During a call, tap “Camera” so they can see you. Every call starts as audio, and your camera only turns on when you tap it. They need the latest version too."))
+            NewsItem(Icons.AutoMirrored.Filled.Undo, tr("ضغطت بالخطأ؟", "Tapped by mistake?"),
+                tr("أنهِ الاتصال خلال ثانيتين، فلا يرن جوال الطرف الآخر ولا تصله مكالمة فائتة.", "End the call within two seconds and their phone never rings or shows a missed call."))
+            NewsItem(Icons.Filled.Wifi, tr("مكالمات أكثر ثباتًا", "Steadier calls"),
+                tr("تستمر المكالمة عند انتقالك بين Wi‑Fi وبيانات الجوال.", "Your call keeps going when you move between Wi‑Fi and mobile data."))
+            Spacer(Modifier.height(26.dp))
+            PrimaryButton(tr("حسنًا", "Got it"), onClick = onDismiss)
+        }
+    }
+}
+
+@Composable
+private fun NewsItem(icon: ImageVector, title: String, text: String) {
+    Row(Modifier.padding(top = 20.dp)) {
+        Box(Modifier.size(44.dp).glass(CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = Brand.glow, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text(title, style = tajawal(17, FontWeight.Bold))
+            Text(text, style = tajawal(15, color = Brand.secondaryText))
         }
     }
 }

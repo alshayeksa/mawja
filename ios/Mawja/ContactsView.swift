@@ -431,3 +431,58 @@ struct AvailableInfoView: View {
         .padding(.top, 14)
     }
 }
+
+/// «الجديد»: تظهر مرة واحدة بعد التحديث (AppModel.whatsNewPending)
+struct WhatsNewView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            AppBackground()
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 20) {
+                        Text(tr("الجديد في موجة", "What’s new in Mawja"))
+                            .font(.tajawal(.title, weight: .bold))
+                            .foregroundStyle(Brand.text)
+                            .padding(.bottom, 2)
+                        if Config.video.enabled {
+                            item("video.fill", tr("مكالمات الفيديو", "Video calls"),
+                                 tr("أثناء المكالمة اضغط «الكاميرا» ليراك الطرف الآخر. تبدأ كل مكالمة صوتية، ولا تعمل كاميرتك إلا بضغطتك. يلزم أن يكون تطبيقه محدّثًا أيضًا.", "During a call, tap “Camera” so they can see you. Every call starts as audio, and your camera only turns on when you tap it. They need the latest version too."))
+                        }
+                        item("arrow.uturn.backward", tr("ضغطت بالخطأ؟", "Tapped by mistake?"),
+                             tr("أنهِ الاتصال خلال ثانيتين، فلا يرن جوال الطرف الآخر ولا تصله مكالمة فائتة.", "End the call within two seconds and their phone never rings or shows a missed call."))
+                        item("wifi", tr("مكالمات أكثر ثباتًا", "Steadier calls"),
+                             tr("تستمر المكالمة عند انتقالك بين Wi‑Fi وبيانات الجوال.", "Your call keeps going when you move between Wi‑Fi and mobile data."))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 32)
+                }
+                Button(tr("حسنًا", "Got it")) { dismiss() }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .padding(.vertical, 18)
+            }
+            .padding(.horizontal, 22)
+        }
+        .environment(\.layoutDirection, Lang.current.direction)
+        .presentationDetents([.fraction(0.72), .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func item(_ icon: String, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(Brand.glow)
+                .frame(width: 44, height: 44)
+                .glass(Circle())
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.tajawal(.headline, weight: .bold)).foregroundStyle(Brand.text)
+                Text(text).font(.tajawal(.subheadline)).foregroundStyle(Brand.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

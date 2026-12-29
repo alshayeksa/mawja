@@ -213,29 +213,3 @@ struct AvatarView: View {
             .accessibilityHidden(true)
     }
 }
-
-/// علامة المطوّر: كبسولة زجاجية فيها شعار SA والاسم بلغة الواجهة، تفتح alshaye.ai
-struct DeveloperMark: View {
-    var body: some View {
-        Link(destination: Config.developerSite) {
-            HStack(spacing: 7) {
-                Text("SA")
-                    .font(.tajawal(size: 10, weight: .bold))
-                    .foregroundStyle(.white)
-                    .frame(width: 26, height: 26)
-                    .background(LinearGradient(colors: [Brand.deepGreen, Brand.mint], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
-                Rectangle().fill(Brand.text.opacity(0.25)).frame(width: 1, height: 16)
-                Text(AppText.developer)
-                    .font(.tajawal(size: 13, weight: .medium))
-                    .foregroundStyle(Brand.text)
-                    .lineLimit(1)
-            }
-            .padding(.leading, 5)
-            .padding(.trailing, 12)
-            .padding(.vertical, 4)
-            .glass(Capsule())
-        }
-        .environment(\.layoutDirection, .leftToRight) // الشعار يسار والاسم يمين في اللغتين
-        .accessibilityLabel(tr("موقع المطوّر شايع الشايع", "Developer website, Shaye Alshaye"))
-    }
-}

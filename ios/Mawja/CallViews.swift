@@ -3,6 +3,38 @@ import WebRTC
 
 // الدعوة الواردة تعرضها شاشة مكالمات النظام (CallKit)، حتى على شاشة القفل.
 
+/// ما قبل المكالمة: تظهر منذ الضغط على الاتصال، ومنها يتراجع عن ضغطة بالخطأ قبل أن يرن عند الطرف الآخر.
+struct DialingView: View {
+    @EnvironmentObject private var model: AppModel
+    let name: String
+
+    var body: some View {
+        ZStack {
+            AppBackground()
+            VStack(spacing: 0) {
+                Text(name)
+                    .font(.tajawal(size: 42, weight: .bold))
+                    .foregroundStyle(Brand.text)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 64)
+                    .padding(.horizontal, 24)
+                Text(tr("جاري الاتصال…", "Calling…"))
+                    .font(.tajawal(.title3))
+                    .foregroundStyle(Brand.text.opacity(0.75))
+                    .padding(.top, 2)
+                WaveRibbon(mirrored: Lang.current == .en)
+                    .frame(height: 150)
+                    .padding(.top, 22)
+                Spacer()
+                CallButton(title: tr("إنهاء", "End"), systemImage: "phone.down.fill", background: Brand.decline, foreground: .white, size: 72) { model.hangUp() }
+                    .padding(.bottom, 44)
+            }
+        }
+        .environment(\.layoutDirection, Lang.current.direction)
+        .interactiveDismissDisabled()
+    }
+}
+
 /// شاشة المكالمة: الاسم، المدة، كتم، مكبّر الصوت، إنهاء.
 struct CallView: View {
     @EnvironmentObject private var model: AppModel
