@@ -50,7 +50,7 @@ struct CallView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 5)
-                    .glass(Capsule())
+                    .modifier(Plate(shape: Capsule(), overVideo: showsVideo))
                     .padding(.top, 12)
                 }
                 // الموجة تتحرك مع صوت الطرفين أثناء المكالمة، وتسكن عند الانتهاء
@@ -59,7 +59,7 @@ struct CallView: View {
                         .font(.tajawal(.footnote)).foregroundStyle(Brand.text.opacity(0.85))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 14).padding(.vertical, 8)
-                        .glass(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .modifier(Plate(shape: RoundedRectangle(cornerRadius: 14, style: .continuous), overVideo: showsVideo))
                         .padding(.top, 10).padding(.horizontal, 24)
                 }
                 Group {
@@ -83,16 +83,16 @@ struct CallView: View {
                     HStack(spacing: call.videoAvailable ? 30 : 46) {
                         CallButton(title: call.isMuted ? tr("إلغاء الكتم", "Unmute") : tr("كتم", "Mute"),
                                    systemImage: call.isMuted ? "mic.slash.fill" : "mic.fill",
-                                   background: call.isMuted ? Brand.text : Brand.text.opacity(0.10),
+                                   background: call.isMuted ? Brand.text : idle,
                                    foreground: call.isMuted ? Brand.ink : Brand.text) { call.toggleMute() }
                         CallButton(title: tr("مكبّر الصوت", "Speaker"), systemImage: "speaker.wave.2.fill",
-                                   background: call.isSpeakerOn ? Brand.text : Brand.text.opacity(0.10),
+                                   background: call.isSpeakerOn ? Brand.text : idle,
                                    foreground: call.isSpeakerOn ? Brand.ink : Brand.text) { call.toggleSpeaker() }
                         // زر الكاميرا يظهر فقط حين يدعم الطرفان الفيديو والخادم يسمح به. كاميرتك لا تعمل إلا بضغطتك.
                         if call.videoAvailable {
                             CallButton(title: call.isCameraOn ? tr("إيقاف الكاميرا", "Camera off") : tr("الكاميرا", "Camera"),
                                        systemImage: call.isCameraOn ? "video.fill" : "video.slash.fill",
-                                       background: call.isCameraOn ? Brand.text : Brand.text.opacity(0.10),
+                                       background: call.isCameraOn ? Brand.text : idle,
                                        foreground: call.isCameraOn ? Brand.ink : Brand.text) { call.toggleCamera() }
                         }
                     }
@@ -115,6 +115,9 @@ struct CallView: View {
     private var showsRemoteVideo: Bool { call.isRemoteVideoOn && !isEnded && call.remoteVideoTrack != nil }
     private var showsOwnVideo: Bool { call.isCameraOn && !isEnded && call.localVideoTrack != nil }
     private var showsVideo: Bool { showsRemoteVideo || showsOwnVideo }
+
+    /// خلفية الزر غير المفعّل: داكنة فوق الفيديو لتُقرأ على أي صورة
+    private var idle: Color { showsVideo ? .black.opacity(0.40) : Brand.text.opacity(0.10) }
 
     /// تظليل خفيف أعلى الفيديو وأسفله ليبقى النص والأزرار مقروءة
     private var shade: some View {
@@ -169,6 +172,17 @@ private struct OverVideo: ViewModifier {
 
     func body(content: Content) -> some View {
         content.environment(\.colorScheme, active ? .dark : scheme)
+    }
+}
+
+/// خلفية بطاقة صغيرة: زجاجية على خلفية التطبيق، وداكنة فوق الفيديو
+private struct Plate<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let overVideo: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if overVideo { content.background(.black.opacity(0.40), in: shape) } else { content.glass(shape) }
     }
 }
 

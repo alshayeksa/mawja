@@ -52,6 +52,24 @@ if not version:
         "relationships": {"app": {"data": {"type": "apps", "id": app}}}})["data"]
     print("created version", release["version"])
 vid = version["id"]
+state_of = lambda v: v["attributes"].get("appVersionState") or v["attributes"]["appStoreState"]
+if state_of(version) in ("WAITING_FOR_REVIEW", "IN_REVIEW"):
+    # النسخة عند Apple ببناء أقدم: لا يُستبدل البناء إلا بعد سحبها. نصل هنا فقط والبناء الجديد جاهز (VALID).
+    if MODE != "submit":
+        raise SystemExit("version is in review; run with mode=submit to withdraw it and resubmit")
+    for state in ("WAITING_FOR_REVIEW", "IN_REVIEW"):
+        for old in call("GET", "/reviewSubmissions", **{"filter[app]": app, "filter[platform]": "IOS", "filter[state]": state})["data"]:
+            call("PATCH", f"/reviewSubmissions/{old['id']}", {"type": "reviewSubmissions", "id": old["id"], "attributes": {"canceled": True}})
+            print("withdrew the previous submission")
+    for _ in range(40):
+        time.sleep(15)
+        now_state = state_of(call("GET", f"/appStoreVersions/{vid}")["data"])
+        pending = call("GET", "/reviewSubmissions", **{"filter[app]": app, "filter[platform]": "IOS", "filter[state]": "CANCELING"})["data"]
+        print("version", now_state, "canceling", len(pending), flush=True)
+        if now_state not in ("WAITING_FOR_REVIEW", "IN_REVIEW") and not pending:
+            break
+    else:
+        raise SystemExit("the withdrawal has not finished; run again later")
 call("PATCH", f"/appStoreVersions/{vid}", {"type": "appStoreVersions", "id": vid, "attributes": {"releaseType": release["releaseType"]}})
 call("PATCH", f"/appStoreVersions/{vid}/relationships/build", {"type": "builds", "id": build})
 print("build attached; release type", release["releaseType"])

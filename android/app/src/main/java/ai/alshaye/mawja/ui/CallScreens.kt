@@ -113,6 +113,7 @@ fun CallScreen(call: CallSession) {
     val text = if (showsVideo) Color.White else Brand.text
     val ink = if (showsVideo) Color(0xFF04241A) else Brand.ink
     val glow = if (showsVideo) Color(0xFF4FF0B0) else Brand.glow
+    val idle = if (showsVideo) Color.Black.copy(alpha = 0.40f) else text.copy(alpha = 0.10f) // خلفية مقروءة فوق أي صورة
     val trailing = LocalLayoutDirection.current == LayoutDirection.Rtl // الزاوية اليمنى في اللغتين
     Box(Modifier.fillMaxSize().blockTouches()) {
         AppBackground()
@@ -142,7 +143,7 @@ fun CallScreen(call: CallSession) {
             CallStatus(call, text, Modifier.padding(top = 2.dp).padding(horizontal = 24.dp))
             if (phase == CallSession.Phase.Connected) {
                 Row(
-                    Modifier.padding(top = 12.dp).glass(CircleShape).padding(horizontal = 12.dp, vertical = 5.dp),
+                    Modifier.padding(top = 12.dp).then(if (showsVideo) Modifier.clip(CircleShape).background(idle) else Modifier.glass(CircleShape)).padding(horizontal = 12.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.size(6.dp).background(glow, CircleShape))
@@ -157,7 +158,7 @@ fun CallScreen(call: CallSession) {
             if (call.videoNotice.isNotEmpty() && !ended) {
                 Text(
                     call.videoNotice, style = tajawal(13, color = text.copy(alpha = 0.85f)), textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 10.dp).padding(horizontal = 24.dp).glass(RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(top = 10.dp).padding(horizontal = 24.dp).then(if (showsVideo) Modifier.clip(RoundedCornerShape(14.dp)).background(idle) else Modifier.glass(RoundedCornerShape(14.dp))).padding(horizontal = 14.dp, vertical = 8.dp),
                 )
             }
             // الموجة تتحرك أثناء الاتصال والمكالمة، وتسكن عند الانتهاء
@@ -180,12 +181,12 @@ fun CallScreen(call: CallSession) {
                     CallButton(
                         if (call.isMuted) tr("إلغاء الكتم", "Unmute") else tr("كتم", "Mute"),
                         if (call.isMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
-                        background = if (call.isMuted) text else text.copy(alpha = 0.10f),
+                        background = if (call.isMuted) text else idle,
                         foreground = if (call.isMuted) ink else text, label = text,
                     ) { call.toggleMute() }
                     CallButton(
                         tr("مكبّر الصوت", "Speaker"), Icons.AutoMirrored.Filled.VolumeUp,
-                        background = if (call.isSpeakerOn) text else text.copy(alpha = 0.10f),
+                        background = if (call.isSpeakerOn) text else idle,
                         foreground = if (call.isSpeakerOn) ink else text, label = text,
                     ) { call.toggleSpeaker() }
                     // زر الكاميرا يظهر فقط حين يدعم الطرفان الفيديو والخادم يسمح به. كاميرتك لا تعمل إلا بضغطتك.
@@ -193,7 +194,7 @@ fun CallScreen(call: CallSession) {
                         CallButton(
                             if (call.isCameraOn) tr("إيقاف الكاميرا", "Camera off") else tr("الكاميرا", "Camera"),
                             if (call.isCameraOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
-                            background = if (call.isCameraOn) text else text.copy(alpha = 0.10f),
+                            background = if (call.isCameraOn) text else idle,
                             foreground = if (call.isCameraOn) ink else text, label = text,
                         ) { call.toggleCamera() }
                     }
