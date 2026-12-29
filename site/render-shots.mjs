@@ -1,5 +1,6 @@
 // يرسم صور شاشات توضيحية للموقع (ليست لقطات من جهاز حقيقي) ويحفظها في public/assets/shots
 // التشغيل: node site/render-shots.mjs   (يحتاج Chrome؛ المسار في CHROME_PATH إن اختلف)
+import { personA, personB } from "./video-people.mjs";
 import { chromium } from "playwright-core";
 import { mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -186,41 +187,7 @@ export function call(lang) {
 }
 
 // ---------- مكالمة الفيديو (1.4): صورة الطرف الآخر تملأ الشاشة وصورتك في زاوية ----------
-// الشخصان رسم مبسّط بلا ملامح، لا صورة أحد.
-const personA = `<svg viewBox="0 0 320 680" width="320" height="680" preserveAspectRatio="xMidYMid slice" style="display:block">
-  <defs>
-    <linearGradient id="va-wall" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E9C9A0"/><stop offset=".55" stop-color="#C98F68"/><stop offset="1" stop-color="#7C4A3C"/></linearGradient>
-    <linearGradient id="va-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6E7FC4"/><stop offset=".6" stop-color="#F0A583"/><stop offset="1" stop-color="#FFD9A0"/></linearGradient>
-    <radialGradient id="va-lamp"><stop offset="0" stop-color="#FFF1CF" stop-opacity=".85"/><stop offset="1" stop-color="#FFF1CF" stop-opacity="0"/></radialGradient>
-    <linearGradient id="va-skin" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#D9A27C"/><stop offset="1" stop-color="#B87D59"/></linearGradient>
-    <linearGradient id="va-white" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFFDF8"/><stop offset="1" stop-color="#D5D0CB"/></linearGradient>
-  </defs>
-  <rect width="320" height="680" fill="url(#va-wall)"/>
-  <rect x="24" y="120" width="112" height="190" rx="56" fill="#8E5B47"/><rect x="32" y="128" width="96" height="182" rx="48" fill="url(#va-sky)"/>
-  <circle cx="80" cy="262" r="15" fill="#FFF0C8"/><path d="M32 286 q24 -20 48 -6 t48 -8 V310 H32z" fill="#5E4A6E"/>
-  <circle cx="276" cy="208" r="120" fill="url(#va-lamp)"/><path d="M252 210 h48 l-10 -40 h-28z" fill="#FFF1CF"/><rect x="274" y="210" width="4" height="190" fill="#5E3A2F"/>
-  <path d="M-10 470 q170 -46 340 0 V690 H-10z" fill="#0E5A48"/><path d="M-10 470 q170 -46 340 0" fill="none" stroke="#17775F" stroke-width="5"/>
-  <g transform="translate(-30 2) scale(.9)"><path d="M22 790 C22 540 76 476 160 474 C244 476 298 540 298 790z" fill="url(#va-white)"/>
-  <path d="M136 420 h48 v52 q-24 26 -48 0z" fill="#A86F4E"/>
-  <path d="M130 470 q30 34 60 0 l6 14 q-36 38 -72 0z" fill="#F4F0EA"/><path d="M160 498 v290" stroke="#C6C0B9" stroke-width="2"/>
-  <path d="M84 340 C84 262 116 232 160 232 C204 232 236 262 236 340 C240 420 252 470 262 520 C232 506 214 480 206 440 L206 330 H114 L114 440 C106 480 88 506 58 520 C68 470 80 420 84 340z" fill="url(#va-white)"/>
-  <path d="M112 330 C112 296 132 286 160 286 C188 286 208 296 208 330 V378 C208 418 184 440 160 440 C136 440 112 418 112 378z" fill="url(#va-skin)"/>
-  <path d="M112 380 C112 420 136 444 160 444 C184 444 208 420 208 380 C202 396 190 402 178 400 Q160 392 142 400 C130 402 118 396 112 380z" fill="#33231D"/>
-  <path d="M146 409 q14 11 28 0" fill="none" stroke="#F3D6C3" stroke-width="4" stroke-linecap="round"/>
-  <path d="M127 338 q10 -7 20 0 M173 338 q10 -7 20 0" fill="none" stroke="#33231D" stroke-width="4.5" stroke-linecap="round"/>
-  <path d="M130 356 q7 -8 14 0 M176 356 q7 -8 14 0" fill="none" stroke="#33231D" stroke-width="3.5" stroke-linecap="round"/>
-  <path d="M96 292 C108 262 212 262 224 292 L222 310 C200 286 120 286 98 310z" fill="url(#va-white)"/>
-  <path d="M92 282 C116 256 204 256 228 282" fill="none" stroke="#191919" stroke-width="9" stroke-linecap="round"/><path d="M93 270 C118 245 202 245 227 270" fill="none" stroke="#262626" stroke-width="8" stroke-linecap="round"/></g>
-</svg>`;
-const personB = `<svg viewBox="0 0 104 150" width="104" height="150" style="display:block">
-  <defs><linearGradient id="vb-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7FA7C9"/><stop offset="1" stop-color="#33507A"/></linearGradient><linearGradient id="vb-sc" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8E6BB5"/><stop offset="1" stop-color="#5B4B8A"/></linearGradient></defs>
-  <rect width="104" height="150" fill="url(#vb-bg)"/><rect x="66" y="14" width="28" height="40" rx="3" fill="#E9EEF2" opacity=".55"/>
-  <path d="M2 152 C4 116 26 104 52 104 C78 104 100 116 102 152z" fill="#3F3563"/>
-  <path d="M24 72 C24 42 36 30 52 30 C68 30 80 42 80 72 C80 92 86 104 88 116 C70 128 34 128 16 116 C18 104 24 92 24 72z" fill="url(#vb-sc)"/>
-  <path d="M34 66 C34 48 42 44 52 44 C62 44 70 48 70 66 C70 84 60 94 52 94 C44 94 34 84 34 66z" fill="#E0AE8A"/>
-  <path d="M40 64 q4 -4 8 0 M56 64 q4 -4 8 0" fill="none" stroke="#33231D" stroke-width="2" stroke-linecap="round"/><path d="M45 79 q7 6 14 0" fill="none" stroke="#9B4A45" stroke-width="2.4" stroke-linecap="round"/>
-</svg>`;
-
+// الشخصان في video-people.mjs: رسم عام، لا صورة أحد.
 export function video(lang) {
   const t = T[lang], idle = "rgba(0,0,0,.40)";
   return frame(t, `
