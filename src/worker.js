@@ -1806,6 +1806,13 @@ const ROOM_FINAL_MS = 90000;  // بعد فراغ الغرفة: تُحسب الن
 const PLATFORMS = ["ios", "android", "web"];
 const NETS = ["wifi", "cell", "other"];
 
+// حال الطرف الآخر إن تغيّرت وهذا الطرف غائب أيضًا: آخرها يصله عند عودته، فلا ينتظر من عاد أو غادر
+function noteMissed(left, role, type) {
+  const other = left[role === "host" ? "guest" : "host"];
+  if (other) other.missed = type;
+  return Boolean(other);
+}
+
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -1866,7 +1873,7 @@ export class Room extends DurableObject {
     const saveLeft = () => Object.keys(left).length ? storage.put("left", left) : storage.delete("left");
 
     // عودة طرف بالرمز الذي استلمه: يستبدل اتصاله القديم إن بقي معلّقًا، أو يملأ مكانه خلال المهلة
-    let resumed = null;
+    let resumed = null, missed = null;
     if (version === 2 && ID_RE.test(token)) {
       const same = peers.find((ws) => this.roleOf(ws) === role);
       if (same) {
@@ -1878,10 +1885,12 @@ export class Room extends DurableObject {
         }
       } else if (left[role]?.att?.token === token) {
         resumed = left[role].att;
+        missed = left[role].missed;
         delete left[role];
         await saveLeft();
       }
     }
+    let returned = Boolean(resumed);
     if (!resumed) {
       if (peers.length >= 2) return this.reject("full");
       if (role === "host" && peers.length > 0) return this.reject("in-use");
@@ -1890,7 +1899,7 @@ export class Room extends DurableObject {
         if (!roles.includes("host") && !left.host) return this.reject("no-host");
         if (roles.includes("guest")) return this.reject("full");
       }
-      if (left[role]) { delete left[role]; await saveLeft(); } // دخول جديد يحل محل الغائب، فلا يُبلَّغ بمغادرته لاحقًا
+      if (left[role]) { delete left[role]; await saveLeft(); returned = true; } // دخول جديد يحل محل الغائب، فلا يُبلَّغ بمغادرته لاحقًا
     }
 
     const [client, server] = Object.values(new WebSocketPair());
@@ -1902,8 +1911,11 @@ export class Room extends DurableObject {
       ...(version === 2 && url.searchParams.get("setup") === "1" ? { setup: true } : {}) };
     server.serializeAttachment(att);
     server.send(JSON.stringify({ type: "joined", role, protocol: PROTOCOL, ...(att.token ? { token: att.token } : {}), ...(resumed ? { resumed: true } : {}) }));
-    if (resumed) this.broadcast(server, { type: "peer-back" });
-    else if (role === "guest") this.broadcast(server, { type: "peer-joined" });
+    if (missed) server.send(JSON.stringify({ type: missed }));
+    if (returned) {
+      this.broadcast(server, { type: "peer-back" });
+      if (noteMissed(left, role, "peer-back")) await saveLeft();
+    } else if (role === "guest") this.broadcast(server, { type: "peer-joined" });
     // انتهت المكالمة أثناء غيابه: يُبلَّغ فور عودته بدل أن ينتظر
     const over = await storage.get("over");
     if (over) server.send(JSON.stringify({ type: over }));
@@ -1978,6 +1990,7 @@ export class Room extends DurableObject {
       const wait = over || call?.ended ? 0 : call?.connected ? (peerIsNew ? this.graceMs : 0) : att.setup ? this.setupMs : 0;
       if (wait) {
         left[att.role] = { att, until: Date.now() + wait };
+        noteMissed(left, att.role, "peer-away");
         await storage.put("left", left);
         this.broadcast(ws, { type: "peer-away" });
         return this.wake(wait);
@@ -1998,7 +2011,7 @@ export class Room extends DurableObject {
     const left = (await storage.get("left")) || {};
     let expired = false;
     for (const role of Object.keys(left)) {
-      if (now >= left[role].until - 50) { delete left[role]; expired = true; }
+      if (now >= left[role].until - 50) { delete left[role]; noteMissed(left, role, "peer-left"); expired = true; }
     }
     if (expired) {
       if (Object.keys(left).length) await storage.put("left", left); else await storage.delete("left");

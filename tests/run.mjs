@@ -1204,6 +1204,18 @@ async function turnTests({ createServer, token, save }) {
       assert(!d.host.has("peer-away"), "a client that cannot come back must be reported at once");
       const e = await pair("", setup);
       e.host.close(); await e.guest.next("peer-left", 1000);
+      // انقطع الطرفان معًا: كل واحد يعرف عند عودته ما فاته عن الآخر
+      const f = await pair();
+      f.guest.close(); await f.host.next("peer-away"); f.host.close(); await sleep(150);
+      const f1 = room2(f.room, "guest", setup + "&token=" + f.guestToken); await f1.next("joined"); await f1.next("peer-away");
+      const f2 = room2(f.room, "host", setup + "&token=" + f.hostToken); await f2.next("joined"); await f2.next("peer-back"); await f1.next("peer-back");
+      // دخول جديد (بلا رمز) مكان الغائب: عودة لا غياب معلّق
+      f1.close(); await f2.next("peer-away");
+      const f3 = room2(f.room, "guest", setup); await f3.next("joined"); await f2.next("peer-back");
+      // غاب الأول ثم الثاني، وانقضت مهلة الأول قبل عودة الثاني
+      f3.close(); await f2.next("peer-away"); await sleep(900); f2.close(); await sleep(1000);
+      const f4 = room2(f.room, "host", setup + "&token=" + f.hostToken); await f4.next("joined"); await f4.next("peer-left", 1500);
+      f4.close();
       for (const x of [g0, h0b, a.host, late, d.host, e.guest]) x.close();
     });
     await test("مكالمة لم تتأسس وغاب طرفها: تُحسب «فشلت» لا «انقطعت»", async () => {
