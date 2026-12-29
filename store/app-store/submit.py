@@ -28,6 +28,27 @@ versions = call("GET", f"/apps/{app}/appStoreVersions", **{"filter[platform]": "
 for v in versions:
     print("version", v["attributes"]["versionString"], v["attributes"].get("appVersionState") or v["attributes"]["appStoreState"])
 
+if MODE == "release":
+    # ينشر النسخة المذكورة في release.json: فورًا إن كانت مقبولة، وإلا يجعل نشرها تلقائيًا عند القبول. لا يسحبها من المراجعة.
+    v = next((v for v in versions if v["attributes"]["versionString"] == release["version"]), None)
+    if not v:
+        raise SystemExit("version not found")
+    attached = call("GET", f"/appStoreVersions/{v['id']}/build")["data"]["attributes"]["version"]
+    if attached != BUILD:
+        raise SystemExit(f"version has build {attached}, not {BUILD}")
+    state = v["attributes"].get("appVersionState") or v["attributes"]["appStoreState"]
+    if state == "PENDING_DEVELOPER_RELEASE":
+        call("POST", "/appStoreVersionReleaseRequests", {"type": "appStoreVersionReleaseRequests",
+            "relationships": {"appStoreVersion": {"data": {"type": "appStoreVersions", "id": v["id"]}}}})
+        print("RELEASE REQUESTED")
+    elif state in ("WAITING_FOR_REVIEW", "IN_REVIEW"):
+        call("PATCH", f"/appStoreVersions/{v['id']}", {"type": "appStoreVersions", "id": v["id"], "attributes": {"releaseType": "AFTER_APPROVAL"}})
+    else:
+        raise SystemExit(f"nothing to release in state {state}")
+    after = call("GET", f"/appStoreVersions/{v['id']}")["data"]["attributes"]
+    print("now", after["versionString"], after.get("appVersionState") or after["appStoreState"], "release type", after["releaseType"])
+    raise SystemExit(0)
+
 build = None
 for _ in range(60 if MODE != "check" else 1):
     found = call("GET", "/builds", **{"filter[app]": app, "filter[version]": BUILD, "limit": 1})["data"]

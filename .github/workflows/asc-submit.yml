@@ -1,5 +1,5 @@
 # يجهّز نسخة App Store من بناء مرفوع إلى TestFlight، ثم يقدّمها للمراجعة (تشغيل يدوي فقط).
-# النصوص من store/app-store/release.json. mode=check يقرأ فقط، و prepare يملأ النسخة، و submit يقدّمها.
+# النصوص من store/app-store/release.json. mode=check يقرأ فقط، و prepare يملأ النسخة، و submit يقدّمها، و release ينشرها عند القبول.
 name: App Store submission
 
 on:
@@ -9,9 +9,9 @@ on:
         description: Build number
         required: true
       mode:
-        description: check, prepare or submit
+        description: check, prepare, submit or release
         type: choice
-        options: [check, prepare, submit]
+        options: [check, prepare, submit, release]
         default: check
 
 permissions:
