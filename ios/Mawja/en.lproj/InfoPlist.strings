@@ -1,0 +1,4 @@
+/* Permission prompts, shown in the language of the phone */
+"NSMicrophoneUsageDescription" = "Mawja uses the microphone so the person you’re calling can hear you. Calls are never recorded or stored.";
+"NSCameraUsageDescription" = "Mawja uses the camera so the person you’re calling can see you during a video call. It turns on only when you choose, and video is never recorded or stored.";
+"NSLocalNetworkUsageDescription" = "This allows a faster, direct connection when the person you’re calling is on the same Wi‑Fi network.";

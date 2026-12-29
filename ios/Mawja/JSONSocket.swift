@@ -53,6 +53,13 @@ final class JSONSocket: NSObject, URLSessionWebSocketDelegate {
         }
     }
 
+    /// الإغلاق قد يُبلَّغ قبل تسليم آخر رسالة سبقته (مثل rejected التي يتبعها إغلاق فوري)، فنمهلها لحظة لتصل أولًا.
+    /// الأصل أن receive يفشل بعد آخر رسالة فينهي الأمر قبل هذه المهلة.
+    private func closedAfterPending() {
+        isOpen = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.closedByRemote() }
+    }
+
     private func closedByRemote() {
         guard !finished else { return }
         finished = true
@@ -82,10 +89,10 @@ final class JSONSocket: NSObject, URLSessionWebSocketDelegate {
     }
 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
-        closedByRemote()
+        closedAfterPending()
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        closedByRemote()
+        closedAfterPending()
     }
 }

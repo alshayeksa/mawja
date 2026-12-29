@@ -69,6 +69,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
     @Published private(set) var isRelayed = false         // المسار المختار فعلًا يمر بخادم الترحيل (من getStats)
     @Published private(set) var videoAvailable = false    // الطرفان يدعمان الفيديو والخادم يسمح به
     @Published private(set) var isCameraOn = false
+    @Published private(set) var isFrontCamera = true      // صورتك تُعرض معكوسة كالمرآة مع الأمامية فقط
     @Published private(set) var isRemoteVideoOn = false
     @Published private(set) var videoNotice = ""          // سبب تعذّر الفيديو أو توقفه
     private(set) var localVideoTrack: RTCVideoTrack?
@@ -80,12 +81,10 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
     let peerName: String
     let meter = VoiceMeter()
 
-    /// مرمّزات الفيديو (بتسريع العتاد عبر VideoToolbox) تُحمَّل فقط إن كان الفيديو مفعّلًا من الخادم عند أول مكالمة،
-    /// فلا يتغير شيء في المكالمات الصوتية ما دام متوقفًا.
-    private static let videoCapable = Config.video.enabled
+    /// المرمّزات (بتسريع العتاد عبر VideoToolbox) موجودة دائمًا، ليسري تفعيل الفيديو من الخادم على المكالمة التالية مباشرة.
+    /// لا يُستعمل منها شيء في مكالمة لم يُتَح فيها الفيديو.
     private static let factory: RTCPeerConnectionFactory = {
         RTCInitializeSSL()
-        guard videoCapable else { return RTCPeerConnectionFactory() }
         return RTCPeerConnectionFactory(encoderFactory: RTCDefaultVideoEncoderFactory(), decoderFactory: RTCDefaultVideoDecoderFactory())
     }()
 
@@ -115,6 +114,11 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
     private var peerVersion = 1
     private var token: String?
     private var rejoinAttempts = 0
+    private var reconnecting = false     // عودة مجدولة إلى الغرفة: واحدة فقط في كل وقت
+    private var setupRetries = 0         // محاولات العودة قبل تأسيس الاتصال
+    private var rejections = 0
+    private var peerAway = false         // انقطع تنسيق الطرف الآخر لحظيًا والخادم ينتظر عودته
+    private var failures = 0             // محاولات لم تجد مسارًا (لا تشمل ما أُعيد بسبب انقطاع التنسيق)
     private var pendingRestart = false
     private var restarting = false
     private var restartDeadline: Timer?
@@ -128,8 +132,6 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
     private var capturer: RTCCameraVideoCapturer?
     private var usingFrontCamera = true
     private var weakSamples = 0
-
-    private var videoWanted: Bool { Self.videoCapable && Config.video.enabled }
 
     init(role: Role, room: String, peerName: String, identity: Identity) {
         self.role = role
@@ -149,6 +151,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
     }
 
     private func connectSocket() {
+        self.socket.close()
         let socket = JSONSocket()
         self.socket = socket
         socket.onMessage = { [weak self] message in self?.handle(message) }
@@ -157,6 +160,23 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
             self.signalingClosed()
         }
         socket.connect(to: Config.roomURL(room: room, role: role.rawValue, net: NetworkKind.current, token: token))
+        // شبكة عالقة: لا ننتظر مهلة النظام الطويلة (60 ثانية) والمكالمة لم تبدأ بعد
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self, weak socket] in
+            guard let self, let socket, self.socket === socket, !socket.isOpen, !self.ended, !self.connectedOnce, !self.reconnecting else { return }
+            self.signalingClosed()
+        }
+    }
+
+    /// يعود إلى الغرفة بعد لحظات باتصال جديد (بالرمز إن وُجد)
+    private func reconnect(after delay: TimeInterval) {
+        guard !ended, !reconnecting else { return }
+        reconnecting = true
+        socket.close() // بلا onClose: لا محاولتان معًا
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            self.reconnecting = false
+            if !self.ended { self.connectSocket() }
+        }
     }
 
     func hangUp() {
@@ -254,14 +274,17 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
             if message["resumed"] as? Bool == true { // عدنا إلى الغرفة بعد انقطاع التنسيق والمكالمة قائمة
                 rejoinAttempts = 0
                 if pendingRestart { pendingRestart = false; requestRestart() }
+                resumeSetup()
                 return
             }
             if role == .guest {
                 prepareAudio()
-                socket.send(["type": "accept", "v": 2, "video": videoWanted])
+                sendAccept()
             }
         case "rejected":
             if connectedOnce { return } // تعذّرت العودة إلى الغرفة: الصوت مباشر فتستمر المكالمة
+            // رد المدعو قبل أن يدخل المتصل الغرفة، أو بقي للخادم اتصال قديم لم يُغلق: نعيد المحاولة قليلًا
+            if rejections < 4 { rejections += 1; return reconnect(after: 1) }
             finish(tr("تعذّر الانضمام إلى المكالمة. اطلب من الطرف الآخر الاتصال مرة أخرى.", "Could not join the call. Ask them to call again."))
         case "accept":
             guard role == .host, !accepted else { return }
@@ -269,7 +292,11 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
             peerVersion = message["v"] as? Int ?? 1
             peerVideo = message["video"] as? Bool ?? false
             prepareAudio()
-            withServers { [weak self] in self?.startAttempt(1) }
+            if servers == nil { fetchServers() } // فشل الطلب الأول: محاولة أخيرة قبل البدء
+            withServers { [weak self] in
+                guard let self, self.attempt == 0 else { return }
+                self.startAttempt(1)
+            }
         case "mic-denied":
             finish(tr("تعذّر بدء المكالمة لأن الميكروفون غير مفعّل لدى الطرف الآخر.", "The call could not start because the microphone is not enabled on their device."))
         case "offer":
@@ -309,7 +336,11 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
         case "video":
             guard videoTransceiver != nil else { return }
             isRemoteVideoOn = message["on"] as? Bool ?? false
+        case "peer-away":
+            peerAway = true
         case "peer-back":
+            peerAway = false
+            resumeSetup()
             // عاد الطرف الآخر إلى الغرفة: إن كان المسار منقطعًا نعيد بناءه الآن
             if role == .host, connectedOnce, phase == .connected, isUnstable { restartIce() }
         case "no-path":
@@ -319,7 +350,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
         case "peer-left":
             finish(tr("انقطع اتصال الطرف الآخر بالشبكة.", "They lost their network connection."))
         default:
-            break // peer-joined و peer-away و stats لا تحتاج إجراء
+            break // peer-joined و stats لا تحتاج إجراء
         }
     }
 
@@ -329,13 +360,33 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
         if connectedOnce {
             guard peerVersion >= 2, token != nil, rejoinAttempts < 8 else { return }
             rejoinAttempts += 1
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-                guard let self, !self.ended else { return }
-                self.connectSocket()
-            }
-            return
+            return reconnect(after: 2)
+        }
+        // قبل الاتصال: انقطاع لحظي لا ينهي المكالمة. نعود إلى الغرفة ونكمل من حيث توقفنا.
+        if setupRetries < 6 {
+            setupRetries += 1
+            return reconnect(after: setupRetries == 1 ? 0.4 : 1.5)
         }
         finish(tr("انقطع الاتصال بالخدمة قبل اكتمال إعداد المكالمة. يُرجى المحاولة مرة أخرى.", "The connection to the service was lost before the call was set up. Please try again."))
+    }
+
+    /// النسخة تدعم الفيديو دائمًا. المتصل هو من يقرر إتاحته حسب إعداد الخادم لحظة المكالمة.
+    private func sendAccept() {
+        socket.send(["type": "accept", "v": 2, "video": true])
+    }
+
+    /// عاد أحد الطرفين إلى الغرفة قبل تأسيس الاتصال: ما أُرسل أثناء الغياب ضاع، فنعيده.
+    private func resumeSetup() {
+        guard !ended, !connectedOnce else { return }
+        if role == .guest {
+            if attempt == 0 { sendAccept() } // المتصل يتجاهل القبول المكرر
+        } else if accepted, attempt > 0 {
+            let next = attempt + 1
+            withServers { [weak self] in
+                guard let self, self.attempt == next - 1 else { return }
+                self.startAttempt(next)
+            }
+        }
     }
 
     // MARK: WebRTC
@@ -369,7 +420,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
         if let audioTrack { connection.add(audioTrack, streamIds: ["stream0"]) }
         // مسار فيديو جاهز بلا كاميرا: تشغيل الكاميرا لاحقًا لا يحتاج إعادة تفاوض ولا يمس الصوت.
         // يُضاف فقط إن كان الفيديو مفعّلًا من الخادم والطرف الآخر يدعمه.
-        if role == .host, videoWanted, peerVideo {
+        if role == .host, Config.video.enabled, peerVideo {
             let options = RTCRtpTransceiverInit()
             options.direction = .sendRecv
             options.streamIds = ["stream0"]
@@ -408,7 +459,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
                 guard let self, self.pc === connection else { return }
                 self.remoteDescriptionApplied(on: connection, error: error)
                 guard error == nil else { return }
-                if video, self.videoWanted, let transceiver = connection.transceivers.first(where: { $0.mediaType == .video }) {
+                if video, let transceiver = connection.transceivers.first(where: { $0.mediaType == .video }) {
                     var failure: NSError?
                     transceiver.setDirection(.sendRecv, error: &failure)
                     if failure == nil { self.videoTransceiver = transceiver }
@@ -470,7 +521,10 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
     private func attemptFailed(_ round: Int) {
         guard !ended, !connectedOnce, role == .host, round == attempt else { return }
         attemptTimer?.invalidate()
-        guard attempt < Config.maxAttempts else { return noPath(notify: true) }
+        // التنسيق منقطع عند أحدنا: ليست مشكلة مسار. عند العودة تبدأ محاولة جديدة (resumeSetup).
+        guard socket.isOpen, !peerAway else { return }
+        failures += 1
+        guard failures < Config.maxAttempts else { return noPath(notify: true) }
         // المحاولة الثانية: إن لم تصل بيانات الترحيل في الأولى نطلبها الآن
         refreshServersIfNeeded()
         let next = attempt + 1
@@ -635,6 +689,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
         transceiver.sender.track = localVideoTrack
         applyVideoLimits()
         weakSamples = 0
+        isFrontCamera = usingFrontCamera
         videoNotice = ""
         isCameraOn = true
         socket.send(["type": "video", "on": true])
@@ -666,6 +721,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
             DispatchQueue.main.async {
                 guard let self, self.isCameraOn else { return }
                 _ = self.startCapturer()
+                self.isFrontCamera = self.usingFrontCamera
             }
         }
     }
@@ -821,7 +877,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
                 let relayed = local == "relay" || remote == "relay"
                 // المكالمة تُبلَّغ مرة واحدة عند تأسيسها، ثم عند تغيّر المسار فقط. الخادم لا يعدّها مرتين.
                 if !self.pathReported {
-                    self.pathReported = true
+                    self.pathReported = self.socket.isOpen // التنسيق منقطع الآن: يُرسل عند العودة
                     self.socket.send(["type": "report", "event": "connected", "path": relayed ? "relay" : "direct"])
                 } else if relayed != self.isRelayed {
                     self.socket.send(["type": "report", "event": "path", "path": relayed ? "relay" : "direct"])

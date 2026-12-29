@@ -1801,6 +1801,7 @@ export class Reports extends DurableObject {
 // ونتيجة المكالمة للإحصاءات المجمّعة (مرة واحدة لكل غرفة مهما تكررت المحاولات)، وإلغاء بيانات الترحيل عند انتهائها.
 // النسخ الأقدم لا يتغير معها شيء.
 const ROOM_GRACE_MS = 20000;  // مهلة عودة طرف انقطع تنسيقه والمكالمة قائمة، قبل إبلاغ الآخر بمغادرته
+const ROOM_SETUP_MS = 12000;  // المهلة نفسها قبل تأسيس الاتصال: أقصر، لأن الطرف الآخر ينتظر أمام الشاشة
 const ROOM_FINAL_MS = 90000;  // بعد فراغ الغرفة: تُحسب النتيجة وتُلغى بيانات الترحيل
 const PLATFORMS = ["ios", "android", "web"];
 const NETS = ["wifi", "cell", "other"];
@@ -1812,6 +1813,7 @@ export class Room extends DurableObject {
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     // المهلتان تُقصَّران في الاختبارات المحلية فقط
     this.graceMs = clampInt(env.ROOM_GRACE_MS, 200, 600000, ROOM_GRACE_MS);
+    this.setupMs = Math.min(this.graceMs, ROOM_SETUP_MS);
     this.finalMs = clampInt(env.ROOM_FINAL_MS, 200, 600000, ROOM_FINAL_MS);
   }
 
@@ -1860,6 +1862,9 @@ export class Room extends DurableObject {
     const peers = this.peers();
     const roles = peers.map((ws) => this.roleOf(ws));
 
+    const left = (await storage.get("left")) || {}; // من انقطع تنسيقهم وننتظر عودتهم
+    const saveLeft = () => Object.keys(left).length ? storage.put("left", left) : storage.delete("left");
+
     // عودة طرف بالرمز الذي استلمه: يستبدل اتصاله القديم إن بقي معلّقًا، أو يملأ مكانه خلال المهلة
     let resumed = null;
     if (version === 2 && ID_RE.test(token)) {
@@ -1871,33 +1876,37 @@ export class Room extends DurableObject {
           same.serializeAttachment({ ...old, replaced: true });
           try { same.close(4002, "replaced"); } catch {}
         }
-      } else {
-        const left = (await storage.get("left")) || {};
-        if (left[role]?.att?.token === token) {
-          resumed = left[role].att;
-          delete left[role];
-          if (Object.keys(left).length) await storage.put("left", left); else await storage.delete("left");
-        }
+      } else if (left[role]?.att?.token === token) {
+        resumed = left[role].att;
+        delete left[role];
+        await saveLeft();
       }
     }
     if (!resumed) {
       if (peers.length >= 2) return this.reject("full");
       if (role === "host" && peers.length > 0) return this.reject("in-use");
       if (role === "guest") {
-        if (!roles.includes("host")) return this.reject("no-host");
+        // المتصل الذي انقطع لحظيًا وننتظر عودته يُعدّ حاضرًا: يدخل المدعو ويعيد إرسال القبول عند peer-back
+        if (!roles.includes("host") && !left.host) return this.reject("no-host");
         if (roles.includes("guest")) return this.reject("full");
       }
+      if (left[role]) { delete left[role]; await saveLeft(); } // دخول جديد يحل محل الغائب، فلا يُبلَّغ بمغادرته لاحقًا
     }
 
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server); // Hibernation API: لا رسوم مدة أثناء الخمول
     const platform = url.searchParams.get("platform"), net = url.searchParams.get("net");
     const att = resumed || { role, country: request.headers.get("X-Mawja-Country") || "ZZ", day: riyadhDay(),
-      ...(version === 2 ? { v: 2, token: randomId(), platform: PLATFORMS.includes(platform) ? platform : "web", net: NETS.includes(net) ? net : "other" } : {}) };
+      ...(version === 2 ? { v: 2, token: randomId(), platform: PLATFORMS.includes(platform) ? platform : "web", net: NETS.includes(net) ? net : "other" } : {}),
+      // setup=1: النسخة تعود إلى الغرفة أيضًا إن انقطع تنسيقها قبل تأسيس الاتصال
+      ...(version === 2 && url.searchParams.get("setup") === "1" ? { setup: true } : {}) };
     server.serializeAttachment(att);
     server.send(JSON.stringify({ type: "joined", role, protocol: PROTOCOL, ...(att.token ? { token: att.token } : {}), ...(resumed ? { resumed: true } : {}) }));
     if (resumed) this.broadcast(server, { type: "peer-back" });
     else if (role === "guest") this.broadcast(server, { type: "peer-joined" });
+    // انتهت المكالمة أثناء غيابه: يُبلَّغ فور عودته بدل أن ينتظر
+    const over = await storage.get("over");
+    if (over) server.send(JSON.stringify({ type: over }));
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -1926,6 +1935,10 @@ export class Room extends DurableObject {
         // نتيجة المكالمة تُتابَع حين يكون المتصل نسخة جديدة ترسل التقارير
         if (info.v === 2) await this.ctx.storage.put("call", { day: info.day, country: info.country, platform: info.platform, net: info.net, at: Date.now() });
       }
+    }
+    // نهاية المكالمة تخص الغرفة كلها: من يغلق بعدها (المرسل أو المستقبل) لا تُنتظر عودته
+    if (msg.type === "end" || msg.type === "no-path" || msg.type === "mic-denied") {
+      await this.ctx.storage.put("over", msg.type);
     }
     if (msg.type === "end" || msg.type === "no-path") {
       const call = await this.ctx.storage.get("call");
@@ -1959,12 +1972,15 @@ export class Room extends DurableObject {
       const call = await storage.get("call");
       const left = (await storage.get("left")) || {};
       const peerIsNew = others.some((peer) => peer.deserializeAttachment()?.v === 2) || Object.keys(left).length > 0;
+      const over = await storage.get("over");
       // المكالمة قائمة والصوت لا يمر بالخادم: انقطاع التنسيق لا ينهيها. ننتظر عودة الطرف قبل إبلاغ الآخر.
-      if (call?.connected && !call.ended && peerIsNew) {
-        left[att.role] = { att, at: Date.now() };
+      // قبل تأسيس الاتصال ننتظر من يعرف كيف يعود (setup). النسخ الأقدم تنهي المكالمة عندها، فيُبلَّغ الآخر فورًا.
+      const wait = over || call?.ended ? 0 : call?.connected ? (peerIsNew ? this.graceMs : 0) : att.setup ? this.setupMs : 0;
+      if (wait) {
+        left[att.role] = { att, until: Date.now() + wait };
         await storage.put("left", left);
         this.broadcast(ws, { type: "peer-away" });
-        return this.wake(this.graceMs);
+        return this.wake(wait);
       }
       if (call?.connected && !call.ended) await storage.put("call", { ...call, dropped: true });
     }
@@ -1982,15 +1998,15 @@ export class Room extends DurableObject {
     const left = (await storage.get("left")) || {};
     let expired = false;
     for (const role of Object.keys(left)) {
-      if (now - left[role].at >= this.graceMs - Math.min(1000, this.graceMs / 4)) { delete left[role]; expired = true; }
+      if (now >= left[role].until - 50) { delete left[role]; expired = true; }
     }
     if (expired) {
       if (Object.keys(left).length) await storage.put("left", left); else await storage.delete("left");
       const call = await storage.get("call");
-      if (call && !call.ended) await storage.put("call", { ...call, dropped: true });
+      if (call?.connected && !call.ended) await storage.put("call", { ...call, dropped: true }); // لم تتأسس بعد: تُحسب «فشلت» لا «انقطعت»
       this.broadcast(null, { type: "peer-left" });
     }
-    const pending = Object.values(left).map((entry) => entry.at + this.graceMs);
+    const pending = Object.values(left).map((entry) => entry.until);
     if (pending.length) return storage.setAlarm(Math.min(...pending));
     if (this.peers().length) return; // ما زال أحدهما هنا: الحساب عند فراغ الغرفة
     // الغرفة فارغة: نتيجة المكالمة للإحصاءات، وإلغاء بيانات الترحيل، ثم لا يبقى للغرفة أثر

@@ -87,9 +87,10 @@ class JsonSocket {
     }
 
     private fun cleanup() {
+        val wasOpen = isOpen
         isOpen = false
         main.removeCallbacks(ping)
-        socket?.close(1000, null)
+        if (wasOpen) socket?.close(1000, null) else socket?.cancel() // لم يُفتح بعد: لا يبقى معلّقًا في الخلفية
         socket = null
     }
 

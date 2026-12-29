@@ -47,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.produceState
@@ -106,54 +107,62 @@ fun CallScreen(call: CallSession) {
     val remoteTrack = call.remoteVideoTrack
     val localTrack = call.localVideoTrack
     val showsRemote = call.isRemoteVideoOn && !ended && remoteTrack != null
+    val showsOwn = call.isCameraOn && !ended && localTrack != null
+    val showsVideo = showsRemote || showsOwn
+    // فوق الفيديو نص أبيض وأزرار بألوان المظهر الداكن مهما كان مظهر التطبيق
+    val text = if (showsVideo) Color.White else Brand.text
+    val ink = if (showsVideo) Color(0xFF04241A) else Brand.ink
+    val glow = if (showsVideo) Color(0xFF4FF0B0) else Brand.glow
+    val trailing = LocalLayoutDirection.current == LayoutDirection.Rtl // الزاوية اليمنى في اللغتين
     Box(Modifier.fillMaxSize().blockTouches()) {
         AppBackground()
-        // فيديو الطرف الآخر يملأ الشاشة حين يشغّل كاميرته، وصورتك في زاوية صغيرة
-        if (showsRemote && remoteTrack != null) {
-            VideoView(remoteTrack, Modifier.fillMaxSize(), mirrored = false, overlay = false)
+        // فيديو الطرف الآخر يملأ الشاشة وصورتك في زاوية صغيرة. ما دامت كاميرته متوقفة تملأ صورتك أنت الشاشة.
+        if (showsRemote) {
+            key("remote") { VideoView(remoteTrack!!, Modifier.fillMaxSize(), mirrored = false, overlay = false) }
+        } else if (showsOwn) {
+            key("own") { VideoView(localTrack!!, Modifier.fillMaxSize(), mirrored = call.isFrontCamera, overlay = false) }
+        }
+        if (showsVideo) {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent, Color.Black.copy(alpha = 0.65f)))))
         }
-        if (call.isCameraOn && !ended && localTrack != null) {
-            Box(Modifier.fillMaxSize().systemBarsPadding().padding(top = 16.dp, start = 16.dp, end = 16.dp), contentAlignment = if (LocalLayoutDirection.current == LayoutDirection.Rtl) Alignment.TopStart else Alignment.TopEnd) {
-                Box(Modifier.size(104.dp, 150.dp).clip(RoundedCornerShape(16.dp)).border(1.dp, Brand.text.copy(alpha = 0.25f), RoundedCornerShape(16.dp))) {
-                    VideoView(localTrack, Modifier.fillMaxSize(), mirrored = true, overlay = true)
-                    Box(
-                        Modifier.align(Alignment.BottomEnd).padding(6.dp).size(32.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
-                            .clickable(role = Role.Button, onClickLabel = tr("تبديل الكاميرا", "Switch camera")) { call.switchCamera() },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Filled.Cameraswitch, tr("تبديل الكاميرا", "Switch camera"), tint = Color.White, modifier = Modifier.size(18.dp)) }
+        if (showsRemote && showsOwn) {
+            // فوق الأزرار، بعيدًا عن الاسم وحالة الاتصال والتنبيهات في الأعلى
+            Box(Modifier.fillMaxSize().systemBarsPadding().padding(bottom = 272.dp, start = 16.dp, end = 16.dp), contentAlignment = if (trailing) Alignment.BottomStart else Alignment.BottomEnd) {
+                Box(Modifier.size(104.dp, 150.dp).clip(RoundedCornerShape(16.dp)).border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(16.dp))) {
+                    key("small") { VideoView(localTrack!!, Modifier.fillMaxSize(), mirrored = call.isFrontCamera, overlay = true) }
+                    SwitchCameraButton(Modifier.align(Alignment.BottomEnd).padding(6.dp), 32.dp) { call.switchCamera() }
                 }
             }
         }
         Column(Modifier.fillMaxSize().systemBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                call.peerName, style = tajawal(if (showsRemote) 26 else 42, FontWeight.Bold), textAlign = TextAlign.Center,
+                call.peerName, style = tajawal(if (showsVideo) 26 else 42, FontWeight.Bold, text), textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 64.dp).padding(horizontal = 24.dp),
             )
-            CallStatus(call, Modifier.padding(top = 2.dp).padding(horizontal = 24.dp))
+            CallStatus(call, text, Modifier.padding(top = 2.dp).padding(horizontal = 24.dp))
             if (phase == CallSession.Phase.Connected) {
                 Row(
                     Modifier.padding(top = 12.dp).glass(CircleShape).padding(horizontal = 12.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(6.dp).background(Brand.glow, CircleShape))
+                    Box(Modifier.size(6.dp).background(glow, CircleShape))
                     Spacer(Modifier.width(6.dp))
                     Text(
                         if (call.isRelayed) tr("اتصال مشفّر عبر خادم ترحيل", "Encrypted connection through a relay server")
                         else tr("اتصال مباشر بين الجوالين", "Direct phone-to-phone connection"),
-                        style = tajawal(12, color = Brand.glow),
+                        style = tajawal(12, color = glow),
                     )
                 }
             }
             if (call.videoNotice.isNotEmpty() && !ended) {
                 Text(
-                    call.videoNotice, style = tajawal(13, color = Brand.text.copy(alpha = 0.85f)), textAlign = TextAlign.Center,
+                    call.videoNotice, style = tajawal(13, color = text.copy(alpha = 0.85f)), textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 10.dp).padding(horizontal = 24.dp).glass(RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
                 )
             }
             // الموجة تتحرك أثناء الاتصال والمكالمة، وتسكن عند الانتهاء
             // أثناء المكالمة موجتان تتحركان مع صوت الطرفين: موجتي بلون السمة وموجة الطرف الآخر بالأزرق
-            if (showsRemote) {
+            if (showsVideo) {
                 Spacer(Modifier.height(172.dp))
             } else if (phase == CallSession.Phase.Connected) {
                 VoiceWave(call.meter, Modifier.fillMaxWidth().padding(top = 22.dp).height(150.dp), mirrored = L10n.current == Lang.EN)
@@ -171,37 +180,51 @@ fun CallScreen(call: CallSession) {
                     CallButton(
                         if (call.isMuted) tr("إلغاء الكتم", "Unmute") else tr("كتم", "Mute"),
                         if (call.isMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
-                        background = if (call.isMuted) Brand.text else Brand.text.copy(alpha = 0.10f),
-                        foreground = if (call.isMuted) Brand.ink else Brand.text,
+                        background = if (call.isMuted) text else text.copy(alpha = 0.10f),
+                        foreground = if (call.isMuted) ink else text, label = text,
                     ) { call.toggleMute() }
                     CallButton(
                         tr("مكبّر الصوت", "Speaker"), Icons.AutoMirrored.Filled.VolumeUp,
-                        background = if (call.isSpeakerOn) Brand.text else Brand.text.copy(alpha = 0.10f),
-                        foreground = if (call.isSpeakerOn) Brand.ink else Brand.text,
+                        background = if (call.isSpeakerOn) text else text.copy(alpha = 0.10f),
+                        foreground = if (call.isSpeakerOn) ink else text, label = text,
                     ) { call.toggleSpeaker() }
                     // زر الكاميرا يظهر فقط حين يدعم الطرفان الفيديو والخادم يسمح به. كاميرتك لا تعمل إلا بضغطتك.
                     if (call.videoAvailable) {
                         CallButton(
                             if (call.isCameraOn) tr("إيقاف الكاميرا", "Camera off") else tr("الكاميرا", "Camera"),
                             if (call.isCameraOn) Icons.Filled.Videocam else Icons.Filled.VideocamOff,
-                            background = if (call.isCameraOn) Brand.text else Brand.text.copy(alpha = 0.10f),
-                            foreground = if (call.isCameraOn) Brand.ink else Brand.text,
+                            background = if (call.isCameraOn) text else text.copy(alpha = 0.10f),
+                            foreground = if (call.isCameraOn) ink else text, label = text,
                         ) { call.toggleCamera() }
                     }
                 }
-                CallButton(tr("إنهاء", "End"), Icons.Filled.CallEnd, background = Brand.decline, foreground = Color.White, size = 72.dp, modifier = Modifier.padding(bottom = 44.dp)) {
+                CallButton(tr("إنهاء", "End"), Icons.Filled.CallEnd, background = Brand.decline, foreground = Color.White, label = text, size = 72.dp, modifier = Modifier.padding(bottom = 44.dp)) {
                     AppModel.hangUp()
                 }
+            }
+        }
+        if (showsOwn && !showsRemote) {
+            Box(Modifier.fillMaxSize().systemBarsPadding().padding(12.dp), contentAlignment = if (trailing) Alignment.TopStart else Alignment.TopEnd) {
+                SwitchCameraButton(Modifier, 44.dp) { call.switchCamera() }
             }
         }
     }
 }
 
 @Composable
-private fun CallStatus(call: CallSession, modifier: Modifier = Modifier) {
+private fun SwitchCameraButton(modifier: Modifier, size: Dp, onClick: () -> Unit) {
+    Box(
+        modifier.size(size).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+            .clickable(role = Role.Button, onClickLabel = tr("تبديل الكاميرا", "Switch camera"), onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Filled.Cameraswitch, tr("تبديل الكاميرا", "Switch camera"), tint = Color.White, modifier = Modifier.size(size * 0.56f)) }
+}
+
+@Composable
+private fun CallStatus(call: CallSession, color: Color, modifier: Modifier = Modifier) {
     val phase = call.phase
     val start = call.connectedAt
-    val style = tajawal(20, color = Brand.text.copy(alpha = 0.75f))
+    val style = tajawal(20, color = color.copy(alpha = 0.75f))
     if (phase == CallSession.Phase.Connected && start != null && !call.isUnstable) {
         val seconds by produceState(0, start) {
             while (true) {
@@ -267,6 +290,7 @@ private fun VideoView(track: VideoTrack, modifier: Modifier, mirrored: Boolean, 
                 holder[0] = this
             }
         },
+        update = { it.setMirror(mirrored) }, // تتبدل مع الكاميرا الخلفية
     )
     DisposableEffect(track) {
         val renderer = holder[0]
@@ -284,18 +308,19 @@ fun CallButton(
     background: Color,
     modifier: Modifier = Modifier,
     foreground: Color = Brand.text,
+    label: Color = Brand.text,
     size: Dp = 64.dp,
     onClick: () -> Unit,
 ) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
         Box(
-            Modifier.size(size).clip(CircleShape).background(background).border(1.dp, Brand.text.copy(alpha = 0.18f), CircleShape)
+            Modifier.size(size).clip(CircleShape).background(background).border(1.dp, label.copy(alpha = 0.18f), CircleShape)
                 .clickable(role = Role.Button, onClickLabel = title, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, null, tint = foreground, modifier = Modifier.size(size * 0.42f))
         }
-        Text(title, style = tajawal(12, color = Brand.text.copy(alpha = 0.75f)))
+        Text(title, style = tajawal(12, color = label.copy(alpha = 0.75f)))
     }
 }
 

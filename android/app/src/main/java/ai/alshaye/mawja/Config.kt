@@ -32,9 +32,9 @@ object Config {
 
     fun userChannelURL(id: String) = "wss://$HOST/user/$id"
 
-    /** v=2: النسخة ترسل تقرير المسار وتعود إلى الغرفة برمزها إن انقطع التنسيق. النظام ونوع الشبكة للإحصاءات المجمّعة. */
+    /** v=2: النسخة ترسل تقرير المسار وتعود إلى الغرفة برمزها إن انقطع التنسيق. setup=1: تعود حتى قبل تأسيس الاتصال. النظام ونوع الشبكة للإحصاءات المجمّعة. */
     fun roomURL(room: String, role: String, net: String, token: String? = null) =
-        "wss://$HOST/room/$room?role=$role&v=2&platform=android&net=$net" + (token?.let { "&token=$it" } ?: "")
+        "wss://$HOST/room/$room?role=$role&v=2&setup=1&platform=android&net=$net" + (token?.let { "&token=$it" } ?: "")
 
     /** صفحتا الخصوصية والدعم على الموقع بلغة الواجهة */
     val privacyURL get() = "https://$HOST/${if (L10n.current == Lang.AR) "" else "en/"}privacy/"

@@ -11,31 +11,32 @@ struct CallView: View {
     var body: some View {
         ZStack {
             AppBackground()
-            // فيديو الطرف الآخر يملأ الشاشة حين يشغّل كاميرته، وصورتك في زاوية صغيرة
+            // فيديو الطرف الآخر يملأ الشاشة وصورتك في زاوية صغيرة. ما دامت كاميرته متوقفة تملأ صورتك أنت الشاشة.
             if showsRemoteVideo, let track = call.remoteVideoTrack {
-                VideoView(track: track).ignoresSafeArea()
-                LinearGradient(colors: [.black.opacity(0.55), .clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+                VideoView(track: track).id("remote").ignoresSafeArea()
+                shade
+            } else if showsOwnVideo, let track = call.localVideoTrack {
+                VideoView(track: track).id("own").scaleEffect(x: call.isFrontCamera ? -1 : 1).ignoresSafeArea()
+                shade
+                switchCameraButton(size: 19, padding: 12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(.top, 12).padding(.horizontal, 16)
+                    .environment(\.layoutDirection, .leftToRight)
             }
-            if call.isCameraOn, !isEnded, let track = call.localVideoTrack {
-                VideoView(track: track, mirrored: true)
+            if showsRemoteVideo, showsOwnVideo, let track = call.localVideoTrack {
+                VideoView(track: track).scaleEffect(x: call.isFrontCamera ? -1 : 1)
                     .frame(width: 104, height: 150)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Brand.text.opacity(0.25), lineWidth: 1))
-                    .overlay(alignment: .bottomTrailing) {
-                        Button { call.switchCamera() } label: {
-                            Image(systemName: "arrow.triangle.2.circlepath.camera.fill").font(.system(size: 15))
-                                .foregroundStyle(.white).padding(8).background(.black.opacity(0.45), in: Circle())
-                        }
-                        .accessibilityLabel(tr("تبديل الكاميرا", "Switch camera"))
-                        .padding(6)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .padding(.top, 58).padding(.horizontal, 16)
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.25), lineWidth: 1))
+                    .overlay(alignment: .bottomTrailing) { switchCameraButton(size: 15, padding: 8).padding(6) }
+                    // فوق الأزرار، بعيدًا عن الاسم وحالة الاتصال والتنبيهات في الأعلى
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(.bottom, 272).padding(.horizontal, 16)
                     .environment(\.layoutDirection, .leftToRight)
             }
             VStack(spacing: 0) {
                 Text(call.peerName)
-                    .font(.tajawal(size: showsRemoteVideo ? 26 : 42, weight: .bold))
+                    .font(.tajawal(size: showsVideo ? 26 : 42, weight: .bold))
                     .foregroundStyle(Brand.text)
                     .multilineTextAlignment(.center)
                     .padding(.top, 64)
@@ -62,7 +63,7 @@ struct CallView: View {
                         .padding(.top, 10).padding(.horizontal, 24)
                 }
                 Group {
-                    if showsRemoteVideo {
+                    if showsVideo {
                         Color.clear
                     } else if isEnded {
                         WaveRibbon(mirrored: Lang.current == .en, animated: false).opacity(0.35)
@@ -100,6 +101,7 @@ struct CallView: View {
                         .padding(.bottom, 44)
                 }
             }
+            .modifier(OverVideo(active: showsVideo))
         }
         .environment(\.layoutDirection, Lang.current.direction)
         .interactiveDismissDisabled()
@@ -111,6 +113,22 @@ struct CallView: View {
     }
 
     private var showsRemoteVideo: Bool { call.isRemoteVideoOn && !isEnded && call.remoteVideoTrack != nil }
+    private var showsOwnVideo: Bool { call.isCameraOn && !isEnded && call.localVideoTrack != nil }
+    private var showsVideo: Bool { showsRemoteVideo || showsOwnVideo }
+
+    /// تظليل خفيف أعلى الفيديو وأسفله ليبقى النص والأزرار مقروءة
+    private var shade: some View {
+        LinearGradient(colors: [.black.opacity(0.55), .clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom)
+            .ignoresSafeArea().allowsHitTesting(false)
+    }
+
+    private func switchCameraButton(size: CGFloat, padding: CGFloat) -> some View {
+        Button { call.switchCamera() } label: {
+            Image(systemName: "arrow.triangle.2.circlepath.camera.fill").font(.system(size: size))
+                .foregroundStyle(.white).padding(padding).background(.black.opacity(0.45), in: Circle())
+        }
+        .accessibilityLabel(tr("تبديل الكاميرا", "Switch camera"))
+    }
 
     @ViewBuilder
     private var status: some View {
@@ -141,6 +159,16 @@ struct CallView: View {
         case .ended(let message):
             return message
         }
+    }
+}
+
+/// فوق الفيديو تُستعمل ألوان المظهر الداكن (نص أبيض) مهما كان مظهر التطبيق
+private struct OverVideo: ViewModifier {
+    let active: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.environment(\.colorScheme, active ? .dark : scheme)
     }
 }
 
@@ -176,7 +204,6 @@ struct VoiceWave: View {
 /// عرض مسار فيديو من WebRTC (Metal، بتسريع العتاد). لا يُسجَّل شيء: الإطارات تُعرض فقط.
 struct VideoView: UIViewRepresentable {
     let track: RTCVideoTrack
-    var mirrored = false
 
     final class Coordinator { var track: RTCVideoTrack? }
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -185,7 +212,6 @@ struct VideoView: UIViewRepresentable {
         let view = RTCMTLVideoView()
         view.videoContentMode = .scaleAspectFill
         view.clipsToBounds = true
-        if mirrored { view.transform = CGAffineTransform(scaleX: -1, y: 1) }
         track.add(view)
         context.coordinator.track = track
         return view

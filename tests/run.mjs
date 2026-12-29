@@ -991,7 +991,7 @@ async function turnTests({ createServer, token, save }) {
     return { a, b, room: sent.room, close: () => { a.ws.close(); b.ws.close(); } };
   };
   const room2 = (room, role, extra = "") => {
-    const ws = new WebSocket(`${WS_BASE}/room/${room}?role=${role}&v=2&platform=ios&net=cell${extra}`, { headers: { "X-Test-Country": "QT" } });
+    const ws = new WebSocket(`${WS_BASE}/room/${room}?role=${role}&v=2&platform=ios${extra.includes("net=") ? "" : "&net=cell"}${extra}`, { headers: { "X-Test-Country": "QT" } });
     const inbox = [], waiters = [];
     ws.addEventListener("message", (e) => { const m = JSON.parse(e.data); const i = waiters.findIndex((w) => w.type === m.type); if (i >= 0) waiters.splice(i, 1)[0].resolve(m); else inbox.push(m); });
     return { ws, send: (m) => ws.send(JSON.stringify(m)), has: (type) => inbox.some((m) => m.type === type), close: () => ws.close(),
@@ -1153,6 +1153,75 @@ async function turnTests({ createServer, token, save }) {
       const stats = await (await fetch(BASE + "/forceupdate?view=stats&country=QT", { headers: { "Cf-Access-Jwt-Assertion": token() } })).text();
       assert(stats.includes('id="conn-platform"') && stats.includes("آيفون") && stats.includes("بيانات الجوال"), "breakdown by platform and network");
       call.close(); second.close(); third.close();
+    });
+    await test("انقطاع التنسيق قبل تأسيس الاتصال: عودة الطرفين بالرمز، ودخول المدعو والمتصل غائب، بلا انتظار بعد الإنهاء ولا مع النسخ الأقدم", async () => {
+      const setup = "&setup=1";
+      const pair = async (extraHost = setup, extraGuest = setup) => {
+        const room = roomId();
+        const host = room2(room, "host", extraHost), hostToken = (await host.next("joined")).token;
+        const guest = room2(room, "guest", extraGuest), guestToken = (await guest.next("joined")).token;
+        return { room, host, guest, hostToken, guestToken };
+      };
+      // المتصل ينقطع وهو يرن وحده، ثم يدخل المدعو قبل عودته
+      const alone = roomId();
+      const h0 = room2(alone, "host", setup), t0 = (await h0.next("joined")).token;
+      h0.close(); await sleep(150);
+      const g0 = room2(alone, "guest", setup); await g0.next("joined");
+      g0.send({ type: "accept", v: 2 });
+      const h0b = room2(alone, "host", setup + "&token=" + t0);
+      assert((await h0b.next("joined")).resumed === true, "ringing host resumes");
+      await g0.next("peer-back");
+      g0.send({ type: "accept", v: 2 }); await h0b.next("accept"); // المدعو يعيد القبول
+      await sleep(1800); // بعد انقضاء المهلة: لا إبلاغ متأخر بمغادرة من عاد
+      assert(!g0.has("peer-left") && !h0b.has("peer-left"), "no late peer-left after a resume");
+      // المدعو ينقطع بعد القبول ويعود، والرسائل تصل بعدها
+      const a = await pair();
+      a.guest.send({ type: "accept", v: 2 }); await a.host.next("accept");
+      a.guest.close(); await a.host.next("peer-away");
+      const back = room2(a.room, "guest", setup + "&token=" + a.guestToken);
+      assert((await back.next("joined")).resumed === true, "guest resumes before the connection");
+      await a.host.next("peer-back");
+      a.host.send({ type: "offer", round: 2, sdp: "v=0" }); assert((await back.next("offer")).round === 2, "offer reaches the resumed guest");
+      // لم يعد: peer-left بعد المهلة
+      back.close(); await a.host.next("peer-away"); await a.host.next("peer-left", 4000);
+      // إنهاء ثم إغلاق، من المرسل أو من المستقبل: لا انتظار
+      for (const type of ["end", "no-path", "mic-denied"]) {
+        const b = await pair();
+        b.guest.send({ type }); await b.host.next(type);
+        b.host.close(); await b.guest.next("peer-left", 1000);
+        assert(!b.guest.has("peer-away"), type + " must not leave the room waiting");
+        b.guest.close();
+      }
+      // أُنهيت أثناء غيابه: يعلم فور عودته
+      const c = await pair();
+      c.guest.close(); await c.host.next("peer-away");
+      c.host.send({ type: "end" }); await sleep(100); c.host.close(); await sleep(100);
+      const late = room2(c.room, "guest", setup + "&token=" + c.guestToken);
+      await late.next("end", 1500);
+      // نسخة v=2 لا تعلن setup (آيفون 37 وأندرويد 6): إبلاغ فوري كما كان
+      const d = await pair(setup, "");
+      d.guest.close(); await d.host.next("peer-left", 1000);
+      assert(!d.host.has("peer-away"), "a client that cannot come back must be reported at once");
+      const e = await pair("", setup);
+      e.host.close(); await e.guest.next("peer-left", 1000);
+      for (const x of [g0, h0b, a.host, late, d.host, e.guest]) x.close();
+    });
+    await test("مكالمة لم تتأسس وغاب طرفها: تُحسب «فشلت» لا «انقطعت»", async () => {
+      const call = await newCall();
+      const cell = async () => {
+        const csv = await (await fetch(BASE + "/forceupdate?export=conn", { headers: { "Cf-Access-Jwt-Assertion": token() } })).text();
+        return (/,QT,ios,wifi,failed,(\d+),(\d+),(\d+)/.exec(csv) || [0, 0, 0, 0]).slice(1).map(Number);
+      };
+      const before = await cell();
+      const host = room2(call.room, "host", "&setup=1&net=wifi"); await host.next("joined");
+      const guest = room2(call.room, "guest", "&setup=1&net=wifi"); await guest.next("joined");
+      guest.send({ type: "accept", v: 2 }); await host.next("accept");
+      guest.close(); await host.next("peer-left", 4000);
+      host.close(); call.close();
+      let after = before;
+      for (let i = 0; i < 20 && after[0] === before[0]; i++) { await sleep(400); after = await cell(); }
+      assert(after[0] === before[0] + 1, "counted once as failed: " + before + " → " + after);
+      assert(after[2] === before[2], "not counted as dropped: " + before + " → " + after);
     });
     await test("إيقاف الترحيل يدويًا: يتوقف الإصدار فورًا وتبقى المكالمات", async () => {
       const off = await save(token(), { section: "turn-switch", turnEnabled: "0" });

@@ -62,6 +62,8 @@ class CallSession(private val context: Context, val role: Role, val room: String
         private set
     var isCameraOn by mutableStateOf(false)
         private set
+    var isFrontCamera by mutableStateOf(true)        // صورتك تُعرض معكوسة كالمرآة مع الأمامية فقط
+        private set
     var isRemoteVideoOn by mutableStateOf(false)
         private set
     var videoNotice by mutableStateOf("")            // سبب تعذّر الفيديو أو توقفه
@@ -107,6 +109,11 @@ class CallSession(private val context: Context, val role: Role, val room: String
     private var peerVersion = 1
     private var token: String? = null
     private var rejoinAttempts = 0
+    private var reconnecting = false     // عودة مجدولة إلى الغرفة: واحدة فقط في كل وقت
+    private var setupRetries = 0         // محاولات العودة قبل تأسيس الاتصال
+    private var rejections = 0
+    private var peerAway = false         // انقطع تنسيق الطرف الآخر لحظيًا والخادم ينتظر عودته
+    private var failures = 0             // محاولات لم تجد مسارًا (لا تشمل ما أُعيد بسبب انقطاع التنسيق)
     private var pendingRestart = false
     private var restarting = false
     private var restartDeadline: Runnable? = null
@@ -121,8 +128,6 @@ class CallSession(private val context: Context, val role: Role, val room: String
     private var textureHelper: SurfaceTextureHelper? = null
     private var weakSamples = 0
 
-    private val videoWanted get() = videoCapable(context) && Config.video.enabled
-
     // التحكم
 
     fun start() {
@@ -131,11 +136,27 @@ class CallSession(private val context: Context, val role: Role, val room: String
     }
 
     private fun connectSocket() {
+        socket.close()
         val next = JsonSocket()
         socket = next
         next.onMessage = { handle(it) }
         next.onClose = { if (socket === next) signalingClosed() }
         next.connect(Config.roomURL(room, role.wire, NetworkKind.current(context), token))
+        // شبكة عالقة: لا ننتظر طويلًا والمكالمة لم تبدأ بعد
+        main.postDelayed({
+            if (socket === next && !next.isOpen && !ended && !connectedOnce && !reconnecting) signalingClosed()
+        }, 8000)
+    }
+
+    /** يعود إلى الغرفة بعد لحظات باتصال جديد (بالرمز إن وُجد) */
+    private fun reconnect(delayMs: Long) {
+        if (ended || reconnecting) return
+        reconnecting = true
+        socket.close() // بلا onClose: لا محاولتان معًا
+        main.postDelayed({
+            reconnecting = false
+            if (!ended) connectSocket()
+        }, delayMs)
     }
 
     fun hangUp() {
@@ -225,15 +246,18 @@ class CallSession(private val context: Context, val role: Role, val room: String
                 if (message.optBoolean("resumed", false)) { // عدنا إلى الغرفة بعد انقطاع التنسيق والمكالمة قائمة
                     rejoinAttempts = 0
                     if (pendingRestart) { pendingRestart = false; requestRestart() }
+                    resumeSetup()
                     return
                 }
                 if (role == Role.GUEST) {
                     prepareAudio()
-                    socket.send(jsonOf("type" to "accept", "v" to 2, "video" to videoWanted))
+                    sendAccept()
                 }
             }
             "rejected" -> {
                 if (connectedOnce) return // تعذّرت العودة إلى الغرفة: الصوت مباشر فتستمر المكالمة
+                // رد المدعو قبل أن يدخل المتصل الغرفة، أو بقي للخادم اتصال قديم لم يُغلق: نعيد المحاولة قليلًا
+                if (rejections < 4) { rejections++; return reconnect(1000) }
                 finish(tr("تعذّر الانضمام إلى المكالمة. اطلب من الطرف الآخر الاتصال مرة أخرى.", "Could not join the call. Ask them to call again."))
             }
             "accept" -> if (role == Role.HOST && !accepted) {
@@ -241,7 +265,8 @@ class CallSession(private val context: Context, val role: Role, val room: String
                 peerVersion = message.optInt("v", 1)
                 peerVideo = message.optBoolean("video", false)
                 prepareAudio()
-                withServers { startAttempt(1) }
+                if (servers == null) fetchServers() // فشل الطلب الأول: محاولة أخيرة قبل البدء
+                withServers { if (attempt == 0) startAttempt(1) }
             }
             "mic-denied" -> finish(tr("تعذّر بدء المكالمة لأن الميكروفون غير مفعّل لدى الطرف الآخر.", "The call could not start because the microphone is not enabled on their device."))
             "offer" -> {
@@ -282,11 +307,16 @@ class CallSession(private val context: Context, val role: Role, val room: String
                 onChange?.invoke()
             }
             // عاد الطرف الآخر إلى الغرفة: إن كان المسار منقطعًا نعيد بناءه الآن
-            "peer-back" -> if (role == Role.HOST && connectedOnce && isUnstable) restartIce()
+            "peer-back" -> {
+                peerAway = false
+                resumeSetup()
+                if (role == Role.HOST && connectedOnce && isUnstable) restartIce()
+            }
+            "peer-away" -> peerAway = true
             "no-path" -> noPath(notify = false)
             "end" -> finish(tr("أنهى الطرف الآخر المكالمة.", "They ended the call."))
             "peer-left" -> finish(tr("انقطع اتصال الطرف الآخر بالشبكة.", "They lost their network connection."))
-            else -> Unit // peer-joined و peer-away و stats لا تحتاج إجراء
+            else -> Unit // peer-joined و stats لا تحتاج إجراء
         }
     }
 
@@ -296,10 +326,31 @@ class CallSession(private val context: Context, val role: Role, val room: String
         if (connectedOnce) {
             if (peerVersion < 2 || token == null || rejoinAttempts >= 8) return
             rejoinAttempts++
-            main.postDelayed({ if (!ended) connectSocket() }, 2000)
-            return
+            return reconnect(2000)
+        }
+        // قبل الاتصال: انقطاع لحظي لا ينهي المكالمة. نعود إلى الغرفة ونكمل من حيث توقفنا.
+        if (setupRetries < 6) {
+            setupRetries++
+            return reconnect(if (setupRetries == 1) 400 else 1500)
         }
         finish(tr("انقطع الاتصال بالخدمة قبل اكتمال إعداد المكالمة. يُرجى المحاولة مرة أخرى.", "The connection to the service was lost before the call was set up. Please try again."))
+    }
+
+    /** يعلن دعم الجهاز للفيديو. المتصل هو من يقرر إتاحته حسب إعداد الخادم لحظة المكالمة. */
+    private fun sendAccept() {
+        factory(context)
+        socket.send(jsonOf("type" to "accept", "v" to 2, "video" to (eglBase != null)))
+    }
+
+    /** عاد أحد الطرفين إلى الغرفة قبل تأسيس الاتصال: ما أُرسل أثناء الغياب ضاع، فنعيده. */
+    private fun resumeSetup() {
+        if (ended || connectedOnce) return
+        if (role == Role.GUEST) {
+            if (attempt == 0) sendAccept() // المتصل يتجاهل القبول المكرر
+        } else if (accepted && attempt > 0) {
+            val next = attempt + 1
+            withServers { if (attempt == next - 1) startAttempt(next) }
+        }
     }
 
     // WebRTC
@@ -346,7 +397,7 @@ class CallSession(private val context: Context, val role: Role, val room: String
         audioTrack?.let { connection.addTrack(it, listOf("stream0")) }
         // مسار فيديو جاهز بلا كاميرا: تشغيل الكاميرا لاحقًا لا يحتاج إعادة تفاوض ولا يمس الصوت.
         // يُضاف فقط إن كان الفيديو مفعّلًا من الخادم والطرف الآخر يدعمه.
-        if (role == Role.HOST && videoWanted && peerVideo) {
+        if (role == Role.HOST && Config.video.enabled && peerVideo && eglBase != null) {
             videoTransceiver = connection.addTransceiver(
                 MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,
                 RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV, listOf("stream0")),
@@ -387,7 +438,7 @@ class CallSession(private val context: Context, val role: Role, val room: String
                 if (current != generation || ended) return@post
                 remoteDescriptionApplied(current, error)
                 if (error != null) return@post
-                if (video && videoWanted) {
+                if (video && eglBase != null) {
                     connection.transceivers.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO }?.let { transceiver ->
                         transceiver.setDirection(RtpTransceiver.RtpTransceiverDirection.SEND_RECV)
                         videoTransceiver = transceiver
@@ -455,7 +506,10 @@ class CallSession(private val context: Context, val role: Role, val room: String
     private fun attemptFailed(round: Int) {
         if (ended || connectedOnce || role != Role.HOST || round != attempt) return
         cancelAttemptTimer()
-        if (attempt >= Config.MAX_ATTEMPTS) return noPath(notify = true)
+        // التنسيق منقطع عند أحدنا: ليست مشكلة مسار. عند العودة تبدأ محاولة جديدة (resumeSetup).
+        if (!socket.isOpen || peerAway) return
+        failures++
+        if (failures >= Config.MAX_ATTEMPTS) return noPath(notify = true)
         // المحاولة الثانية: إن لم تصل بيانات الترحيل في الأولى نطلبها الآن
         refreshServersIfNeeded()
         val next = attempt + 1
@@ -613,6 +667,7 @@ class CallSession(private val context: Context, val role: Role, val room: String
             val height = Config.video.maxHeight
             camera.startCapture(height * 16 / 9, height, Config.video.maxFps)
             capturer = camera
+            isFrontCamera = enumerator.isFrontFacing(name)
             if (localVideoTrack == null) localVideoTrack = factory.createVideoTrack("video0", source)
             true
         }.getOrDefault(false)
@@ -632,7 +687,13 @@ class CallSession(private val context: Context, val role: Role, val room: String
     }
 
     fun switchCamera() {
-        if (isCameraOn) runCatching { capturer?.switchCamera(null) }
+        if (!isCameraOn) return
+        runCatching {
+            capturer?.switchCamera(object : CameraVideoCapturer.CameraSwitchHandler {
+                override fun onCameraSwitchDone(front: Boolean) { main.post { isFrontCamera = front } }
+                override fun onCameraSwitchError(error: String?) {}
+            })
+        }
     }
 
     private fun stopCamera(notify: Boolean) {
@@ -719,7 +780,7 @@ class CallSession(private val context: Context, val role: Role, val room: String
                         val relayed = local == "relay" || remote == "relay"
                         // المكالمة تُبلَّغ مرة واحدة عند تأسيسها، ثم عند تغيّر المسار فقط. الخادم لا يعدّها مرتين.
                         if (!pathReported) {
-                            pathReported = true
+                            pathReported = socket.isOpen // التنسيق منقطع الآن: يُرسل عند العودة
                             socket.send(jsonOf("type" to "report", "event" to "connected", "path" to if (relayed) "relay" else "direct"))
                         } else if (relayed != isRelayed) {
                             socket.send(jsonOf("type" to "report", "event" to "path", "path" to if (relayed) "relay" else "direct"))
@@ -801,17 +862,10 @@ class CallSession(private val context: Context, val role: Role, val room: String
 
     companion object {
         private var sharedFactory: PeerConnectionFactory? = null
-        private var videoFactory = false
 
-        /** سياق الرسم المشترك لمرمّزات الفيديو وعرضه. يُنشأ فقط إن كان الفيديو مفعّلًا من الخادم عند أول مكالمة. */
+        /** سياق الرسم المشترك لمرمّزات الفيديو وعرضه. يُنشأ مع المصنع، ويبقى null إن كان الجهاز لا يدعمه فتبقى المكالمات صوتية. */
         var eglBase: EglBase? = null
             private set
-
-        /** هل حُمّلت مرمّزات الفيديو مع المصنع؟ تفعيل الفيديو من الخادم بعد أول مكالمة يسري عند الفتح التالي للتطبيق. */
-        private fun videoCapable(context: Context): Boolean {
-            factory(context)
-            return videoFactory
-        }
 
         /** مصنع واحد للتطبيق كله، يُنشأ عند أول مكالمة */
         private fun factory(context: Context): PeerConnectionFactory {
@@ -823,14 +877,13 @@ class CallSession(private val context: Context, val role: Role, val room: String
                 .setUseHardwareNoiseSuppressor(true)
                 .createAudioDeviceModule()
             val builder = PeerConnectionFactory.builder().setAudioDeviceModule(audio)
-            // مرمّزات الفيديو بتسريع العتاد (MediaCodec) مع بديل برمجي. لا تُحمَّل والفيديو متوقف، فلا يتغير شيء في المكالمات الصوتية.
-            if (Config.video.enabled) {
-                runCatching { EglBase.create() }.getOrNull()?.let { egl ->
-                    eglBase = egl
-                    builder.setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
-                        .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
-                    videoFactory = true
-                }
+            // مرمّزات الفيديو بتسريع العتاد (MediaCodec) مع بديل برمجي. موجودة دائمًا ليسري تفعيل الفيديو من الخادم
+            // على المكالمة التالية مباشرة، ولا يُستعمل منها شيء في مكالمة لم يُتَح فيها الفيديو.
+            runCatching {
+                val egl = EglBase.create()
+                builder.setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
+                    .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
+                eglBase = egl
             }
             return builder.createPeerConnectionFactory().also {
                 audio.release() // المصنع يحتفظ بمرجعه

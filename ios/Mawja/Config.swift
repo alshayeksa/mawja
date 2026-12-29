@@ -113,9 +113,9 @@ enum Config {
     static let developerSite = URL(string: "https://alshaye.ai")!
 
     static func userChannelURL(id: String) -> URL { URL(string: "wss://\(host)/user/\(id)")! }
-    /// v=2: النسخة ترسل تقرير المسار وتعود إلى الغرفة برمزها إن انقطع التنسيق. النظام ونوع الشبكة للإحصاءات المجمّعة.
+    /// v=2: النسخة ترسل تقرير المسار وتعود إلى الغرفة برمزها إن انقطع التنسيق. setup=1: تعود حتى قبل تأسيس الاتصال. النظام ونوع الشبكة للإحصاءات المجمّعة.
     static func roomURL(room: String, role: String, net: String, token: String? = nil) -> URL {
-        URL(string: "wss://\(host)/room/\(room)?role=\(role)&v=2&platform=ios&net=\(net)" + (token.map { "&token=\($0)" } ?? ""))!
+        URL(string: "wss://\(host)/room/\(room)?role=\(role)&v=2&setup=1&platform=ios&net=\(net)" + (token.map { "&token=\($0)" } ?? ""))!
     }
     static var updateURL: URL { URL(string: "https://\(host)/update")! }
     /// صفحتا الخصوصية والدعم على الموقع بلغة الواجهة
