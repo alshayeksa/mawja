@@ -12,11 +12,16 @@ PEM = "-----BEGIN PRIVATE KEY-----\n" + "\n".join(body[i:i + 64] for i in range(
 
 
 def call(method, path, data=None, ok=(200, 201, 204), **params):
-    now = int(time.time())
-    token = jwt.encode({"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"},
-                       PEM, algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"]})
-    r = requests.request(method, API + path, params=params, json={"data": data} if data is not None else None,
-                         headers={"Authorization": "Bearer " + token}, timeout=60)
+    # Apple ترفض أحيانًا رمزًا صحيحًا بخطأ 401 عابر؛ الطلب المرفوض لم يُنفَّذ، فيُعاد برمز جديد.
+    for attempt in range(5):
+        now = int(time.time())
+        token = jwt.encode({"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now + 600, "aud": "appstoreconnect-v1"},
+                           PEM, algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"]})
+        r = requests.request(method, API + path, params=params, json={"data": data} if data is not None else None,
+                             headers={"Authorization": "Bearer " + token}, timeout=60)
+        if r.status_code != 401:
+            break
+        time.sleep(3 * (attempt + 1))
     if r.status_code not in ok:
         errors = r.json().get("errors", []) if r.content else []
         raise SystemExit(f"{method} {path}: {r.status_code} " + "; ".join(f"{e.get('code')}: {e.get('detail')} {json.dumps(e.get('meta', {}))[:1500]}" for e in errors))
