@@ -95,22 +95,6 @@ for (const lang of ["ar", "en"]) {
   await featurePage.evaluate(() => document.fonts.ready);
   await featurePage.locator("#slide").screenshot({ path: join(out, `feature-graphic-${lang}.png`) });
 }
-// صور الأجهزة القابلة للطي: الشاشتان المفتوحتان (الرئيسية والمحادثة جنبًا إلى جنب)، والشاشة الخارجية
-const FOLD = [["1-unfolded-1x1", 1536, 1536, 2], ["2-unfolded-4x3", 1600, 1200, 2], ["3-outer-folded-10x16", 1200, 1920, 1]];
-for (const [name, w, h, panes] of FOLD) {
-  const page = await browser.newPage({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
-  const edge = Math.round(h * 0.036), pw = (w - edge * 2 - 32 - (panes - 1) * 22) / panes, ph = h - edge * 2 - 32;
-  const k = Math.min(pw / 320, ph / 680);
-  const pane = (html) => `<div style="width:${pw}px;height:${ph}px;border-radius:18px;overflow:hidden;background:radial-gradient(120% 60% at 50% 0%,#06140F 0%,#020504 60%);display:flex;justify-content:center"><div style="zoom:${k};height:680px">${html}</div></div>`;
-  for (const lang of ["ar", "en"]) {
-    mkdirSync(join(out, "screenshots/foldable", lang), { recursive: true });
-    const screensOf = panes === 2 ? [home2(lang), chat(lang)] : [home2(lang)];
-    await page.setContent(`${style}<style>#shot{border:0!important;border-radius:0!important}</style><div id="slide" dir="${lang === "ar" ? "rtl" : "ltr"}" style="width:${w}px;height:${h}px;background:#06140F;display:flex;align-items:center;justify-content:center">
-      <div style="display:flex;gap:22px;padding:10px;border:6px solid #22352E;border-radius:56px;background:#0E1A16">${screensOf.map(pane).join("")}</div></div>`);
-    await page.evaluate(() => document.fonts.ready);
-    await page.locator("#slide").screenshot({ path: join(out, "screenshots/foldable", lang, `${name}.png`) });
-  }
-  await page.close();
-}
+// صور الأجهزة القابلة للطي ليست من هنا: هي لقطات من التطبيق نفسه (الطريقة في store/google-play/listing.md)
 await browser.close();
 console.log("Google Play graphics rendered to", out);
