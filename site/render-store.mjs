@@ -1,12 +1,12 @@
-// يرسم صور المتجر (App Store) بمقاس 1290×2796 للإصدار 1.2: عنوان تسويقي فوق شاشة من التطبيق
-// (الرئيسية، المحادثة، المظهر، الودجت، المكالمة، الإضافة، الدعوة).
+// يرسم صور المتجر (App Store) بمقاس 1290×2796: عنوان تسويقي فوق شاشة من التطبيق
+// (الرئيسية، المحادثة، المظهر، الودجت، المكالمة، الفيديو، الإضافة، الدعوة).
 // الشاشات نفسها من site/render-shots.mjs، وهي رسم مطابق لتصميم التطبيق لا لقطات من جهاز حقيقي.
 // التشغيل: node site/render-store.mjs   (يحتاج Chrome؛ المسار في CHROME_PATH إن اختلف)
 import { chromium } from "playwright-core";
 import { mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { home2, widgets, call, add, invite, chat, appearance } from "./render-shots.mjs";
+import { home2, widgets, call, video, add, invite, chat, appearance } from "./render-shots.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "store/app-store/screenshots");
@@ -19,34 +19,36 @@ const W = 430, H = 932, SCALE = 3;
 
 const slides = {
   ar: [
-    ["home", "اتصل بمن تحب\nبضغطة واحدة", "مكالمات صوتية بلا رقم جوال وبلا تسجيل"],
+    ["home", "اتصل بمن تحب\nبضغطة واحدة", "صوت وفيديو، بلا رقم جوال وبلا تسجيل"],
+    ["video", "شاهد من تحب\nأثناء المكالمة", "تبدأ المكالمة صوتية، ولا تعمل كاميرتك إلا بضغطتك"],
     ["chat", "محادثات لا يقرؤها\nأحد غيركما", "مشفّرة بين الجوالين، حتى نحن لا نستطيع قراءتها"],
     ["appearance", "موجة بلونك", "ستة ألوان، ووضع داكن أو فاتح"],
     ["widget", "اتصل من الشاشة الرئيسية", "ودجت موجة يتصل بمن تختار بضغطة"],
-    ["call", "صوتك يصل مباشرة", "من جوالك إلى جوال الطرف الآخر، بلا وسيط"],
+    ["call", "صوتك يصل مباشرة", "مشفّر بين الجوالين، فلا يسمعه أحد غيركما"],
     ["add", "أضف صديقك برابط", "يضغط رابطك فيُضاف كل منكما عند الآخر"],
     ["invite", "ادعُ صديقك\nبرابط أو رمز QR", "شاركه بأي تطبيق مراسلة، أو دعه يمسح الرمز"],
   ],
   en: [
-    ["home", "Call the people you love\nin one tap", "Voice calls with no phone number and no sign-up"],
+    ["home", "Call the people you love\nin one tap", "Voice and video. No phone number, no sign-up"],
+    ["video", "See them while you talk", "Every call starts as audio. Your camera only turns on when you tap it"],
     ["chat", "Chats no one else\ncan read", "Encrypted between the two phones. Not even we can read them"],
     ["appearance", "Mawja in your color", "Six colors, with dark or light mode"],
     ["widget", "Call from your Home Screen", "The Mawja widget calls the people you choose in one tap"],
-    ["call", "Your voice, delivered directly", "From your phone to theirs, with no middleman"],
+    ["call", "Your voice,\ndelivered directly", "Encrypted, so only the two of you can hear it"],
     ["add", "Add a friend with a link", "They tap your link and you are both added"],
     ["invite", "Invite a friend\nwith a link or QR code", "Share it in any messaging app, or let them scan it"],
   ],
 };
 
 const iconData = "data:image/png;base64," + readFileSync(join(root, "brand/mawja-icon-1024.png")).toString("base64");
-const screens = { home: home2, chat, appearance, widget: (lang) => widgets(lang, iconData), call, add, invite };
+const screens = { home: home2, chat, appearance, widget: (lang) => widgets(lang, iconData), call, video, add, invite };
 
 function slide(lang, [name, title, sub]) {
   const dir = lang === "ar" ? "rtl" : "ltr";
   const heading = `
     <div style="position:relative;padding:74px 30px 0;text-align:center">
       <div style="font-size:35px;font-weight:700;line-height:1.3;white-space:pre-line">${title}</div>
-      ${sub ? `<div style="font-size:17px;color:rgba(255,255,255,.62);margin-top:10px;line-height:1.5">${sub}</div>` : ""}
+      ${sub ? `<div style="font-size:17px;color:rgba(255,255,255,.62);margin-top:10px;line-height:1.5;text-wrap:balance">${sub}</div>` : ""}
     </div>`;
   // كل صورة شاشة من التطبيق نفسه تحت العنوان
   const body = `<div style="position:absolute;top:${sub ? 232 : 200}px;left:0;right:0;display:flex;justify-content:center;filter:drop-shadow(0 0 46px rgba(47,235,160,.22))">${screens[name](lang)}</div>`;

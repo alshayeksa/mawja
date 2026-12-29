@@ -56,13 +56,13 @@ export function ribbon(w, h, mirror, id = "rg") {
 }
 
 const T = {
-  ar: { dir: "rtl", other: "English", title: "موجة", ready: "جاهز لاستقبال المكالمات", dev: "شايع الشايع", contacts: "جهات الاتصال", recents: "الأخيرة",
+  ar: { dir: "rtl", other: "English", title: "موجة", ready: "جاهز لاستقبال المكالمات", contacts: "جهات الاتصال", chats: "المحادثات", recents: "الأخيرة", camera: "الكاميرا", cameraOff: "إيقاف الكاميرا",
         rows: [["خ", "#1E8E6C", "خالد", "مكالمة صادرة · قبل ٢٥ دقيقة"], ["ن", "#B07A3F", "نورة", "مكالمة فائتة · أمس"], ["ع", "#5B4B8A", "عبدالله", "أضافك عبر رابطك"]],
         peer: "خالد", direct: "اتصال مباشر بين الجوالين", mute: "كتم", speaker: "مكبّر الصوت", end: "إنهاء",
         inviter: "محمد", invites: "يدعوك للتواصل عبر موجة.", shown: "ستظهر عنده باسمك «خالد».", add: "إضافة", later: "ليس الآن",
         inviteTitle: "دعوة صديق", done: "تم", nameLabel: "اسمك كما يظهر لأصدقائك", myName: "خالد", share: "مشاركة رابط الدعوة", copy: "نسخ الرابط",
         inviteNote: "من يضغط الرابط يُضاف عندك وتُضاف عنده، ثم يكون الاتصال بضغطة واحدة.", scan: "أو امسح الرمز بكاميرا الآيفون الآخر" },
-  en: { dir: "ltr", other: "العربية", title: "Mawja", ready: "Ready to receive calls", dev: "Shaye Alshaye", contacts: "Contacts", recents: "Recents",
+  en: { dir: "ltr", other: "العربية", title: "Mawja", ready: "Ready to receive calls", contacts: "Contacts", chats: "Chats", recents: "Recents", camera: "Camera", cameraOff: "Camera off",
         rows: [["K", "#1E8E6C", "Khalid", "Outgoing call · 25 min ago"], ["N", "#B07A3F", "Noura", "Missed call · Yesterday"], ["A", "#5B4B8A", "Abdullah", "Added you via your link"]],
         peer: "Khalid", direct: "Direct phone-to-phone connection", mute: "Mute", speaker: "Speaker", end: "End",
         inviter: "Mohammed", invites: "invites you to connect on Mawja.", shown: "You will appear to them as “Khalid”.", add: "Add", later: "Not now",
@@ -73,44 +73,14 @@ const T = {
 const statusBar = `<div style="position:relative;height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;font-size:14px;font-weight:500;direction:ltr"><span>9:41</span><span style="letter-spacing:2px">●●● ▮</span></div>`;
 const frame = (t, inner) => `<div id="shot" dir="${t.dir}" style="width:320px;height:680px;border-radius:46px;background:radial-gradient(120% 60% at 50% 0%,#06140F 0%,#020504 60%);overflow:hidden;border:9px solid #1b1f1e;box-sizing:content-box;position:relative;color:#fff">${inner}</div>`;
 
-export function home(lang) {
-  const t = T[lang];
-  const row = ([letter, bg, name, sub]) => `
-    <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:24px;${glass};margin-bottom:10px">
-      <div style="width:42px;height:42px;border-radius:50%;background:${bg};display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:500;flex:none">${letter}</div>
-      <div style="flex:1"><div style="font-size:17px;font-weight:500">${name}</div><div style="font-size:12px;color:${SUB}">${sub}</div></div>
-      <div style="width:38px;height:38px;border-radius:50%;${glass};display:flex;align-items:center;justify-content:center">${ic("phone", 18, MINT)}</div>
-    </div>`;
-  const tab = (name, label, active) => `<div style="display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 18px;border-radius:26px;font-size:11px;white-space:nowrap;color:${active ? "#fff" : "rgba(255,255,255,.6)"};${active ? "background:linear-gradient(180deg,rgba(31,211,142,.55),rgba(11,79,61,.75));box-shadow:0 0 18px rgba(31,211,142,.35)" : ""}">${ic(name, 22, active ? "#fff" : "rgba(170,230,205,.8)")}${label}</div>`;
-  return frame(t, `
-    <div style="position:absolute;top:168px;left:0">${ribbon(320, 150, lang === "en")}</div>
-    ${statusBar}
-    <div style="position:relative;display:flex;align-items:center;justify-content:space-between;padding:4px 12px 0">
-      <div dir="ltr" style="display:flex;align-items:center;gap:6px;padding:4px 12px 4px 5px;border-radius:22px;${glass}">
-        <span style="width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#0B4F3D,#22B085);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700">SA</span>
-        <span style="width:1px;height:16px;background:rgba(255,255,255,.25)"></span>
-        <span style="font-size:13px;font-weight:500;white-space:nowrap">${t.dev}</span>
-      </div>
-      <div style="display:flex;align-items:center;gap:9px;padding:7px 11px;border-radius:24px;${glass}">${ic("info", 19, MINT)}<span style="width:1px;height:16px;background:rgba(255,255,255,.2)"></span><span style="display:flex;align-items:center;gap:4px;font-size:12px;font-weight:500;color:${MINT};white-space:nowrap">${ic("globe", 17, MINT)}${t.other}</span></div>
-    </div>
-    <div style="position:relative;padding:4px 20px 0">
-      <div style="font-size:46px;font-weight:700;line-height:1.15">${t.title}</div>
-      <div style="display:flex;align-items:center;gap:7px;font-size:14px;color:${MINT}"><span style="width:8px;height:8px;border-radius:50%;background:${MINT};box-shadow:0 0 8px ${MINT}"></span>${t.ready}</div>
-    </div>
-    <div style="position:relative;padding:146px 14px 0">
-      <div style="font-size:22px;font-weight:700;padding:0 6px 10px">${t.contacts}</div>
-      ${t.rows.map(row).join("")}
-    </div>
-    <div style="position:absolute;bottom:22px;left:0;right:0;display:flex;justify-content:center;align-items:center;gap:12px">
-      <div style="width:58px;height:58px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 35% 30%,#7BFFC9 0%,#1FD38E 38%,#0B6B4E 100%);border:1px solid rgba(190,255,225,.7);box-shadow:0 0 22px rgba(47,235,160,.55)">${ic("plus", 30, INK)}</div>
-      <div style="display:flex;gap:6px;padding:6px;border-radius:34px;${glass}">${tab("people", t.contacts, true)}${tab("clock", t.recents, false)}</div>
-    </div>`);
-}
-
-// ---------- الشاشة الرئيسية في الإصدار 1.1 (الآيفون): المفضّلة، زر جهات الاتصال الزجاجي، «متاح للحديث»، وترس الإعدادات ----------
+// ---------- الشاشة الرئيسية: المفضّلة، زر جهات الاتصال الزجاجي، «متاح للحديث»، وترس الإعدادات ----------
 Object.assign(P, {
   chevron: "M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z",
   star: "M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z",
+  chat: "M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z",
+  video: "M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z",
+  videoOff: "M21 6.5l-4 4V7c0-.55-.45-1-1-1H9.82L21 17.18V6.5zM3.27 2L2 3.27 4.73 6H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.21 0 .39-.08.54-.18L19.73 21 21 19.73 3.27 2z",
+  flip: "M20 5h-3.17L15 3H9L7.17 5H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-8 13c-2.76 0-5-2.24-5-5H5l2.5-2.5L10 13H8c0 2.21 1.79 4 4 4 .58 0 1.13-.13 1.62-.35l.74.74c-.71.37-1.51.61-2.36.61zm4.5-2.5L14 13h2c0-2.21-1.79-4-4-4-.58 0-1.13.13-1.62.35l-.74-.73C10.35 8.24 11.15 8 12 8c2.76 0 5 2.24 5 5h2l-2.5 2.5z",
   gear: "M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z",
 });
 const T2 = {
@@ -129,7 +99,7 @@ const premium = (inner) => `<div style="border-radius:26px;padding:1px;backgroun
 
 export function home2(lang) {
   const t = T[lang], u = T2[lang];
-  const tab = (name, label, active) => `<div style="display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 18px;border-radius:26px;font-size:11px;white-space:nowrap;color:${active ? "#fff" : "rgba(255,255,255,.6)"};${active ? "background:linear-gradient(180deg,rgba(31,211,142,.55),rgba(11,79,61,.75));box-shadow:0 0 18px rgba(31,211,142,.35)" : ""}">${ic(name, 22, active ? "#fff" : "rgba(170,230,205,.8)")}${label}</div>`;
+  const tab = (name, label, active) => `<div style="display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 11px;border-radius:26px;font-size:11px;white-space:nowrap;color:${active ? "#fff" : "rgba(255,255,255,.6)"};${active ? "background:linear-gradient(180deg,rgba(31,211,142,.55),rgba(11,79,61,.75));box-shadow:0 0 18px rgba(31,211,142,.35)" : ""}">${ic(name, 22, active ? "#fff" : "rgba(170,230,205,.8)")}${label}</div>`;
   const gear = `<svg width="19" height="19" viewBox="0 0 24 24" style="flex:none;filter:drop-shadow(0 0 5px rgba(79,240,176,.75))"><defs><linearGradient id="gear-${lang}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#C6FFE6"/><stop offset=".5" stop-color="#4FF0B0"/><stop offset="1" stop-color="#22B085"/></linearGradient></defs><path d="${P.gear}" fill="url(#gear-${lang})"/></svg>`;
   const divider = `<span style="width:1px;height:16px;background:rgba(255,255,255,.2)"></span>`;
   const cell = ([letter, bg, name], i) => {
@@ -145,12 +115,7 @@ export function home2(lang) {
   return frame(t, `
     <div style="position:absolute;top:148px;left:0">${ribbon(320, 150, lang === "en", "rg2")}</div>
     ${statusBar}
-    <div style="position:relative;display:flex;align-items:center;justify-content:space-between;padding:4px 12px 0">
-      <div dir="ltr" style="display:flex;align-items:center;gap:6px;padding:4px 10px 4px 5px;border-radius:22px;${glass}">
-        <span style="width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#0B4F3D,#22B085);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700">SA</span>
-        <span style="width:1px;height:16px;background:rgba(255,255,255,.25)"></span>
-        <span style="font-size:12px;font-weight:500;white-space:nowrap">${t.dev}</span>
-      </div>
+    <div style="position:relative;display:flex;align-items:center;justify-content:flex-end;padding:4px 12px 0">
       <div style="display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:24px;${glass}">${ic("info", 19, MINT)}${divider}${gear}${divider}<span style="display:flex;align-items:center;gap:4px;font-size:12px;font-weight:500;color:${MINT};white-space:nowrap">${ic("globe", 17, MINT)}${t.other}</span></div>
     </div>
     <div style="position:relative;padding:4px 20px 0">
@@ -163,9 +128,9 @@ export function home2(lang) {
       <div style="margin-top:14px">${premium(`<div style="position:relative;display:flex;align-items:center">${stack}</div>${text(t.contacts, u.count)}<div style="position:relative;width:34px;height:34px;border-radius:50%;background:rgba(79,240,176,.12);border:1px solid ${EDGE};display:flex;align-items:center;justify-content:center">${ic("chevron", 20, MINT, lang === "en" ? 180 : 0)}</div>`)}</div>
       <div style="margin-top:10px">${premium(`<span style="position:relative;width:66px;display:flex;justify-content:center"><span style="width:38px;height:38px;border-radius:50%;background:rgba(79,240,176,.10);border:1px solid ${EDGE};box-sizing:border-box;display:flex;align-items:center;justify-content:center"><span style="width:13px;height:13px;border-radius:50%;border:1.5px solid ${MINT};box-sizing:border-box"></span></span></span>${text(u.available, u.half)}<div style="position:relative;width:34px;height:34px;display:flex;align-items:center;justify-content:center">${ic("info", 22, "rgba(255,255,255,.5)")}</div>`)}</div>
     </div>
-    <div style="position:absolute;bottom:22px;left:0;right:0;display:flex;justify-content:center;align-items:center;gap:12px">
-      <div style="width:58px;height:58px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 35% 30%,#7BFFC9 0%,#1FD38E 38%,#0B6B4E 100%);border:1px solid rgba(190,255,225,.7);box-shadow:0 0 22px rgba(47,235,160,.55)">${ic("plus", 30, INK)}</div>
-      <div style="display:flex;gap:6px;padding:6px;border-radius:34px;background:rgba(20,30,27,.92);border:1px solid ${EDGE}">${tab("people", t.contacts, true)}${tab("clock", t.recents, false)}</div>
+    <div style="position:absolute;bottom:22px;left:0;right:0;display:flex;justify-content:center;align-items:center;gap:10px">
+      <div style="width:58px;height:58px;flex:none;border-radius:50%;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 35% 30%,#7BFFC9 0%,#1FD38E 38%,#0B6B4E 100%);border:1px solid rgba(190,255,225,.7);box-shadow:0 0 22px rgba(47,235,160,.55)">${ic("plus", 30, INK)}</div>
+      <div style="display:flex;gap:2px;padding:6px;border-radius:34px;background:rgba(20,30,27,.92);border:1px solid ${EDGE}">${tab("people", t.contacts, true)}${tab("chat", t.chats, false)}${tab("clock", t.recents, false)}</div>
     </div>`);
 }
 
@@ -196,24 +161,81 @@ export function widgets(lang, iconData) {
   </div>`;
 }
 
-export function call(lang) {
-  const t = T[lang];
-  const round = (icon, label, bg, color = "#fff", size = 64, rotate = 0) => `
-    <div style="display:flex;flex-direction:column;align-items:center;gap:7px">
-      <div style="width:${size}px;height:${size}px;border-radius:50%;background:${bg};border:1px solid rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center">${ic(icon, size * 0.42, color, rotate)}</div>
-      <div style="font-size:12px;color:rgba(255,255,255,.75)">${label}</div>
+const round = (icon, label, bg, color = "#fff", size = 64, rotate = 0) => `
+    <div style="display:flex;flex-direction:column;align-items:center;gap:7px;width:${size + 14}px">
+      <div style="width:${size}px;height:${size}px;border-radius:50%;background:${bg};border:1px solid rgba(255,255,255,.18);box-sizing:border-box;display:flex;align-items:center;justify-content:center">${ic(icon, size * 0.42, color, rotate)}</div>
+      <div style="font-size:12px;color:rgba(255,255,255,.75);white-space:nowrap">${label}</div>
     </div>`;
+
+// موجة المكالمة: شريطان متقاطعان، الأخضر لصوتك والأزرق الفاتح لصوت الطرف الآخر
+const blue = (svg) => svg.replace(/#1FD38E/g, "#3DA8EA").replace(/#7BFFC9/g, "#96DDFF").replace(/#F2FFF9/g, "#F2FBFF").replace(/#5BF0B4/g, "#78CEFA").replace(/#17B57A/g, "#2E8FD6");
+
+export function call(lang) {
+  const t = T[lang], idle = "rgba(255,255,255,.10)";
   return frame(t, `
     ${statusBar}
     <div style="display:flex;flex-direction:column;align-items:center;height:636px">
       <div style="font-size:42px;font-weight:700;margin-top:22px">${t.peer}</div>
       <div style="font-size:19px;color:rgba(255,255,255,.75);direction:ltr">02:47</div>
       <div style="display:flex;align-items:center;gap:6px;font-size:12px;color:${MINT};margin-top:12px;padding:5px 12px;border-radius:20px;${glass}"><span style="width:6px;height:6px;border-radius:50%;background:${MINT}"></span>${t.direct}</div>
-      <div style="margin-top:22px">${ribbon(320, 150, lang === "en")}</div>
+      <div style="position:relative;margin-top:22px;width:320px;height:150px"><div style="position:absolute;inset:0;opacity:.75">${blue(ribbon(320, 150, lang !== "en", "cg2"))}</div><div style="position:absolute;inset:0">${ribbon(320, 150, lang === "en", "cg1")}</div></div>
       <div style="flex:1"></div>
-      <div style="display:flex;gap:46px;margin-bottom:26px">${round("mic", t.mute, "rgba(255,255,255,.10)")}${round("speaker", t.speaker, "rgba(255,255,255,.10)")}</div>
+      <div style="display:flex;gap:16px;margin-bottom:26px">${round("mic", t.mute, idle)}${round("speaker", t.speaker, idle)}${round("videoOff", t.camera, idle)}</div>
       <div style="margin-bottom:44px">${round("phone", t.end, "#E5484D", "#fff", 72, 135)}</div>
     </div>`);
+}
+
+// ---------- مكالمة الفيديو (1.4): صورة الطرف الآخر تملأ الشاشة وصورتك في زاوية ----------
+// الشخصان رسم مبسّط بلا ملامح، لا صورة أحد.
+const personA = `<svg viewBox="0 0 320 680" width="320" height="680" preserveAspectRatio="xMidYMid slice" style="display:block">
+  <defs>
+    <linearGradient id="va-wall" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#E9C9A0"/><stop offset=".55" stop-color="#C98F68"/><stop offset="1" stop-color="#7C4A3C"/></linearGradient>
+    <linearGradient id="va-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6E7FC4"/><stop offset=".6" stop-color="#F0A583"/><stop offset="1" stop-color="#FFD9A0"/></linearGradient>
+    <radialGradient id="va-lamp"><stop offset="0" stop-color="#FFF1CF" stop-opacity=".85"/><stop offset="1" stop-color="#FFF1CF" stop-opacity="0"/></radialGradient>
+    <linearGradient id="va-skin" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#D9A27C"/><stop offset="1" stop-color="#B87D59"/></linearGradient>
+    <linearGradient id="va-white" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFFDF8"/><stop offset="1" stop-color="#D5D0CB"/></linearGradient>
+  </defs>
+  <rect width="320" height="680" fill="url(#va-wall)"/>
+  <rect x="24" y="120" width="112" height="190" rx="56" fill="#8E5B47"/><rect x="32" y="128" width="96" height="182" rx="48" fill="url(#va-sky)"/>
+  <circle cx="80" cy="262" r="15" fill="#FFF0C8"/><path d="M32 286 q24 -20 48 -6 t48 -8 V310 H32z" fill="#5E4A6E"/>
+  <circle cx="276" cy="208" r="120" fill="url(#va-lamp)"/><path d="M252 210 h48 l-10 -40 h-28z" fill="#FFF1CF"/><rect x="274" y="210" width="4" height="190" fill="#5E3A2F"/>
+  <path d="M-10 470 q170 -46 340 0 V690 H-10z" fill="#0E5A48"/><path d="M-10 470 q170 -46 340 0" fill="none" stroke="#17775F" stroke-width="5"/>
+  <g transform="translate(-30 2) scale(.9)"><path d="M22 790 C22 540 76 476 160 474 C244 476 298 540 298 790z" fill="url(#va-white)"/>
+  <path d="M136 420 h48 v52 q-24 26 -48 0z" fill="#A86F4E"/>
+  <path d="M130 470 q30 34 60 0 l6 14 q-36 38 -72 0z" fill="#F4F0EA"/><path d="M160 498 v290" stroke="#C6C0B9" stroke-width="2"/>
+  <path d="M84 340 C84 262 116 232 160 232 C204 232 236 262 236 340 C240 420 252 470 262 520 C232 506 214 480 206 440 L206 330 H114 L114 440 C106 480 88 506 58 520 C68 470 80 420 84 340z" fill="url(#va-white)"/>
+  <path d="M112 330 C112 296 132 286 160 286 C188 286 208 296 208 330 V378 C208 418 184 440 160 440 C136 440 112 418 112 378z" fill="url(#va-skin)"/>
+  <path d="M112 380 C112 420 136 444 160 444 C184 444 208 420 208 380 C202 396 190 402 178 400 Q160 392 142 400 C130 402 118 396 112 380z" fill="#33231D"/>
+  <path d="M146 409 q14 11 28 0" fill="none" stroke="#F3D6C3" stroke-width="4" stroke-linecap="round"/>
+  <path d="M127 338 q10 -7 20 0 M173 338 q10 -7 20 0" fill="none" stroke="#33231D" stroke-width="4.5" stroke-linecap="round"/>
+  <path d="M130 356 q7 -8 14 0 M176 356 q7 -8 14 0" fill="none" stroke="#33231D" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M96 292 C108 262 212 262 224 292 L222 310 C200 286 120 286 98 310z" fill="url(#va-white)"/>
+  <path d="M92 282 C116 256 204 256 228 282" fill="none" stroke="#191919" stroke-width="9" stroke-linecap="round"/><path d="M93 270 C118 245 202 245 227 270" fill="none" stroke="#262626" stroke-width="8" stroke-linecap="round"/></g>
+</svg>`;
+const personB = `<svg viewBox="0 0 104 150" width="104" height="150" style="display:block">
+  <defs><linearGradient id="vb-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7FA7C9"/><stop offset="1" stop-color="#33507A"/></linearGradient><linearGradient id="vb-sc" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8E6BB5"/><stop offset="1" stop-color="#5B4B8A"/></linearGradient></defs>
+  <rect width="104" height="150" fill="url(#vb-bg)"/><rect x="66" y="14" width="28" height="40" rx="3" fill="#E9EEF2" opacity=".55"/>
+  <path d="M2 152 C4 116 26 104 52 104 C78 104 100 116 102 152z" fill="#3F3563"/>
+  <path d="M24 72 C24 42 36 30 52 30 C68 30 80 42 80 72 C80 92 86 104 88 116 C70 128 34 128 16 116 C18 104 24 92 24 72z" fill="url(#vb-sc)"/>
+  <path d="M34 66 C34 48 42 44 52 44 C62 44 70 48 70 66 C70 84 60 94 52 94 C44 94 34 84 34 66z" fill="#E0AE8A"/>
+  <path d="M40 64 q4 -4 8 0 M56 64 q4 -4 8 0" fill="none" stroke="#33231D" stroke-width="2" stroke-linecap="round"/><path d="M45 79 q7 6 14 0" fill="none" stroke="#9B4A45" stroke-width="2.4" stroke-linecap="round"/>
+</svg>`;
+
+export function video(lang) {
+  const t = T[lang], idle = "rgba(0,0,0,.40)";
+  return frame(t, `
+    <div style="position:absolute;inset:0">${personA}</div>
+    <div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.55),transparent 40%,transparent 52%,rgba(0,0,0,.55) 78%,rgba(0,0,0,.75))"></div>
+    <div style="position:absolute;right:16px;bottom:252px;width:104px;height:150px;border-radius:16px;overflow:hidden;box-shadow:0 0 0 1px rgba(255,255,255,.25)">${personB}<span style="position:absolute;right:6px;bottom:6px;width:31px;height:31px;border-radius:50%;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center">${ic("flip", 17, "#fff")}</span></div>
+    <div style="position:relative">${statusBar}
+    <div style="display:flex;flex-direction:column;align-items:center;height:636px">
+      <div style="font-size:26px;font-weight:700;margin-top:18px">${t.peer}</div>
+      <div style="font-size:19px;color:rgba(255,255,255,.8);direction:ltr">02:47</div>
+      <div style="display:flex;align-items:center;gap:6px;font-size:12px;color:${MINT};margin-top:10px;padding:5px 12px;border-radius:20px;background:rgba(0,0,0,.40)"><span style="width:6px;height:6px;border-radius:50%;background:${MINT}"></span>${t.direct}</div>
+      <div style="flex:1"></div>
+      <div style="display:flex;gap:16px;margin-bottom:20px">${round("mic", t.mute, idle)}${round("speaker", t.speaker, "#fff", INK)}${round("video", t.cameraOff, "#fff", INK)}</div>
+      <div style="margin-bottom:32px">${round("phone", t.end, "#E5484D", "#fff", 72, 135)}</div>
+    </div></div>`);
 }
 
 // نافذة «دعوة صديق» (InviteView في التطبيق). رمز QR لرابط تجريبي بمعرّف وهمي، من site/qr-sample-<lang>.svg
@@ -358,7 +380,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1].replac
   const browser = await chromium.launch({ executablePath: exe, headless: true });
   const page = await browser.newPage({ viewport: { width: 400, height: 760 }, deviceScaleFactor: 2 });
   for (const lang of ["ar", "en"]) {
-    for (const [name, fn] of [["home", home], ["call", call], ["add", add]]) {
+    for (const [name, fn] of [["home", home2], ["call", call], ["add", add]]) {
       await page.setContent(`<style>${fonts}body{margin:20px;background:transparent;font-family:Tajawal,sans-serif}</style>${fn(lang)}`);
       await page.evaluate(() => document.fonts.ready);
       await page.locator("#shot").screenshot({ path: join(out, `${name}-${lang}.png`), omitBackground: true });

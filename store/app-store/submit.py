@@ -1,6 +1,6 @@
 """يجهّز نسخة App Store ويقدّمها للمراجعة عبر App Store Connect API. يشغّله .github/workflows/asc-submit.yml.
 لا يطبع بيانات التواصل مع المراجعين ولا أي سرّ."""
-import json, os, pathlib, re, time
+import hashlib, json, os, pathlib, re, time
 import jwt, requests
 
 HERE = pathlib.Path(__file__).parent
@@ -45,14 +45,17 @@ if MODE == "check":
 if not build:
     raise SystemExit("build is not ready")
 
-version = next((v for v in versions if v["attributes"]["versionString"] == release["version"]), None)
+state_of = lambda v: v["attributes"].get("appVersionState") or v["attributes"]["appStoreState"]
+# نسخة لم تُنشر بعد (عند المراجعة أو قيد التجهيز) يُعاد استعمالها ويُغيَّر رقمها: Apple لا تقبل نسختين مفتوحتين معًا.
+OPEN = ("WAITING_FOR_REVIEW", "IN_REVIEW", "PREPARE_FOR_SUBMISSION", "READY_FOR_REVIEW", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY")
+version = next((v for v in versions if v["attributes"]["versionString"] == release["version"]), None) \
+    or next((v for v in versions if state_of(v) in OPEN), None)
 if not version:
     version = call("POST", "/appStoreVersions", {"type": "appStoreVersions",
         "attributes": {"platform": "IOS", "versionString": release["version"], "releaseType": release["releaseType"]},
         "relationships": {"app": {"data": {"type": "apps", "id": app}}}})["data"]
     print("created version", release["version"])
 vid = version["id"]
-state_of = lambda v: v["attributes"].get("appVersionState") or v["attributes"]["appStoreState"]
 if state_of(version) in ("WAITING_FOR_REVIEW", "IN_REVIEW"):
     # النسخة عند Apple ببناء أقدم: لا يُستبدل البناء إلا بعد سحبها. نصل هنا فقط والبناء الجديد جاهز (VALID).
     if MODE != "submit":
@@ -70,9 +73,55 @@ if state_of(version) in ("WAITING_FOR_REVIEW", "IN_REVIEW"):
             break
     else:
         raise SystemExit("the withdrawal has not finished; run again later")
-call("PATCH", f"/appStoreVersions/{vid}", {"type": "appStoreVersions", "id": vid, "attributes": {"releaseType": release["releaseType"]}})
+call("PATCH", f"/appStoreVersions/{vid}", {"type": "appStoreVersions", "id": vid, "attributes": {"versionString": release["version"], "releaseType": release["releaseType"]}})
 call("PATCH", f"/appStoreVersions/{vid}/relationships/build", {"type": "builds", "id": build})
-print("build attached; release type", release["releaseType"])
+print("version", release["version"], "build attached; release type", release["releaseType"])
+
+# مجلد كل مقاس من الصور ونوع العرض المقابل له عند Apple
+SHOTS = {"APP_IPHONE_67": "screenshots", "APP_IPHONE_61": "screenshots/iphone-6.1-6.3"}
+
+
+def upload_screenshots(loc_id, lang):
+    """يستبدل صور كل مقاس إن اختلفت عن الملفات، ويرفعها بترتيب أسمائها."""
+    sets = {s["attributes"]["screenshotDisplayType"]: s["id"]
+            for s in call("GET", f"/appStoreVersionLocalizations/{loc_id}/appScreenshotSets", limit=50)["data"]}
+    print(lang, "screenshot sets:", sorted(sets))
+    for kind, folder in SHOTS.items():
+        files = [(f.name, f.read_bytes()) for f in sorted((HERE / folder / lang.split("-")[0]).glob("*.png"))]
+        if not files:
+            raise SystemExit(f"no screenshots in {folder} for {lang}")
+        sums = [hashlib.md5(data).hexdigest() for _, data in files]
+        set_id = sets.get(kind) or call("POST", "/appScreenshotSets", {"type": "appScreenshotSets", "attributes": {"screenshotDisplayType": kind},
+            "relationships": {"appStoreVersionLocalization": {"data": {"type": "appStoreVersionLocalizations", "id": loc_id}}}})["data"]["id"]
+        listed = lambda: call("GET", f"/appScreenshotSets/{set_id}/appScreenshots", limit=50)["data"]
+        delivery = lambda shot: (shot["attributes"].get("assetDeliveryState") or {}).get("state")
+        current = listed()
+        if [c["attributes"].get("sourceFileChecksum") for c in current] == sums and all(delivery(c) == "COMPLETE" for c in current):
+            print(lang, kind, "unchanged")
+            continue
+        for old in current:
+            call("DELETE", f"/appScreenshots/{old['id']}")
+        ids = []
+        for (name, data), md5 in zip(files, sums):
+            shot = call("POST", "/appScreenshots", {"type": "appScreenshots", "attributes": {"fileName": name, "fileSize": len(data)},
+                "relationships": {"appScreenshotSet": {"data": {"type": "appScreenshotSets", "id": set_id}}}})["data"]
+            for op in shot["attributes"]["uploadOperations"]:
+                part = data[op["offset"]:op["offset"] + op["length"]]
+                requests.request(op["method"], op["url"], data=part, headers={h["name"]: h["value"] for h in op["requestHeaders"]}, timeout=120).raise_for_status()
+            call("PATCH", f"/appScreenshots/{shot['id']}", {"type": "appScreenshots", "id": shot["id"], "attributes": {"uploaded": True, "sourceFileChecksum": md5}})
+            ids.append(shot["id"])
+        for _ in range(40):
+            states = [delivery(c) for c in listed()]
+            if "FAILED" in states:
+                raise SystemExit(f"{lang} {kind}: a screenshot failed processing")
+            if states == ["COMPLETE"] * len(files):
+                break
+            time.sleep(6)
+        else:
+            raise SystemExit(f"{lang} {kind}: screenshots are still processing {states}")
+        call("PATCH", f"/appScreenshotSets/{set_id}/relationships/appScreenshots", [{"type": "appScreenshots", "id": i} for i in ids])
+        print(lang, kind, "uploaded", len(files), flush=True)
+
 
 for loc in call("GET", f"/appStoreVersions/{vid}/appStoreVersionLocalizations", limit=50)["data"]:
     lang = loc["attributes"]["locale"]
@@ -83,13 +132,18 @@ for loc in call("GET", f"/appStoreVersions/{vid}/appStoreVersionLocalizations", 
     attributes = {"whatsNew": texts["whatsNew"]}
     description = loc["attributes"].get("description") or ""
     for old, new in texts["descriptionEdits"]:
+        if new in description:
+            continue
         if old in description:
             description = description.replace(old, new)
-        elif new not in description:
+        else:
             raise SystemExit(f"{lang}: description sentence not found: {old[:60]}")
     attributes["description"] = description
+    if texts.get("promotionalText"):
+        attributes["promotionalText"] = texts["promotionalText"]
     call("PATCH", f"/appStoreVersionLocalizations/{loc['id']}", {"type": "appStoreVersionLocalizations", "id": loc["id"], "attributes": attributes})
     print("texts updated:", lang)
+    upload_screenshots(loc["id"], lang)
 
 detail = call("GET", f"/appStoreVersions/{vid}/appStoreReviewDetail")["data"]
 call("PATCH", f"/appStoreReviewDetails/{detail['id']}", {"type": "appStoreReviewDetails", "id": detail["id"], "attributes": {"notes": release["reviewNotes"]}})

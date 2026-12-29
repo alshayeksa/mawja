@@ -96,7 +96,7 @@ Arabic:
 لا رقم جوال، ولا بريد، ولا كلمة سر. تفتح التطبيق وتبدأ.
 
 مكالمات مباشرة
-الصوت يمر بين الجهازين مباشرة ومشفّرًا، ولا يمر بخوادمنا. خادمنا يوصل الدعوة فقط وينسّق بدء المكالمة. يصلك إشعار مكالمة واردة فيه «قبول» و«رفض»، حتى لو كان التطبيق مغلقًا.
+الصوت يمر بين الجهازين مباشرة متى أمكن، ومشفّرًا دائمًا فلا يسمعه أحد غيركما. وأثناء المكالمة تستطيع تشغيل الكاميرا ليراك من تكلّمه، ولا تعمل إلا بضغطتك. خادمنا يوصل الدعوة فقط وينسّق بدء المكالمة. يصلك إشعار مكالمة واردة فيه «قبول» و«رفض»، حتى لو كان التطبيق مغلقًا.
 
 محادثات مشفّرة
 الرسائل مشفّرة بين الجوالين، ومفتاح فك التشفير لا يغادر جوالك. تعرف متى يكتب صديقك ومتى قرأ رسالتك، وتستطيع الرد على رسالة بعينها والتفاعل بالرموز والحذف عند الجميع. وإشعار الرسالة يُفك تشفيره داخل جوالك.
@@ -123,7 +123,7 @@ Arabic:
 • تحظر من لا تريد أن يتصل بك أو يراسلك، وتبلّغ عن أي إساءة.
 
 ملاحظة
-موجة يعتمد على الاتصال المباشر بين الجهازين دون خادم وسيط للصوت. بعض الشبكات المقيّدة تمنع هذا النوع من الاتصال، وعندها جرّب شبكة Wi‑Fi أخرى أو بيانات الجوال.
+موجة يفضّل الاتصال المباشر بين الجهازين. بعض الشبكات المقيّدة تمنع هذا النوع من الاتصال، وعندها جرّب شبكة Wi‑Fi أخرى أو بيانات الجوال.
 
 يعمل بين أندرويد والآيفون. التطبيق بالعربية والإنجليزية، وتبدّل اللغة بزر واحد.
 ```
@@ -137,7 +137,7 @@ No sign-up
 No phone number, no email, no password. Open the app and start.
 
 Direct calls
-Audio goes directly between the two devices, encrypted, and never passes through our servers. Our server only delivers the invitation and helps the call get started. You get an incoming call notification with Accept and Decline, even when the app is closed.
+Audio goes directly between the two devices whenever possible, and it is always encrypted so no one else can hear it. During a call you can turn on your camera so they can see you. It only turns on when you tap it. Our server only delivers the invitation and helps the call get started. You get an incoming call notification with Accept and Decline, even when the app is closed.
 
 Encrypted chats
 Messages are encrypted between the two phones, and the key to decrypt them never leaves your phone. See when your friend is typing and when they read your message, reply to a specific message, react with emoji, and delete for everyone. Message notifications are decrypted on your phone.
@@ -164,7 +164,7 @@ Privacy first
 • You can block anyone you do not want to hear from, and report any abuse.
 
 Please note
-Mawja relies on a direct connection between the two devices, with no relay server for audio. Some restricted networks block this kind of connection. If that happens, try another Wi‑Fi network or mobile data.
+Mawja prefers a direct connection between the two devices. Some restricted networks block this kind of connection. If that happens, try another Wi‑Fi network or mobile data.
 
 Works between Android and iPhone. The app is available in Arabic and English, and you can switch with one button.
 ```
@@ -176,17 +176,20 @@ Works between Android and iPhone. The app is available in Arabic and English, an
 | App icon | 512×512 PNG | `d:\projects\mawja\store\google-play\icon-512.png` |
 | Feature graphic (عربي) | 1024×500 | `d:\projects\mawja\store\google-play\feature-graphic-ar.png` |
 | Feature graphic (إنجليزي) | 1024×500 | `d:\projects\mawja\store\google-play\feature-graphic-en.png` |
-| Phone screenshots (عربي) | 1080×1920، ست صور | `d:\projects\mawja\store\google-play\screenshots\ar\` |
-| Phone screenshots (إنجليزي) | 1080×1920، ست صور | `d:\projects\mawja\store\google-play\screenshots\en\` |
+| Phone screenshots (عربي) | 1080×1920، سبع صور | `d:\projects\mawja\store\google-play\screenshots\ar\` |
+| Phone screenshots (إنجليزي) | 1080×1920، سبع صور | `d:\projects\mawja\store\google-play\screenshots\en\` |
+| Foldable screenshots (عربي) | 1536×1536، 1600×1200، 1200×1920 | `d:\projects\mawja\store\google-play\screenshots\foldable\ar\` |
+| Foldable screenshots (إنجليزي) | 1536×1536، 1600×1200، 1200×1920 | `d:\projects\mawja\store\google-play\screenshots\foldable\en\` |
 
-احذف صور الإصدار السابق إن وُجدت، وارفع الست بالترتيب:
+احذف صور الإصدار السابق إن وُجدت، وارفع السبع بالترتيب:
 
 1. `1-home.png`: الشاشة الرئيسية
-2. `2-chat.png`: المحادثة
-3. `3-appearance.png`: صفحة المظهر
-4. `4-add.png`: إضافة صديق برابط
-5. `5-call.png`: أثناء المكالمة
-6. `6-invite.png`: دعوة صديق برابط أو رمز QR
+2. `2-video.png`: مكالمة الفيديو (رسم توضيحي، لا صورة شخص)
+3. `3-chat.png`: المحادثة
+4. `4-appearance.png`: صفحة المظهر
+5. `5-add.png`: إضافة صديق برابط
+6. `6-call.png`: أثناء المكالمة
+7. `7-invite.png`: دعوة صديق برابط أو رمز QR
 
 لا فيديو (YouTube URL فارغ)، ولا صور للأجهزة اللوحية أو الساعات أو التلفاز.
 
