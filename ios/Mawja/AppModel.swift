@@ -95,6 +95,7 @@ final class AppModel: ObservableObject {
     static func isValidName(_ name: String) -> Bool { Config.cleanName(name).count >= 3 }
 
     private let callKit = CallKitManager()
+    private var wantsCamera = false
     private let push = PushManager()
     private let ringer = Ringer()
 
@@ -187,8 +188,19 @@ final class AppModel: ObservableObject {
         isActive || incoming != nil || call != nil || outgoing != nil
     }
 
+    /// زر الفيديو في شاشة اتصال النظام يفتح التطبيق بنيّة مكالمة فيديو. الكاميرا تعمل بعد ظهور التطبيق فقط.
+    /// والنيّة نفسها تصل من سجل الهاتف، فلا نفعل شيئًا بلا مكالمة جارية.
+    func openedForVideo() {
+        guard call != nil else { return }
+        if isActive { call?.turnOnCamera() } else { wantsCamera = true }
+    }
+
     func activate() {
         isActive = true
+        if wantsCamera {
+            wantsCamera = false
+            call?.turnOnCamera()
+        }
         checkStatus()
         requestMicrophoneIfUndetermined()
         updateChannel()
@@ -200,7 +212,6 @@ final class AppModel: ObservableObject {
     }
 
     func deactivate() {
-        call?.appMovedToBackground() // الكاميرا لا تعمل والتطبيق في الخلفية؛ الصوت يستمر
         UNUserNotificationCenter.current().setBadgeCount(chat.totalUnread)
         isActive = false
         presenceLoop?.cancel()
@@ -881,6 +892,7 @@ final class AppModel: ObservableObject {
             Task { @MainActor [weak self] in
                 self?.requiredUpdate = current < minBuild ? link : nil
                 self?.applyService(paused: !serviceOn)
+                self?.callKit.setVideo(Config.video.enabled)
             }
         }.resume()
     }

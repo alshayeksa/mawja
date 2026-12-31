@@ -71,6 +71,8 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
     @Published private(set) var isCameraOn = false
     @Published private(set) var isFrontCamera = true      // صورتك تُعرض معكوسة كالمرآة مع الأمامية فقط
     @Published private(set) var isRemoteVideoOn = false
+    private var cameraPaused = false      // النظام أوقف الكاميرا مؤقتًا (التطبيق في الخلفية بلا نافذة عائمة، أو أخذها تطبيق آخر)
+    private var cameraObservers: [NSObjectProtocol] = []
     @Published private(set) var videoNotice = ""          // سبب تعذّر الفيديو أو توقفه
     private(set) var localVideoTrack: RTCVideoTrack?
     private(set) var remoteVideoTrack: RTCVideoTrack?
@@ -648,6 +650,33 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
         tr("الفيديو غير متاح الآن لأن الاتصال يمر عبر خادم ترحيل. المكالمة الصوتية مستمرة.", "Video is not available right now because the call is going through a relay server. The voice call continues.")
     }
 
+    /// كاميرا تستمر خارج التطبيق ما دامت النافذة العائمة ظاهرة (iOS 18 فأحدث لتطبيقات المكالمات).
+    /// وإن أوقفها النظام نخبر الطرف الآخر ليختفي الفيديو عنده بدل صورة مجمّدة، ونعيده حين تعود.
+    private func prepare(_ session: AVCaptureSession) {
+        if session.isMultitaskingCameraAccessSupported { session.isMultitaskingCameraAccessEnabled = true }
+        let watch = { [weak self] (name: Notification.Name, paused: Bool) in
+            NotificationCenter.default.addObserver(forName: name, object: session, queue: .main) { _ in self?.cameraInterrupted(paused) }
+        }
+        cameraObservers = [watch(.AVCaptureSessionWasInterrupted, true), watch(.AVCaptureSessionInterruptionEnded, false)]
+    }
+
+    private func cameraInterrupted(_ paused: Bool) {
+        guard isCameraOn, !ended, cameraPaused != paused else { return }
+        cameraPaused = paused
+        weakSamples = 0
+        socket.send(["type": "video", "on": !paused])
+    }
+
+    /// زر الفيديو في شاشة اتصال النظام: يشغّل الكاميرا ولا يطفئها، ويوضّح السبب إن تعذّر
+    func turnOnCamera() {
+        guard !isCameraOn, !ended, phase == .connected else { return }
+        guard videoAvailable else {
+            videoNotice = tr("الفيديو غير متاح في هذه المكالمة. قد يحتاج الطرف الآخر إلى تحديث موجة.", "Video is not available in this call. The other person may need to update Mawja.")
+            return
+        }
+        startCamera()
+    }
+
     func toggleCamera() {
         if isCameraOn { stopCamera(notify: true) } else { startCamera() }
     }
@@ -681,6 +710,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
             videoSource = source
             capturer = RTCCameraVideoCapturer(delegate: source)
             localVideoTrack = Self.factory.videoTrack(with: source, trackId: "video0")
+            if let session = capturer?.captureSession { prepare(session) }
         }
         guard startCapturer() else {
             videoNotice = tr("تعذّر تشغيل الكاميرا.", "The camera could not be started.")
@@ -691,6 +721,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
         weakSamples = 0
         isFrontCamera = usingFrontCamera
         videoNotice = ""
+        cameraPaused = false
         isCameraOn = true
         socket.send(["type": "video", "on": true])
         // الفيديو يُشاهَد والجوال بعيد عن الأذن: مكبّر الصوت إن كان الصوت يخرج من سماعة الأذن
@@ -729,17 +760,11 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
     private func stopCamera(notify: Bool) {
         guard isCameraOn else { return }
         isCameraOn = false
+        cameraPaused = false
         videoTransceiver?.sender.track = nil
         capturer?.stopCapture()
         if notify { socket.send(["type": "video", "on": false]) }
         UIDevice.current.isProximityMonitoringEnabled = !isSpeakerOn
-    }
-
-    /// التطبيق ذهب إلى الخلفية: الكاميرا تتوقف، والصوت يستمر
-    func appMovedToBackground() {
-        guard isCameraOn else { return }
-        stopCamera(notify: true)
-        videoNotice = tr("توقفت الكاميرا لأن التطبيق في الخلفية.", "The camera stopped because the app is in the background.")
     }
 
     /// سقف الفيديو من إعدادات الخادم، والصوت أولًا: أولوية أعلى لحزم الصوت، والفيديو يتنازل عن دقته ومعدله عند ضيق الشبكة
@@ -773,7 +798,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
             videoNotice = Self.relayVideoText
             return
         }
-        guard let available else { return }
+        guard let available, !cameraPaused else { return }
         weakSamples = available < 120_000 ? weakSamples + 1 : 0
         if weakSamples >= 4 {
             stopCamera(notify: true)
@@ -819,6 +844,8 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
         audioTrack?.isEnabled = false
         audioTrack = nil
         localVideoTrack = nil
+        cameraObservers.forEach(NotificationCenter.default.removeObserver)
+        cameraObservers = []
         capturer = nil
         videoSource = nil
         UIDevice.current.isProximityMonitoringEnabled = false

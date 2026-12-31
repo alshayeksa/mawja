@@ -1,3 +1,4 @@
+import Intents
 import SwiftUI
 import UIKit
 import UserNotifications
@@ -52,6 +53,11 @@ struct MawjaApp: App {
                 .environment(\.font, .tajawal(.body)) // الخط الافتراضي لكل النصوص
                 .tint(Brand.glow)
                 .onOpenURL { model.open($0) }
+                // زر الفيديو في شاشة اتصال النظام
+                .onContinueUserActivity("INStartVideoCallIntent") { _ in model.openedForVideo() }
+                .onContinueUserActivity("INStartCallIntent") { activity in
+                    if (activity.interaction?.intent as? INStartCallIntent)?.callCapability == .videoCall { model.openedForVideo() }
+                }
                 .onChange(of: scenePhase) { phase in
                     if phase == .active { Appearance.applyWindowStyle(); model.activate() } else if phase == .background { model.deactivate() }
                 }

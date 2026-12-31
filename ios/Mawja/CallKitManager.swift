@@ -16,7 +16,7 @@ final class CallKitManager: NSObject, CXProviderDelegate {
 
     override init() {
         let configuration = CXProviderConfiguration()
-        configuration.supportsVideo = false
+        configuration.supportsVideo = Config.video.enabled // يفعّل زر الفيديو في شاشة اتصال النظام. المكالمة نفسها تبدأ صوتية (hasVideo = false)
         configuration.maximumCallGroups = 1
         configuration.maximumCallsPerCallGroup = 1
         configuration.supportedHandleTypes = [.generic]
@@ -35,6 +35,13 @@ final class CallKitManager: NSObject, CXProviderDelegate {
     func setRingtone(_ file: String) {
         let configuration = provider.configuration
         configuration.ringtoneSound = file
+        provider.configuration = configuration
+    }
+
+    func setVideo(_ enabled: Bool) {
+        let configuration = provider.configuration
+        guard configuration.supportsVideo != enabled else { return }
+        configuration.supportsVideo = enabled
         provider.configuration = configuration
     }
 

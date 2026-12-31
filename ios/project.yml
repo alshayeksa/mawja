@@ -36,7 +36,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: ai.alshaye.mawja
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: "1.5.1"
+        MARKETING_VERSION: "1.6"
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Automatic
         ENABLE_BITCODE: NO
@@ -72,6 +72,10 @@ targets:
         UIBackgroundModes:
           - audio
           - voip
+        # زر الفيديو في شاشة اتصال النظام يفتح التطبيق بإحدى هاتين النيّتين
+        NSUserActivityTypes:
+          - INStartCallIntent
+          - INStartVideoCallIntent
         # mawja://u/<id> لفتح رابط شخصي داخل التطبيق
         CFBundleURLTypes:
           - CFBundleURLName: ai.alshaye.mawja
@@ -99,7 +103,7 @@ targets:
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         # رقما الإصدار والبناء يجب أن يطابقا التطبيق
-        MARKETING_VERSION: "1.5.1"
+        MARKETING_VERSION: "1.6"
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Automatic
         SKIP_INSTALL: YES
@@ -141,7 +145,7 @@ targets:
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         # رقما الإصدار والبناء يجب أن يطابقا التطبيق
-        MARKETING_VERSION: "1.5.1"
+        MARKETING_VERSION: "1.6"
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Automatic
         SKIP_INSTALL: YES

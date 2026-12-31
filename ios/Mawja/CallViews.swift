@@ -55,6 +55,7 @@ struct CallView: View {
                     .padding(.top, 12).padding(.horizontal, 16)
                     .environment(\.layoutDirection, .leftToRight)
             }
+            CallPiPAnchor(call: call).ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true) // مصدر النافذة العائمة
             if showsRemoteVideo, showsOwnVideo, let track = call.localVideoTrack {
                 VideoView(track: track).scaleEffect(x: call.isFrontCamera ? -1 : 1)
                     .frame(width: 104, height: 150)
