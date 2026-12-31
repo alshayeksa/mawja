@@ -75,6 +75,8 @@ object AppModel {
 
     var incoming: IncomingInvite? by mutableStateOf(null)
         private set
+    /** التطبيق مصغّر في نافذة عائمة فوق تطبيق آخر: تعرض الفيديو وحده */
+    var isFloating by mutableStateOf(false)
     var call: CallSession? by mutableStateOf(null)
         private set
     var notice: String? by mutableStateOf(null)             // رسالة قصيرة للمستخدم (فشل دعوة، رفض...)
@@ -204,6 +206,7 @@ object AppModel {
 
     fun activate() {
         isActive = true
+        call?.appReturned()
         ChatNotifications.clearAll(app) // الرسائل تصل الآن عبر القناة
         checkStatus()
         updateChannel()
@@ -212,7 +215,7 @@ object AppModel {
 
     fun deactivate() {
         isActive = false
-        call?.appMovedToBackground() // الكاميرا لا تعمل والتطبيق في الخلفية؛ الصوت يستمر
+        call?.appMovedToBackground() // الكاميرا لا تعمل بلا شاشة ظاهرة؛ الصوت يستمر
         presenceLoop?.let { main.removeCallbacks(it) }
         presenceLoop = null
         // رنين بدأ والتطبيق ظاهر ثم خرج المستخدم: يكمل بإشعار المكالمة الواردة

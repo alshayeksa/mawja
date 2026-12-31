@@ -72,6 +72,8 @@ class CallSession(private val context: Context, val role: Role, val room: String
         private set
     var remoteVideoTrack: VideoTrack? by mutableStateOf(null)
         private set
+    /** في المكالمة صورة تُعرض: كاميرتي أو كاميرا الطرف الآخر */
+    val showsVideo get() = phase !is Phase.Ended && ((isRemoteVideoOn && remoteVideoTrack != null) || (isCameraOn && localVideoTrack != null))
     var endedAt: Long? = null
         private set
 
@@ -127,6 +129,14 @@ class CallSession(private val context: Context, val role: Role, val room: String
     private var capturer: CameraVideoCapturer? = null
     private var textureHelper: SurfaceTextureHelper? = null
     private var weakSamples = 0
+
+    /** أسباب توقف الفيديو مؤقتًا والمستخدم يريده: يعود وحده حين تزول كلها، ولا يُطفأ إلا بزره. */
+    private enum class VideoPause { System, Relay, Weak }
+    private val videoPauses = mutableSetOf<VideoPause>()
+    private var videoUsed = false        // شُغّلت الكاميرا في هذه المكالمة، فحالتها تُعاد بعد كل عودة إلى الغرفة
+    private var weakRetry: Runnable? = null
+    private var weakDelay = 10_000L
+    private var goodSamples = 0
 
     // التحكم
 
@@ -245,6 +255,7 @@ class CallSession(private val context: Context, val role: Role, val room: String
                 message.string("token")?.let { token = it }
                 if (message.optBoolean("resumed", false)) { // عدنا إلى الغرفة بعد انقطاع التنسيق والمكالمة قائمة
                     rejoinAttempts = 0
+                    sendVideoState()
                     if (pendingRestart) { pendingRestart = false; requestRestart() }
                     resumeSetup()
                     return
@@ -309,6 +320,7 @@ class CallSession(private val context: Context, val role: Role, val room: String
             // عاد الطرف الآخر إلى الغرفة: إن كان المسار منقطعًا نعيد بناءه الآن
             "peer-back" -> {
                 peerAway = false
+                sendVideoState()
                 resumeSetup()
                 if (role == Role.HOST && connectedOnce && isUnstable) restartIce()
             }
@@ -655,14 +667,33 @@ class CallSession(private val context: Context, val role: Role, val room: String
     private fun beginCapture() {
         val transceiver = videoTransceiver ?: return
         if (ended || phase != Phase.Connected || isCameraOn) return
+        isFrontCamera = true
+        if (!openCamera()) {
+            videoNotice = tr("تعذّر تشغيل الكاميرا.", "The camera could not be started.")
+            return
+        }
+        transceiver.sender.setTrack(localVideoTrack, false)
+        applyVideoLimits()
+        clearPauses()
+        videoNotice = ""
+        isCameraOn = true
+        videoUsed = true
+        sendVideoState()
+        // الفيديو يُشاهَد والجوال بعيد عن الأذن: مكبّر الصوت إن كان الصوت يخرج من سماعة الأذن
+        if (!isSpeakerOn && CallAudio.onEarpiece()) toggleSpeaker()
+        onChange?.invoke()
+    }
+
+    /** يفتح الكاميرا المختارة (الأمامية أولًا) */
+    private fun openCamera(): Boolean {
         val factory = factory(context)
-        val egl = eglBase ?: return
-        val started = runCatching {
+        val egl = eglBase ?: return false
+        return runCatching {
             val enumerator = Camera2Enumerator(context)
-            val name = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) } ?: enumerator.deviceNames.firstOrNull() ?: return@runCatching false
+            val name = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) == isFrontCamera } ?: enumerator.deviceNames.firstOrNull() ?: return@runCatching false
             val source = videoSource ?: factory.createVideoSource(false).also { videoSource = it }
             val helper = textureHelper ?: SurfaceTextureHelper.create("MawjaCamera", egl.eglBaseContext).also { textureHelper = it }
-            val camera = enumerator.createCapturer(name, null) ?: return@runCatching false
+            val camera = enumerator.createCapturer(name, cameraEvents) ?: return@runCatching false
             camera.initialize(helper, context.applicationContext, source.capturerObserver)
             val height = Config.video.maxHeight
             camera.startCapture(height * 16 / 9, height, Config.video.maxFps)
@@ -671,20 +702,57 @@ class CallSession(private val context: Context, val role: Role, val room: String
             if (localVideoTrack == null) localVideoTrack = factory.createVideoTrack("video0", source)
             true
         }.getOrDefault(false)
-        if (!started) {
-            videoNotice = tr("تعذّر تشغيل الكاميرا.", "The camera could not be started.")
-            return
-        }
-        transceiver.sender.setTrack(localVideoTrack, false)
-        applyVideoLimits()
-        weakSamples = 0
-        videoNotice = ""
-        isCameraOn = true
-        socket.send(jsonOf("type" to "video", "on" to true))
-        // الفيديو يُشاهَد والجوال بعيد عن الأذن: مكبّر الصوت إن كان الصوت يخرج من سماعة الأذن
-        if (!isSpeakerOn && CallAudio.onEarpiece()) toggleSpeaker()
-        onChange?.invoke()
     }
+
+    /** تطبيق آخر أخذ الكاميرا أو أغلقها النظام: توقف مؤقت، وتعود عند الرجوع إلى موجة */
+    private val cameraEvents = object : CameraVideoCapturer.CameraEventsHandler {
+        override fun onCameraError(error: String?) = lost()
+        override fun onCameraDisconnected() = lost()
+        override fun onCameraFreezed(error: String?) = lost()
+        override fun onCameraOpening(name: String?) {}
+        override fun onFirstFrameAvailable() {}
+        override fun onCameraClosed() {}
+        private fun lost() { main.post { pauseCamera() } }
+    }
+
+    private fun pauseCamera() {
+        if (!isCameraOn || ended || capturer == null) return
+        releaseCapturer()
+        setPause(VideoPause.System, true)
+    }
+
+    private fun setPause(reason: VideoPause, on: Boolean) {
+        if (!isCameraOn || ended || (reason in videoPauses) == on) return
+        val wasSending = videoPauses.isEmpty()
+        if (on) videoPauses.add(reason) else videoPauses.remove(reason)
+        videoNotice = when {
+            VideoPause.Relay in videoPauses -> relayVideoText
+            VideoPause.Weak in videoPauses -> weakVideoText
+            else -> ""
+        }
+        val sending = videoPauses.isEmpty()
+        if (sending == wasSending) return
+        videoTransceiver?.sender?.setTrack(if (sending) localVideoTrack else null, false)
+        if (sending) applyVideoLimits()
+        sendVideoState()
+    }
+
+    /** تُرسل عند كل تغيّر، وبعد عودة أي طرف إلى الغرفة: ما أُرسل أثناء انقطاع الشبكة ضاع */
+    private fun sendVideoState() {
+        if (videoUsed) socket.send(jsonOf("type" to "video", "on" to (isCameraOn && videoPauses.isEmpty())))
+    }
+
+    private fun clearPauses() {
+        videoPauses.clear()
+        weakRetry?.let { main.removeCallbacks(it) }
+        weakRetry = null
+        weakDelay = 10_000L
+        weakSamples = 0
+        goodSamples = 0
+    }
+
+    private val weakVideoText
+        get() = tr("الشبكة ضعيفة، فتوقف الفيديو مؤقتًا حفاظًا على الصوت. سيعود وحده عند تحسّنها.", "The network is weak, so video is paused to protect the audio. It will come back on its own when the network improves.")
 
     fun switchCamera() {
         if (!isCameraOn) return
@@ -699,9 +767,11 @@ class CallSession(private val context: Context, val role: Role, val room: String
     private fun stopCamera(notify: Boolean) {
         if (!isCameraOn) return
         isCameraOn = false
+        clearPauses()
+        videoNotice = ""
         videoTransceiver?.sender?.setTrack(null, false)
         releaseCapturer()
-        if (notify) socket.send(jsonOf("type" to "video", "on" to false))
+        if (notify) sendVideoState()
         onChange?.invoke()
     }
 
@@ -712,11 +782,13 @@ class CallSession(private val context: Context, val role: Role, val room: String
         runCatching { camera.dispose() }
     }
 
-    /** التطبيق ذهب إلى الخلفية: الكاميرا تتوقف، والصوت يستمر */
-    fun appMovedToBackground() {
-        if (!isCameraOn) return
-        stopCamera(notify = true)
-        videoNotice = tr("توقفت الكاميرا لأن التطبيق في الخلفية.", "The camera stopped because the app is in the background.")
+    /** لم يعد شيء من التطبيق ظاهرًا، ولا حتى النافذة العائمة: الكاميرا تتوقف والصوت يستمر، وتعود الكاميرا مع العودة */
+    fun appMovedToBackground() = pauseCamera()
+
+    fun appReturned() {
+        if (!isCameraOn || ended || capturer != null) return
+        weakSamples = -4
+        if (openCamera()) setPause(VideoPause.System, false)
     }
 
     /** سقف الفيديو من إعدادات الخادم، والصوت أولًا: أولوية أعلى لحزم الصوت، والفيديو يتنازل عن دقته ومعدله عند ضيق الشبكة */
@@ -744,20 +816,32 @@ class CallSession(private val context: Context, val role: Role, val room: String
         }
     }
 
-    /** يُستدعى مع كل قراءة للمسار (كل ثانيتين): يوقف الفيديو إن تحوّل المسار إلى ترحيل غير مسموح للفيديو، أو ضاقت الشبكة عن الصوت والفيديو معًا */
-    private fun enforceVideoPolicy(available: Double?) {
-        if (!isCameraOn) { weakSamples = 0; return }
-        if (isRelayed && !Config.video.relay) {
-            stopCamera(notify = true)
-            videoNotice = relayVideoText
-            return
+    /**
+     * يُستدعى مع كل قراءة للمسار (كل ثانيتين): يوقف الفيديو مؤقتًا إن تحوّل المسار إلى ترحيل غير مسموح للفيديو، أو ضاقت الشبكة
+     * عن الصوت والفيديو معًا (التنقل بالسيارة مثلًا)، ويعيده وحده. قبل ذلك يخفض WebRTC الدقة والمعدل من نفسه.
+     * السعة المقدَّرة وحدها لا تكفي: تبقى منخفضة طويلًا بعد عودة الشبكة والفيديو يصل سليمًا، فلا يتوقف إلا إن تضرر الصوت فعلًا.
+     * [loss] نسبة ما ضاع من صوتي عند الطرف الآخر (0 إلى 1)، و[delay] زمن الذهاب والعودة بالثواني.
+     */
+    private fun enforceVideoPolicy(available: Double?, loss: Double, delay: Double) {
+        if (!isCameraOn) return
+        setPause(VideoPause.Relay, isRelayed && !Config.video.relay)
+        if (available == null || videoPauses.isNotEmpty()) return
+        if (available < 80_000 && (loss > 0.05 || delay > 0.8)) {
+            goodSamples = 0
+            weakSamples++
+        } else {
+            weakSamples = minOf(weakSamples, 0) // السالب مهلة بعد العودة، فلا تُمدَّد
+            if (++goodSamples >= 15) weakDelay = 10_000L
         }
-        if (available == null) return
-        weakSamples = if (available < 120_000) weakSamples + 1 else 0
-        if (weakSamples >= 4) {
-            stopCamera(notify = true)
-            videoNotice = tr("أُوقف الفيديو مؤقتًا لضعف الشبكة حفاظًا على الصوت. يمكنك تشغيله عند تحسّنها.", "Video was paused because the network is weak, to protect the audio. You can turn it on again when it improves.")
-        }
+        if (weakSamples < 4) return
+        setPause(VideoPause.Weak, true)
+        // بلا فيديو لا يعرف WebRTC سعة الشبكة الجديدة، فنجرّب بعد 10 ثوانٍ ثم 20 ثم كل 30
+        weakRetry = Runnable {
+            weakSamples = -4
+            goodSamples = 0
+            setPause(VideoPause.Weak, false)
+        }.also { main.postDelayed(it, weakDelay) }
+        weakDelay = minOf(30_000L, weakDelay + 10_000L)
     }
 
     // المسار المختار فعلًا (بدون عناوين): للواجهة، ولتقرير مجمّع يُرسل للخادم
@@ -775,6 +859,9 @@ class CallSession(private val context: Context, val role: Role, val room: String
                     val local = (pair.members["localCandidateId"] as? String)?.let { stats[it]?.members?.get("candidateType") as? String } ?: return@getStats
                     val remote = (pair.members["remoteCandidateId"] as? String)?.let { stats[it]?.members?.get("candidateType") as? String } ?: return@getStats
                     val available = (pair.members["availableOutgoingBitrate"] as? Number)?.toDouble()
+                    val heard = stats.values.firstOrNull { it.type == "remote-inbound-rtp" && it.members["kind"] == "audio" }
+                    val loss = (heard?.members?.get("fractionLost") as? Number)?.toDouble() ?: 0.0
+                    val delay = (pair.members["currentRoundTripTime"] as? Number)?.toDouble() ?: 0.0
                     main.post {
                         if (pc !== connection || ended) return@post
                         val relayed = local == "relay" || remote == "relay"
@@ -786,7 +873,7 @@ class CallSession(private val context: Context, val role: Role, val room: String
                             socket.send(jsonOf("type" to "report", "event" to "path", "path" to if (relayed) "relay" else "direct"))
                         }
                         if (relayed != isRelayed) isRelayed = relayed
-                        enforceVideoPolicy(available)
+                        enforceVideoPolicy(available, loss, delay)
                     }
                 }
                 main.postDelayed(this, 2000)
@@ -823,6 +910,7 @@ class CallSession(private val context: Context, val role: Role, val room: String
         cancel(disconnectTimer); disconnectTimer = null
         cancelAttemptTimer()
         generation++ // استدعاءات الاتصال المغلق تُتجاهل
+        clearPauses()
         if (isCameraOn) {
             isCameraOn = false
             releaseCapturer()

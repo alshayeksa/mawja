@@ -4,9 +4,12 @@ import ai.alshaye.mawja.ui.MawjaRoot
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.app.PictureInPictureParams
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -47,6 +50,9 @@ class MainActivity : ComponentActivity() {
             // المكالمة الواردة والجارية تظهران فوق شاشة القفل
             val inCall = AppModel.incoming != null || AppModel.call != null
             LaunchedEffect(inCall) { showOverLockScreen(inCall) }
+            // مكالمة فيها فيديو: الخروج من التطبيق يصغّرها إلى نافذة عائمة فتستمر الكاميرا
+            val floating = AppModel.call?.showsVideo == true
+            LaunchedEffect(floating) { allowFloating(floating) }
             // أيقونات شريط الحالة داكنة فوق المظهر الفاتح
             val light = Appearance.light
             LaunchedEffect(light) {
@@ -63,8 +69,33 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
+    private val canFloat by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
+
+    private fun floatingParams(auto: Boolean) = PictureInPictureParams.Builder().setAspectRatio(Rational(9, 16)).apply {
+        if (Build.VERSION.SDK_INT >= 31) setAutoEnterEnabled(auto)
+    }.build()
+
+    private fun allowFloating(allowed: Boolean) {
+        if (!canFloat) return
+        runCatching { setPictureInPictureParams(floatingParams(allowed)) }
+        // انتهى الفيديو أو المكالمة والنافذة عائمة: تُغلق، والصوت (إن بقي) يستمر
+        if (!allowed && isInPictureInPictureMode) moveTaskToBack(true)
+    }
+
+    /** قبل أندرويد 12 لا يفتح النظام النافذة العائمة وحده */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (canFloat && Build.VERSION.SDK_INT < 31 && AppModel.call?.showsVideo == true) runCatching { enterPictureInPictureMode(floatingParams(true)) }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        AppModel.isFloating = isInPictureInPictureMode
+    }
+
     override fun onResume() {
         super.onResume()
+        AppModel.call?.appReturned() // تطبيق آخر ربما أخذ الكاميرا والنافذة عائمة
         // القبول من الإشعار ينتظر ظهور التطبيق، لأن النظام لا يفتح الميكروفون لتطبيق في الخلفية
         if (answerOnResume) {
             answerOnResume = false

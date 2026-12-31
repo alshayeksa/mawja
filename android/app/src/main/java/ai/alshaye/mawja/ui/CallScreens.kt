@@ -146,6 +146,7 @@ fun CallScreen(call: CallSession) {
         } else if (showsOwn) {
             key("own") { VideoView(localTrack!!, Modifier.fillMaxSize(), mirrored = call.isFrontCamera, overlay = false) }
         }
+        if (AppModel.isFloating) return@Box // النافذة العائمة: الفيديو وحده، بلا أزرار ولا نص
         if (showsVideo) {
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent, Color.Black.copy(alpha = 0.65f)))))
         }

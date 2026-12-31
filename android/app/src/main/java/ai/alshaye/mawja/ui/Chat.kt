@@ -368,7 +368,7 @@ private fun Bubble(
                     when {
                         message.deleted -> Text(tr("حُذفت هذه الرسالة", "This message was deleted"), style = tajawal(15, color = if (mine) Brand.ink.copy(alpha = 0.6f) else Brand.secondaryText).copy(fontStyle = FontStyle.Italic), modifier = bodyModifier)
                         message.unreadable -> Text(tr("رسالة تعذّر فكّ تشفيرها", "This message could not be decrypted"), style = tajawal(15, color = Brand.secondaryText).copy(fontStyle = FontStyle.Italic), modifier = bodyModifier)
-                        else -> Text(message.text, style = tajawal(17, color = if (mine) Brand.ink else Brand.text), modifier = bodyModifier)
+                        else -> LinkedText(message.text, tajawal(17, color = if (mine) Brand.ink else Brand.text), if (mine) Brand.ink else Brand.glow, bodyModifier) { menu = true }
                     }
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {

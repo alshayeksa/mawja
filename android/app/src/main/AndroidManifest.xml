@@ -16,7 +16,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
-    <!-- الكاميرا للمكالمات المرئية: تُطلب عند أول ضغطة على زر الكاميرا، وتعمل والتطبيق ظاهر فقط. ليست شرطًا للتثبيت -->
+    <!-- الكاميرا للمكالمات المرئية: تُطلب عند أول ضغطة على زر الكاميرا، وتعمل والتطبيق ظاهر أو مصغّر في نافذة عائمة فقط. ليست شرطًا للتثبيت -->
     <uses-permission android:name="android.permission.CAMERA" />
 
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
@@ -39,6 +39,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="portrait"
+            android:supportsPictureInPicture="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
