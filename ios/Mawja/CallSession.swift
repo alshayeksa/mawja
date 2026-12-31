@@ -71,7 +71,13 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
     @Published private(set) var isCameraOn = false
     @Published private(set) var isFrontCamera = true      // صورتك تُعرض معكوسة كالمرآة مع الأمامية فقط
     @Published private(set) var isRemoteVideoOn = false
-    private var cameraPaused = false      // النظام أوقف الكاميرا مؤقتًا (التطبيق في الخلفية بلا نافذة عائمة، أو أخذها تطبيق آخر)
+    /// أسباب توقف الفيديو مؤقتًا والمستخدم يريده: يعود وحده حين تزول كلها، ولا يُطفأ إلا بزره.
+    private enum VideoPause { case system, relay, weak }
+    private var videoPauses: Set<VideoPause> = []
+    private var videoUsed = false         // شُغّلت الكاميرا في هذه المكالمة، فحالتها تُعاد بعد كل عودة إلى الغرفة
+    private var weakRetry: Timer?
+    private var weakDelay: TimeInterval = 10
+    private var goodSamples = 0
     private var cameraObservers: [NSObjectProtocol] = []
     @Published private(set) var videoNotice = ""          // سبب تعذّر الفيديو أو توقفه
     private(set) var localVideoTrack: RTCVideoTrack?
@@ -275,6 +281,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
             if let value = message["token"] as? String { token = value }
             if message["resumed"] as? Bool == true { // عدنا إلى الغرفة بعد انقطاع التنسيق والمكالمة قائمة
                 rejoinAttempts = 0
+                sendVideoState()
                 if pendingRestart { pendingRestart = false; requestRestart() }
                 resumeSetup()
                 return
@@ -342,6 +349,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
             peerAway = true
         case "peer-back":
             peerAway = false
+            sendVideoState()
             resumeSetup()
             // عاد الطرف الآخر إلى الغرفة: إن كان المسار منقطعًا نعيد بناءه الآن
             if role == .host, connectedOnce, phase == .connected, isUnstable { restartIce() }
@@ -661,10 +669,38 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
     }
 
     private func cameraInterrupted(_ paused: Bool) {
-        guard isCameraOn, !ended, cameraPaused != paused else { return }
-        cameraPaused = paused
         weakSamples = 0
-        socket.send(["type": "video", "on": !paused])
+        setPause(.system, paused)
+    }
+
+    private func setPause(_ reason: VideoPause, _ on: Bool) {
+        guard isCameraOn, !ended, videoPauses.contains(reason) != on else { return }
+        let wasSending = videoPauses.isEmpty
+        if on { videoPauses.insert(reason) } else { videoPauses.remove(reason) }
+        videoNotice = videoPauses.contains(.relay) ? Self.relayVideoText : videoPauses.contains(.weak) ? Self.weakVideoText : ""
+        guard wasSending != videoPauses.isEmpty else { return }
+        videoTransceiver?.sender.track = videoPauses.isEmpty ? localVideoTrack : nil
+        if videoPauses.isEmpty { applyVideoLimits() }
+        sendVideoState()
+    }
+
+    /// تُرسل عند كل تغيّر، وبعد عودة أي طرف إلى الغرفة: ما أُرسل أثناء انقطاع الشبكة ضاع
+    private func sendVideoState() {
+        guard videoUsed else { return }
+        socket.send(["type": "video", "on": isCameraOn && videoPauses.isEmpty])
+    }
+
+    private func clearPauses() {
+        videoPauses = []
+        weakRetry?.invalidate()
+        weakRetry = nil
+        weakDelay = 10
+        weakSamples = 0
+        goodSamples = 0
+    }
+
+    private static var weakVideoText: String {
+        tr("الشبكة ضعيفة، فتوقف الفيديو مؤقتًا حفاظًا على الصوت. سيعود وحده عند تحسّنها.", "The network is weak, so video is paused to protect the audio. It will come back on its own when the network improves.")
     }
 
     /// زر الفيديو في شاشة اتصال النظام: يشغّل الكاميرا ولا يطفئها، ويوضّح السبب إن تعذّر
@@ -718,12 +754,12 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
         }
         transceiver.sender.track = localVideoTrack
         applyVideoLimits()
-        weakSamples = 0
+        clearPauses()
         isFrontCamera = usingFrontCamera
         videoNotice = ""
-        cameraPaused = false
         isCameraOn = true
-        socket.send(["type": "video", "on": true])
+        videoUsed = true
+        sendVideoState()
         // الفيديو يُشاهَد والجوال بعيد عن الأذن: مكبّر الصوت إن كان الصوت يخرج من سماعة الأذن
         UIDevice.current.isProximityMonitoringEnabled = false
         let output = AVAudioSession.sharedInstance().currentRoute.outputs.first?.portType
@@ -760,10 +796,11 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
     private func stopCamera(notify: Bool) {
         guard isCameraOn else { return }
         isCameraOn = false
-        cameraPaused = false
+        clearPauses()
+        videoNotice = ""
         videoTransceiver?.sender.track = nil
         capturer?.stopCapture()
-        if notify { socket.send(["type": "video", "on": false]) }
+        if notify { sendVideoState() }
         UIDevice.current.isProximityMonitoringEnabled = !isSpeakerOn
     }
 
@@ -790,20 +827,29 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
         }
     }
 
-    /// يُستدعى مع كل قراءة للمسار (كل ثانيتين): يوقف الفيديو إن تحوّل المسار إلى ترحيل غير مسموح للفيديو، أو ضاقت الشبكة عن الصوت والفيديو معًا
+    /// يُستدعى مع كل قراءة للمسار (كل ثانيتين): يوقف الفيديو مؤقتًا إن تحوّل المسار إلى ترحيل غير مسموح للفيديو، أو ضاقت الشبكة
+    /// عن الصوت والفيديو معًا (التنقل بالسيارة مثلًا)، ويعيده وحده. قبل ذلك يخفض WebRTC الدقة والمعدل من نفسه.
     private func enforceVideoPolicy(available: Double?) {
-        guard isCameraOn else { weakSamples = 0; return }
-        if isRelayed, !Config.video.relay {
-            stopCamera(notify: true)
-            videoNotice = Self.relayVideoText
-            return
+        guard isCameraOn else { return }
+        setPause(.relay, isRelayed && !Config.video.relay)
+        guard let available, videoPauses.isEmpty else { return }
+        if available < 80_000 {
+            goodSamples = 0
+            weakSamples += 1
+        } else {
+            weakSamples = min(weakSamples, 0) // السالب مهلة بعد العودة، فلا تُمدَّد
+            goodSamples += 1
+            if goodSamples >= 15 { weakDelay = 10 }
         }
-        guard let available, !cameraPaused else { return }
-        weakSamples = available < 120_000 ? weakSamples + 1 : 0
-        if weakSamples >= 4 {
-            stopCamera(notify: true)
-            videoNotice = tr("أُوقف الفيديو مؤقتًا لضعف الشبكة حفاظًا على الصوت. يمكنك تشغيله عند تحسّنها.", "Video was paused because the network is weak, to protect the audio. You can turn it on again when it improves.")
+        guard weakSamples >= 4 else { return }
+        setPause(.weak, true)
+        // بلا فيديو لا يعرف WebRTC سعة الشبكة الجديدة، فنجرّب بعد 10 ثوانٍ ثم 20 ثم كل 30
+        weakRetry = Timer.scheduledTimer(withTimeInterval: weakDelay, repeats: false) { [weak self] _ in
+            self?.weakSamples = -4
+            self?.goodSamples = 0
+            self?.setPause(.weak, false)
         }
+        weakDelay = min(30, weakDelay + 10)
     }
 
     private func closePeer() {
@@ -818,6 +864,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
         disconnectTimer?.invalidate()
         disconnectTimer = nil
         meter.set(local: 0, remote: 0)
+        clearPauses()
         if isCameraOn {
             isCameraOn = false
             capturer?.stopCapture()
