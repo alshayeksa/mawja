@@ -251,7 +251,8 @@ struct ChatView: View {
                     Text(tr("رسالة تعذّر فكّ تشفيرها", "This message could not be decrypted"))
                         .font(.tajawal(.subheadline)).italic().foregroundStyle(Brand.secondaryText)
                 } else {
-                    Text(message.text)
+                    Text(ChatLinks.styled(message.text)) // الروابط تُفتح بالضغط، ولونها من tint
+                        .tint(mine ? Brand.ink : Brand.glow)
                         .font(.tajawal(.body))
                         .foregroundStyle(mine ? Brand.ink : Brand.text)
                 }

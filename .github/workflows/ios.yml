@@ -27,6 +27,12 @@ jobs:
       - name: Xcode version
         run: xcodebuild -version
 
+      - name: Check chat link detection
+        working-directory: ${{ github.workspace }}
+        run: |
+          swiftc ios/Mawja/ChatLinks.swift ios/Checks/main.swift -o "$RUNNER_TEMP/links"
+          "$RUNNER_TEMP/links"
+
       - name: Generate Xcode project
         run: |
           brew install xcodegen

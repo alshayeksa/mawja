@@ -829,11 +829,13 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
 
     /// يُستدعى مع كل قراءة للمسار (كل ثانيتين): يوقف الفيديو مؤقتًا إن تحوّل المسار إلى ترحيل غير مسموح للفيديو، أو ضاقت الشبكة
     /// عن الصوت والفيديو معًا (التنقل بالسيارة مثلًا)، ويعيده وحده. قبل ذلك يخفض WebRTC الدقة والمعدل من نفسه.
-    private func enforceVideoPolicy(available: Double?) {
+    /// السعة المقدَّرة وحدها لا تكفي: تبقى منخفضة طويلًا بعد عودة الشبكة والفيديو يصل سليمًا، فلا يتوقف إلا إن تضرر الصوت فعلًا.
+    /// loss نسبة ما ضاع من صوتي عند الطرف الآخر (0 إلى 1)، وdelay زمن الذهاب والعودة بالثواني.
+    private func enforceVideoPolicy(available: Double?, loss: Double, delay: Double) {
         guard isCameraOn else { return }
         setPause(.relay, isRelayed && !Config.video.relay)
         guard let available, videoPauses.isEmpty else { return }
-        if available < 80_000 {
+        if available < 80_000, loss > 0.05 || delay > 0.8 {
             goodSamples = 0
             weakSamples += 1
         } else {
@@ -946,6 +948,9 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
             let local = stats[localID]?.values["candidateType"] as? String ?? "?"
             let remote = stats[remoteID]?.values["candidateType"] as? String ?? "?"
             let available = (pair.values["availableOutgoingBitrate"] as? NSNumber)?.doubleValue
+            let heard = stats.values.first { $0.type == "remote-inbound-rtp" && $0.values["kind"] as? String == "audio" }
+            let loss = (heard?.values["fractionLost"] as? NSNumber)?.doubleValue ?? 0
+            let delay = (pair.values["currentRoundTripTime"] as? NSNumber)?.doubleValue ?? 0
             DispatchQueue.main.async {
                 guard let self, self.pc === connection, !self.ended else { return }
                 let relayed = local == "relay" || remote == "relay"
@@ -959,7 +964,7 @@ final class CallSession: NSObject, ObservableObject, RTCPeerConnectionDelegate {
                 if relayed != self.isRelayed { self.isRelayed = relayed }
                 let text = relayed ? "مسار عبر الترحيل" : "مسار مباشر · \(local) ↔ \(remote)"
                 if text != self.detail { self.detail = text }
-                self.enforceVideoPolicy(available: available)
+                self.enforceVideoPolicy(available: available, loss: loss, delay: delay)
             }
         }
     }
